@@ -47,7 +47,7 @@ svg{display:block}
 .lbl{font-size:16px;margin:20px 0 8px}
 
 /* 탭 */
-.tabs{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(600px,100%);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
+.tabs{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(600px,100%);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
 .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 10px;font-size:13px;color:var(--soft);text-decoration:none;min-height:56px}
 .tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .tabs a.on{color:var(--blue);font-weight:700}
@@ -509,3 +509,35 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
   .whyd[open] .why{animation:fade .3s ease}
   .ring .fg{transition:stroke-dashoffset .95s linear,stroke .3s}
 }
+
+/* v4.2 루틴 시트·도감·주간 목표 */
+.sheet .rh{margin-top:4px}
+.sheet .back{float:left;min-height:44px;color:var(--soft);font-weight:700;margin-right:8px}
+.sheet .steplist li{cursor:pointer;box-shadow:none;background:var(--surface)}
+.go2.stick{position:sticky;bottom:0;padding:12px 0 2px;background:linear-gradient(transparent,var(--bg) 30%)}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 14px}
+.chips button{flex:none;border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;color:var(--soft);background:var(--card);min-height:38px}
+.chips button.on{background:var(--pri);color:var(--pri-fg)}
+.card .lib button{background:var(--card);box-shadow:none}
+.card .lib .pose{background:var(--surface)}
+.lib button>span{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.evs{font-size:11px;font-weight:700;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+.evs.A{color:var(--strength);border-color:currentColor}
+.week{display:grid;grid-template-columns:84px minmax(0,1fr);gap:6px 16px;align-items:center}
+.wring{position:relative;width:84px;height:84px}
+.wring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.wring circle{fill:none;stroke-width:8}.wring .bg{stroke:var(--card)}.wring .fg{stroke:var(--pri);stroke-linecap:round}
+@media (prefers-color-scheme:dark){.wring .fg{stroke:var(--vial)}}
+.wring b{position:absolute;inset:0;display:grid;place-items:center;font-size:24px;font-weight:800;letter-spacing:-.03em}
+.wring b small{font-size:13px;color:var(--soft);font-weight:700}
+.wring b{grid-auto-flow:column;align-items:baseline;place-content:center}
+.wtxt small{display:block;color:var(--soft);font-size:13px;font-weight:700}
+.wtxt b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em;margin:1px 0}
+.wtxt span{font-size:13px;color:var(--soft)}
+.wdots{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+.wdots span{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--soft);font-weight:600}
+.wdots i{width:10px;height:10px;border-radius:50%;background:var(--card)}
+.wdots .on i{background:var(--pri)}
+@media (prefers-color-scheme:dark){.wdots .on i{background:var(--vial)}}
+.wdots .now{color:var(--ink);font-weight:800}
+.sheet .steplist{padding:0;margin:14px 0 0}

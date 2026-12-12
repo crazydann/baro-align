@@ -285,6 +285,7 @@ function beep(freq = 880, dur = 0.12) {
     o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
   } catch (e) {}
 }
+function buzz(p) { if (S.sound) try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} } // 진동 지원 기기만 (iPhone 사파리는 미지원)
 function say(text) {
   if (!S.voice || !window.speechSynthesis) return;
   try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; speechSynthesis.speak(u); } catch (e) {}
@@ -403,6 +404,16 @@ const mixBar = r => { // 목적별 실제 운동 시간 비율 (막대 안에 �
 };
 
 /* ---------- 홈 ---------- */
+// 주간 목표: 일정에 정한 요일 수(없으면 3회)를 목표로 링을 채움 + 이번 주 요일별 점
+const weekGoal = () => Math.max(1, S.plan.days.length || 3);
+function weekCard() {
+  const n = weekRounds(), g = weekGoal(), C = 2 * Math.PI * 34, pct = Math.min(1, n / g);
+  const done = new Set(S.history.map(h => h.date)), mon = (new Date().getDay() + 6) % 7;
+  const dots = ['월', '화', '수', '목', '금', '토', '일'].map((d, i) => { const k = ymd(dayOff(i - mon)); return `<span class="${done.has(k) ? 'on' : ''}${i === mon ? ' now' : ''}"><i></i>${d}</span>`; }).join('');
+  return `<section class="card week"><div class="wring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="bg"/><circle cx="40" cy="40" r="34" class="fg" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct)).toFixed(1)}"/></svg><b>${n}<small>/${g}</small></b></div>
+    <div class="wtxt"><small>이번 주 목표</small><b>${n >= g ? '달성했어요' : `${g - n}회 남았어요`}</b><span>${streak()}일 연속 · ${weekMin()}분</span></div>
+    <div class="wdots">${dots}</div></section>`;
+}
 function nextCard() {
   const n = nextAt(S.plan, new Date()), r = reminder();
   if (!n) return `<section class="next"><div><small>다음 운동</small><h3>일정 없음</h3></div><div class="acts"><button class="btn" data-plan>일정 정하기</button></div></section>`;
@@ -432,15 +443,11 @@ function homeView() {
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id)}<span>${i + 1}. ${EX[h.id].name}</span></div>`).join('')}</div>
       <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
       <div class="camset"><span>카메라 코치</span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
-      <div class="go2"><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
+      <div class="go2"><button class="btn ghost" data-routine>자세히</button><button class="btn big" data-start>시작</button></div>
     </div>
   </section>
   ${nextCard()}
-  <div class="nums">
-    <div><b>${streak()}일</b><span>연속 운동</span></div>
-    <div><b>${weekRounds()}/4회</b><span>이번 주</span></div>
-    <div><b>${weekMin()}분</b><span>이번 주 시간</span></div>
-  </div>
+  ${weekCard()}
   <section class="card"><h2>이번 주 단련 부위</h2>
   <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div></section>
   <p class="note">통증이 있으면 바로 멈추세요. 의료 조언이 아니에요.</p>`;
@@ -452,26 +459,28 @@ function goalWeek() {
 }
 
 /* ---------- 루틴 ---------- */
-function routineView() {
+// 오늘 루틴 전체 순서 (홈의 '자세히'에서 아래로부터 올라오는 시트)
+function routineSheet() {
   const r = rec();
-  return `<h1>오늘의 루틴</h1>
-  ${timeSeg(S.min)}
-  <section class="rec">
+  openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
   <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
     <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
   ${mixBar(r)}
-  <details class="whyd" open><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  <div class="camset"><span>카메라 코치</span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
-  <div class="go2"><button class="btn big" data-start>이 루틴 시작</button></div>
-  </section>
-  <h2>순서</h2>
-  <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`).join('')}</ol>
-  <h2>운동 도감 · ${LIB.length}가지</h2>
-  <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<b>${EX[id].name}</b><span>${gTag(id)}</span></button>`).join('')}</div>`;
+  <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
+  <ol class="steplist">${r.steps.map((h, i) => `<li data-ex="${h.id}" data-back="routine" role="button" tabindex="0"><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></li>`).join('')}</ol>
+  <div class="go2 stick"><button class="btn big" data-start>시작</button></div>`);
 }
-function exSheet(id) {
+// 운동 도감 (기록 탭): 목적별로 걸러 보기
+let libF = 'all';
+function libSection() {
+  const ids = LIB.filter(id => libF === 'all' || EX[id].goal === libF);
+  return `<section class="card"><h2>운동 도감 · ${LIB.length}가지</h2>
+  <div class="chips" role="radiogroup" aria-label="목적">${[['all', '전체'], ...GKEYS.map(g => [g, GOALS[g]])].map(([k, v]) => `<button role="radio" aria-checked="${libF === k}" class="${libF === k ? 'on' : ''}" data-libf="${k}">${v}</button>`).join('')}</div>
+  <div class="lib">${ids.map(id => `<button data-ex="${id}">${poseSVG(id)}<b>${EX[id].name}</b><span>${gTag(id)}${EX[id].ev ? `<span class="evs ${EX[id].ev.lv}">근거 ${EX[id].ev.lv}</span>` : ''}</span></button>`).join('')}</div></section>`;
+}
+function exSheet(id, back) {
   const e = EX[id];
-  openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
+  openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로">‹ 루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>
     <div class="pv">${poseSVG(id, true)}</div>
     <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
@@ -539,6 +548,7 @@ function statsView() {
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   </section>
+  ${libSection()}
   <section class="card"><h2>설정</h2>
   <div class="set"><span>출생 연도<small class="st">나이에 맞춘 목표 비중</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
@@ -583,7 +593,7 @@ function openSheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').hidden 
 function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (!P) route(); }
 
 /* ---------- 라우팅 ---------- */
-const ROUTES = { home: homeView, routine: routineView, stats: statsView };
+const ROUTES = { home: homeView, stats: statsView };
 function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
@@ -652,7 +662,7 @@ function hintNext() {
 function advance() {
   const h = cur(), ex = EX[h.id];
   clearAuto();
-  if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') { P.phase = 'work'; P.left = P.total = h.sec; beep(1040, 0.2); }
+  if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') { P.phase = 'work'; P.left = P.total = h.sec; beep(1040, 0.2); buzz([60, 40, 60]); }
   else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = T.REST; say(`휴식. 다음 ${P.set}세트`); beep(520, 0.2); }
   else { P.phase = 'rate'; P.rateLeft = T.RATE; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = P.cam ? P.cam.result() : { form: null, reps: null }; beep(880, 0.25); say(`수고했어요. 힘들었으면 화면에서 골라 주세요. ${T.RATE}초 뒤 다음으로 넘어가요`); }
@@ -896,12 +906,14 @@ function renderResult() {
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,a'); if (!t) return;
+  const t = e.target.closest('button,a,li[data-ex]'); if (!t) return;
   const d = t.dataset;
   if (d.min) { S.min = +d.min; save(); route(); return; }
   if ('start' in d) { realStart(); startSession(rec()); return; }
   if ('planstart' in d) { realStart(); S.min = S.plan.min; startSession(rec()); return; }
-  if (d.ex) { exSheet(d.ex); return; }
+  if (d.ex) { exSheet(d.ex, d.back); return; }
+  if ('routine' in d) { routineSheet(); return; }
+  if (d.libf) { libF = d.libf; route(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
   if (d.ck) {
@@ -991,6 +1003,7 @@ async function importBackup(file, input) {
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('li[data-ex]')) { exSheet(e.target.dataset.ex, e.target.dataset.back); return; }
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   if (P && e.key === ' ' && e.target === document.body && P.phase !== 'rate' && P.phase !== 'done') { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
 });
