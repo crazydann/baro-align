@@ -374,7 +374,8 @@ window.Golf = (() => {
   }
 
   // 게이지: 힘은 0→100→0 왕복(1.5초, 백스윙도 함께), 임팩트 바는 한 번 지나감
-  const impDur = () => ui.c.id === 'driver' ? 800 : ui.c.id === 'putter' ? 1000 : 950;
+  const impDur = () => ui.c.id === 'driver' ? 800 : ui.c.id === 'putter' ? 1000 : 950; // 한쪽 끝→다른 쪽 끝 시간
+  const impPos = ts => { const u = ((ts - ui.t0) / impDur()) % 2; return u <= 1 ? u : 2 - u; };
   function landing(p) { // 지금 힘이면 떨어질 곳 (바람·빗맞음 제외)
     const R = G.round, h = ui.h, b = R.ball, a = Math.atan2(h.dx - b.x, h.len - b.y) + (R.aim || 0) * Math.PI / 180, D = ui.c.max * p;
     return { x: b.x + Math.sin(a) * D, y: b.y + Math.cos(a) * D };
@@ -386,10 +387,8 @@ window.Golf = (() => {
       const el = $('#gPow'); if (el) el.style.width = (ui.p * 100).toFixed(1) + '%';
       const L = landing(ui.p), ring = $('#gLand'); if (ring) { ring.setAttribute('cx', L.x.toFixed(1)); ring.setAttribute('cy', (-L.y).toFixed(1)); ring.setAttribute('opacity', '1'); }
       drawGolfer(ui.c.id === 'putter' ? PUTT(-ui.p) : mix(K.addr, K.top, ease(ui.p)));
-    } else if (ui.phase === 'impact') {
-      const u = (ts - ui.t0) / impDur();
-      const el = $('#gImp'); if (el) el.style.left = (Math.min(1, u) * 100).toFixed(1) + '%';
-      if (u >= 1.05) { ui.q = null; fire(); return; }
+    } else if (ui.phase === 'impact') { // 힘 게이지처럼 왼쪽↔오른쪽 왕복, 탭할 때까지 계속
+      const el = $('#gImp'); if (el) el.style.left = (impPos(ts) * 100).toFixed(1) + '%';
     }
     raf = requestAnimationFrame(loop);
   }
@@ -397,7 +396,7 @@ window.Golf = (() => {
     if (!ui || !hasBall()) return;
     if (ui.phase === 'ready') { ui.phase = 'power'; ui.t0 = performance.now(); $('#gSwing').textContent = '힘 정하기'; raf = requestAnimationFrame(loop); }
     else if (ui.phase === 'power') { ui.phase = 'impact'; ui.t0 = performance.now(); ui.pose = ui.c.id === 'putter' ? PUTT(-ui.p) : mix(K.addr, K.top, ease(ui.p)); $('#gSwing').textContent = '임팩트!'; }
-    else if (ui.phase === 'impact') { const el = $('#gImp'); ui.q = Math.min(1, (performance.now() - ui.t0) / impDur()); if (el) el.style.left = (ui.q * 100) + '%'; fire(); }
+    else if (ui.phase === 'impact') { const el = $('#gImp'); ui.q = impPos(performance.now()); if (el) el.style.left = (ui.q * 100) + '%'; fire(); }
   }
   // 다운스윙 → 임팩트 → 피니시 (임팩트 순간에 콜백)
   function swingAnim(onImpact, done) {
