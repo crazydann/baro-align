@@ -567,7 +567,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .grow small{color:#9aa1ad;font-weight:600}
 .gsub{display:flex;justify-content:space-between;font-size:13px;color:#9aa1ad;margin-top:-6px}
 /* 홀 지도 */
-.gmap{flex:none;height:clamp(240px,42vh,440px);border-radius:20px;overflow:hidden;background:#24402c}
+.gmap{position:relative;flex:none;height:clamp(220px,36vh,420px);border-radius:20px;overflow:hidden;background:#24402c}
 .gmap svg{width:100%;height:100%;display:block}
 .gmap .ob{fill:#24402c}.gmap .rough{fill:#4d7a46}.gmap .fw{fill:#7fae5c}.gmap .gr{fill:#9fd07a}
 .gmap .bk{fill:#e7d7a4}.gmap .wt{fill:#4f93be}.gmap .teebox{fill:#9fd07a}
@@ -610,3 +610,39 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .golfcta i,.card.tour i{font-style:normal;font-size:30px}
 .card.tour{background:#111318;color:#fff;margin-top:14px}
 @media (prefers-color-scheme:dark){.card.tour{background:#16181d;box-shadow:inset 0 0 0 1px #262a31}}
+
+/* 바로 투어 v5.1: 캐릭터·연출 */
+.gmap .tr{fill:#1d3524}.gmap .fr{fill:#6f9e52}.gmap .bk2{fill:#f1e6c2}.gmap .tm{fill:#fff}
+.gmap .mk{fill:#fff}.gmap .mkt{fill:#ffffffcc;font-weight:700}
+.gmap .land{fill:#cdf24a33;stroke:#cdf24a;transition:opacity .2s}
+.gmap .shadow{fill:#0006}.gmap .flag{fill:#ff6b57;transform-box:fill-box;transform-origin:left center;animation:flag 1.6s ease-in-out infinite}
+@keyframes flag{50%{transform:scaleX(.82) skewY(-6deg)}}
+.gaimb{position:absolute;bottom:12px;width:44px;height:44px;border-radius:50%;background:#0b0c0fb0;color:#fff;font-size:15px}
+.gaimb.l{left:12px}.gaimb.r{right:12px}
+.gaimt{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 2px #0008;white-space:nowrap}
+.gintro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0b0c0f99;text-align:center;animation:gintro 1.8s ease forwards;pointer-events:none}
+.gintro small{color:#cdf24a;font-weight:800;font-size:13px}.gintro b{font-size:36px;font-weight:800;letter-spacing:-.03em}.gintro span{color:#c9d0dc;font-size:14px}
+@keyframes gintro{0%{opacity:0;transform:scale(1.04)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;visibility:hidden}}
+.gtoast{position:absolute;top:14px;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:999px;font-weight:800;font-size:16px;background:#ffffffe6;color:#111318;animation:gtoast 1.6s ease forwards;pointer-events:none;white-space:nowrap}
+.gtoast.good{background:var(--vial)}.gtoast.bad{background:#ff8a78}
+@keyframes gtoast{0%{opacity:0;transform:translate(-50%,-6px)}12%{opacity:1;transform:translate(-50%,0)}80%{opacity:1}100%{opacity:0}}
+.gstage{position:relative;height:132px;border-radius:20px;overflow:hidden;flex:none}
+.gstage svg{position:absolute;inset:0;width:100%;height:100%}
+.gst{position:absolute;top:10px;display:flex;flex-direction:column;gap:1px;text-shadow:0 1px 3px #0009}
+.gst.l{left:14px}.gst.r{right:14px;text-align:right}
+.gst small{font-size:11px;color:#c9d0dc;font-weight:700}.gst b{font-size:20px;font-weight:800;letter-spacing:-.02em}.gst span{font-size:12px;color:#c9d0dc}
+.gst .warr{font-style:normal;display:inline-block;color:#8fd0ff}
+.gme{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:center}
+.gav{position:relative;height:92px;border-radius:16px;overflow:hidden}.gav svg{position:absolute;inset:0;width:100%;height:100%}
+.gav #gTee{display:none}
+.gcard.course{overflow:hidden;padding-top:0}
+.gcover{margin:0 -18px 12px;height:96px}.gcover svg{width:100%;height:100%;display:block}
+.gtest{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;color:#c9d0dc;font-size:14px;font-weight:700}
+.gtest small{display:block;font-weight:400;font-size:12px;color:#7d8491}
+.golf .sw{background:#ffffff1f}.golf .sw[aria-checked=true]{background:var(--vial)}.golf .sw[aria-checked=true]::after{background:#111318}
+.gmini{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;margin:18px auto 0;max-width:340px}
+.gmini i{font-style:normal;aspect-ratio:1;border-radius:8px;background:#ffffff0d;display:grid;place-items:center;font-size:12px;font-weight:700;color:#7d8491}
+.gmini i.pr{color:#f1f2f4;background:#ffffff1a}.gmini i.bd{background:var(--vial);color:#111318}.gmini i.bg{background:#ff8a7833;color:#ff8a78}
+.gmini i.now{outline:2px solid #fff;outline-offset:1px}
+.gholeres.great .gres{color:var(--vial)}.gholeres.over .gres{color:#ffb3a3}
+@media (prefers-reduced-motion:reduce){.gintro,.gtoast,.gmap .flag{animation:none}.gintro{display:none}}

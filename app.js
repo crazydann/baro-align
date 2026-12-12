@@ -101,7 +101,7 @@ S.profile = okBirth(S.profile) || { birth: null };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, golf: S.golf }; S = Object.assign(fresh(), keep); } }
 // 바로 투어(골프 게임)와 상태 공유
-Golf.attach({ state: () => S, save: () => save(), refresh: () => { if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
+Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh: () => { if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
 let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
