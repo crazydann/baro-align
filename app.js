@@ -104,9 +104,9 @@ let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
 function rec(min) {
-  const m = min || S.min, k = [m, S.shuf, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
+  const m = min || S.min, k = [m, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
   if (!min && recCache && recCache.k === k) return recCache.r;
-  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), seed: String(S.shuf), target: target().t });
+  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), target: target().t });
   if (!min) recCache = { k, r };
   return r;
 }
@@ -423,7 +423,7 @@ function homeView() {
       ${mixBar(r.mix)}
       <ul class="why">${r.reasons.slice(0, 3).map(x => `<li>${x}</li>`).join('')}</ul>
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id)}<span>${i + 1}. ${EX[h.id].name}</span></div>`).join('')}</div>
-      <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><button class="btn ghost" data-shuffle>다른 구성</button><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
+      <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
     </div>
   </section>
   ${nextCard()}
@@ -452,7 +452,7 @@ function routineView() {
   ${mixBar(r.mix)}
   <h3 class="lbl">이렇게 짠 이유</h3>
   <ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul>
-  <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><button class="btn ghost" data-shuffle>다른 구성</button><button class="btn big" data-start>이 루틴 시작</button></div>
+  <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><button class="btn big" data-start>이 루틴 시작</button></div>
   <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}${vTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명">설명</button></li>`).join('')}</ol>
   <h2>운동 도감 · ${LIB.length}가지</h2>
   <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
@@ -870,10 +870,9 @@ function renderResult() {
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
-  if (d.min) { S.min = +d.min; S.shuf = 0; save(); route(); return; }
-  if ('shuffle' in d) { S.shuf++; save(); route(); return; }
+  if (d.min) { S.min = +d.min; save(); route(); return; }
   if ('start' in d) { realStart(); startSession(rec()); return; }
-  if ('planstart' in d) { realStart(); S.min = S.plan.min; S.shuf = 0; startSession(rec()); return; }
+  if ('planstart' in d) { realStart(); S.min = S.plan.min; startSession(rec()); return; }
   if (d.ex) { exSheet(d.ex); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }

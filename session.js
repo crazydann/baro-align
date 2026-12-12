@@ -153,7 +153,8 @@
         const fresh = cands.filter(id => !out.includes(id) && !used.includes(id));
         const sc = fresh.map(id => {
           const ex = EX[id], seen = lastDone[id] ? days(lastDone[id], today) : 14;
-          return [id, (g ? ex.goals[g] || 0 : 1) + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) + (ex.ev ? EVB[ex.ev.lv] : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.7];
+          const gw = g ? (ex.goals[g] || 0) * (1 + (ex.goals[g] || 0) / Object.values(ex.goals).reduce((x, y) => x + y, 0)) : 1; // 그 목적 비중이 큰 운동 우선
+          return [id, gw + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) + (ex.ev ? EVB[ex.ev.lv] : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.01]; // 무작위로 섞지 않고 점수가 가장 높은 운동을 고름 (동점만 가름)
         }).sort((a, b) => b[1] - a[1]);
         if (!sc.length) { // 후보를 다 쓰면 같은 목적의 다른 운동, 그래도 없으면 반복
           const more = ids.filter(id => (g ? EX[id].goals[g] : 1) && !used.includes(id));

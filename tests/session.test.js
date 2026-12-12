@@ -22,7 +22,7 @@ const strong = ['plank', 'bear', 'sidePlank', 'wgs', 'hip9090', 'address', 'open
 const h2 = [entry('2026-12-06', ['ppt', 'breath9090', 'hipFlexor', 'bridge']), entry('2026-12-10', strong), entry('2026-12-11', strong)];
 let r = SC.recommend({ history: h2, minutes: 30, today });
 ok(r.focus === 'pelvis', '골반 정렬 공백 → 우선: ' + r.focus + ' / ' + r.reasons[0]);
-ok(r.mix.pelvis >= r.mix.strength, '골반 정렬 운동이 더 많음 ' + JSON.stringify(r.mix));
+{ const G = SC.goalSec({ holes: r.steps.map(x => ({ ...x, d: 0 })) }); ok(G.pelvis >= G.strength && G.pelvis >= G.mobility, '골반 정렬 기여 시간이 가장 큼 ' + JSON.stringify(Object.fromEntries(Object.entries(G).map(([k, v]) => [k, Math.round(v)])))); }
 
 // 3) 주간 체크에서 회전(유연성)이 낮음 → 유연성 비중 증가
 const base = SC.recommend({ history: [entry('2026-12-11', ['ppt', 'wgs', 'plank'])], minutes: 30, today });
@@ -73,4 +73,7 @@ ok(SC.targetFor(2030, 2026).t === SC.TARGET, '미래 출생 연도 → 기본 �
   for (let k = 0; k < 200; k++) { const ids = SC.recommend({ history: h2, minutes: 60, today, seed: 'r' + k }).steps.map(s => s.id); if (new Set(ids).size < ids.length) rep++; }
   ok(rep === 0, '60분 200회 중 반복 포함 ' + rep + '회');
 }
+// 11) '다른 구성' 없이 항상 가장 좋은 구성: 시드와 무관하게 같은 결과
+{ const a = SC.recommend({ history: h2, minutes: 30, today, seed: 'a' }), b = SC.recommend({ history: h2, minutes: 30, today, seed: 'zz' });
+  ok(a.steps.map(x => x.id).join() === b.steps.map(x => x.id).join(), '같은 조건이면 같은 루틴'); }
 process.exit(fail ? 1 : 0);
