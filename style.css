@@ -138,6 +138,9 @@ svg{display:block}
 .gt,.vt{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:4px}
 .gt{color:#fff}.gt.pelvis{background:var(--pelvis)}.gt.mobility{background:var(--mobility)}.gt.strength{background:var(--strength)}
 .vt{border:1.5px solid var(--line);color:var(--soft)}
+.ev{font-size:13px;line-height:1.5;color:var(--soft);margin:6px 0}.evl{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:4px;border:1.5px solid var(--line)}.evl.A{background:var(--strength);border-color:var(--strength);color:#fff}.evl.B{border-color:var(--mobility);color:var(--mobility)}
+.set small.st{display:block;font-size:12px;font-weight:400;margin-top:2px}
+#birthYear{width:96px;flex:none;font:inherit;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:transparent;color:inherit}
 .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .lib button{text-align:left;background:var(--card);border-radius:14px;padding:8px 10px 12px;display:flex;flex-direction:column;gap:4px;min-height:44px}
 .lib b{font-size:15px;line-height:1.3}

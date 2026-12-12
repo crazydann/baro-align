@@ -6,6 +6,19 @@
   const T = { PREP: 5, SWITCH: 5, REST: 15, RATE: 8 };
   // 운동 목적의 기본 비중: 전방경사 교정이 1순위
   const TARGET = { pelvis: 0.4, mobility: 0.35, strength: 0.25 };
+  // 나이에 맞춘 추천 비중. 30대 이후 근육량이 10년마다 줄고(근감소) 회전 가동성도 떨어지므로
+  // 40대부터 하체·코어를, 60대부터 유연성·근력을 더 높인다. 골반 정렬은 계속 핵심 목적으로 둔다.
+  const TARGETS = [
+    { min: 0, t: TARGET, why: '전방경사 교정이 1순위인 기본 비중이에요.' },
+    { min: 40, t: { pelvis: 0.35, mobility: 0.35, strength: 0.3 }, why: '40대부터는 근육량이 해마다 줄어 하체·코어 비중을 높였어요. 회전 가동성도 함께 지켜요.' },
+    { min: 60, t: { pelvis: 0.3, mobility: 0.35, strength: 0.35 }, why: '60대부터는 근력과 균형이 낙상·스윙 속도에 가장 중요해 하체·코어를 더 높였어요.' }
+  ];
+  function targetFor(birth, year) {
+    const age = birth && year ? year - birth : null;
+    const b = age == null ? TARGETS[0] : TARGETS.filter(x => age >= x.min).slice(-1)[0];
+    return { age, t: b.t, why: b.why };
+  }
+  const EVB = { A: 0.3, B: 0.15, C: 0 }; // 근거가 강한 운동을 조금 더 자주
   const DAY = 864e5;
 
   function rng(seed) {
@@ -87,7 +100,7 @@
   }
 
   /* ---------- 추천 ---------- */
-  function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '' }) {
+  function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '', target = TARGET }) {
     const n = STEPS[minutes] || 9, r = rng(today + '|' + minutes + '|' + seed);
     const reasons = [];
     const goals = Object.keys(GOALS);
@@ -111,7 +124,7 @@
       need[g] = 1
         + (score[g] != null ? (100 - score[g]) / 100 : 0.3)
         + (gap == null ? (history.length ? 1.5 : 0) : Math.min(1.5, gap / 3))
-        + (share != null ? 2 * (TARGET[g] - share) : 0);
+        + (share != null ? 2 * (target[g] - share) : 0);
       why[g] = { gap, share, score: score[g] };
     }
     const order = goals.slice().sort((a, b) => need[b] - need[a]);
@@ -133,16 +146,16 @@
       lastRate[h.id] = h.d;
     }
     const prev = history.length ? new Set(history[history.length - 1].holes.map(h => h.id)) : new Set();
-    const used = [];
+    const used = [], ids = Object.keys(EX).filter(id => !EX[id].retired); // 교체된 운동은 기록에만 남김
     const pick = (cands, k, g) => {
       const out = [];
       for (let i = 0; i < k; i++) {
         const sc = cands.filter(id => !out.includes(id)).map(id => {
           const ex = EX[id], seen = lastDone[id] ? days(lastDone[id], today) : 14;
-          return [id, (g ? ex.goals[g] || 0 : 1) + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.7];
+          return [id, (g ? ex.goals[g] || 0 : 1) + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) + (ex.ev ? EVB[ex.ev.lv] : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.7];
         }).sort((a, b) => b[1] - a[1]);
         if (!sc.length) { // 후보를 다 쓰면 같은 목적의 다른 운동, 그래도 없으면 반복
-          const more = Object.keys(EX).filter(id => (g ? EX[id].goals[g] : 1) && !used.includes(id));
+          const more = ids.filter(id => (g ? EX[id].goals[g] : 1) && !used.includes(id));
           const id = more.length ? more[Math.floor(r() * more.length)] : cands[Math.floor(r() * cands.length)];
           out.push(id); used.push(id); continue;
         }
@@ -150,7 +163,6 @@
       }
       return out;
     };
-    const ids = Object.keys(EX);
     const warm = pick(ids.filter(id => (EX[id].role || []).includes('warm')), nw, order[0]);
     const cool = pick(ids.filter(id => (EX[id].role || []).includes('cool')), nc, null);
     let main = [];
@@ -173,7 +185,7 @@
       if (w.score != null && w.score < 70) reasons.push(`지난 주간 체크에서 ${G[top]} 점수가 ${w.score}점이라 비중을 높였어요.`);
       if (w.gap == null) reasons.push(`최근 ${G[top]} 운동량이 거의 없어요.`);
       else if (w.gap >= 2) reasons.push(`${G[top]} 운동을 ${w.gap}일째 안 했어요.`);
-      if (w.share != null && w.share < TARGET[top] - 0.08) reasons.push(`이번 주 ${G[top]} 비중이 ${Math.round(w.share * 100)}%로 목표(${Math.round(TARGET[top] * 100)}%)보다 낮아요.`);
+      if (w.share != null && w.share < target[top] - 0.08) reasons.push(`이번 주 ${G[top]} 비중이 ${Math.round(w.share * 100)}%로 목표(${Math.round(target[top] * 100)}%)보다 낮아요.`);
       if (!reasons.length) reasons.push(`이번 주 균형에 맞춰 ${G[top]} 위주로 짰어요.`);
     }
     const adj = ordered.filter(id => prog[id] && Math.abs(prog[id] - 1) >= 0.08).slice(0, 2);
@@ -194,5 +206,5 @@
     return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
   }
 
-  Object.assign(SC, { T, TARGET, recommend, stepCost, fit, goalSec, checkScores, alignIndex, nextProg, shift });
+  Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, fit, goalSec, checkScores, alignIndex, nextProg, shift });
 })();

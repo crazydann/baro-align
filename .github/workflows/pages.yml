@@ -1,0 +1,56 @@
+# 바로 배포: main에 올라오면 테스트 → 앱 파일만 모아 GitHub Pages(회사 승인 호스팅)로 배포
+# 처음 한 번: Settings → Pages → Build and deployment → Source를 "GitHub Actions"로 바꿔야 한다.
+# actions/* 는 커밋 SHA로 고정 (태그는 주석으로만 표시)
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: node tests/coach.test.js
+      - run: node tests/session.test.js
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # 배포할 파일만 복사 (tests, docs, .github 는 올리지 않음)
+      - name: Collect site files
+        run: |
+          mkdir _site
+          cp -r index.html style.css data.js session.js coach.js app.js sw.js manifest.webmanifest icons vendor models _site/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

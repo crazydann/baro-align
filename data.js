@@ -32,8 +32,8 @@ window.SC = (() => {
       A: pose(LEG9090, { M: [72, 109] }), B: pose(LEG9090, { M: [72, 115], P: [96, 117] })
     },
     hipFlexor: {
-      name: '하프닐링 고관절 굴곡근 스트레치', sec: 40, sides: true, par: 4, view: 'side',
-      reps: '좌우 각 40초', mus: { hipflex: 3, quad: 1, glute: 1 },
+      name: '하프닐링 고관절 굴곡근 스트레치', sec: 45, sides: true, par: 4, view: 'side',
+      reps: '좌우 각 45초', mus: { hipflex: 3, quad: 1, glute: 1 },
       cues: ['한쪽 무릎 꿇고 앞발은 90도 (무릎 밑에 쿠션)', '엉덩이를 조이고 골반을 살짝 말기', '반대 팔을 위로 뻗어 옆구리까지 늘리기'],
       why: '짧아진 장요근이 골반을 앞으로 당기는 걸 풀어줘요.',
       A: { H: [96, 38], N: [94, 50], P: [90, 88], E1: [82, 68], W1: [88, 84], E2: [100, 68], W2: [96, 84], K1: [122, 90], F1: [124, 120], K2: [68, 119], F2: [44, 118] },
@@ -185,6 +185,52 @@ window.SC = (() => {
       A: pose(STAND, { E1: [116, 40], W1: [134, 38], E2: [112, 48], W2: [124, 44] }),
       B: pose(STAND, { E1: [116, 40], W1: [134, 40], E2: [114, 46], W2: [132, 46] })
     },
+    sideAbd: {
+      name: '옆으로 누워 다리 들기', sec: 40, sides: true, par: 4, view: 'front',
+      reps: '좌우 각 12회, 위에서 1초', mus: { glute: 3 },
+      cues: ['옆으로 누워 카메라를 보고, 아래 무릎은 살짝 굽히기', '위 다리를 편 채 발뒤꿈치부터 살짝 뒤쪽 위로 들기', '발끝은 정면, 골반이 뒤로 넘어가지 않게'],
+      why: '맨몸 운동 중 중둔근을 가장 강하게 쓰는 동작이에요. 골반 좌우 안정과 스윙 하체를 잡아줘요.',
+      A: { H: [38, 104], N: [52, 108], P: [100, 110], E1: [60, 96], W1: [44, 90], E2: [76, 104], W2: [92, 104], K1: [126, 112], F1: [152, 116], K2: [126, 110], F2: [152, 114] },
+      B: { H: [38, 104], N: [52, 108], P: [100, 110], E1: [60, 96], W1: [44, 90], E2: [76, 104], W2: [92, 104], K1: [126, 112], F1: [152, 116], K2: [125, 98], F2: [149, 86] }
+    },
+    wallSit: {
+      name: '벽 기대 앉기 (월싯)', sec: 40, par: 4, view: 'side',
+      reps: '40초 유지, 숨은 계속', mus: { quad: 3, glute: 2, abs: 1 },
+      cues: ['등과 뒤통수를 벽에 대고 발은 벽에서 반 걸음 앞', '무릎이 90도 가까이 될 때까지 미끄러져 내려가기', '허리를 벽에 붙여 골반을 살짝 말고, 숨 참지 않기'],
+      why: '소리 없이 하체 근력을 키우고, 혈압을 낮추는 효과가 가장 크게 확인된 운동이에요.',
+      A: { H: [80, 34], N: [80, 46], P: [82, 80], E1: [86, 62], W1: [94, 78], E2: [88, 62], W2: [96, 78], K1: [102, 100], F1: [108, 120], K2: [104, 100], F2: [110, 120] },
+      B: { H: [80, 50], N: [80, 62], P: [82, 92], E1: [86, 78], W1: [96, 90], E2: [88, 78], W2: [98, 90], K1: [110, 92], F1: [110, 120], K2: [112, 92], F2: [112, 120] }
+    },
+    sldl: {
+      name: '한발 힙힌지 (맨몸 RDL)', sec: 45, sides: true, par: 5, view: 'side',
+      reps: '좌우 각 8회, 천천히', mus: { ham: 3, glute: 3, abs: 1 },
+      cues: ['한발로 서서 지지 무릎은 살짝만 굽히기', '엉덩이를 뒤로 보내며 상체와 뒷다리를 한 줄로 기울이기', '골반이 열리지 않게 수평 유지, 벽을 짚어도 OK'],
+      why: '둔근·햄스트링 근력과 한발 균형을 함께 키워 스윙의 체중 이동을 받쳐줘요.',
+      A: pose(STAND, { E1: [104, 54], W1: [108, 70], E2: [100, 54], W2: [104, 70] }),
+      B: { H: [140, 58], N: [128, 62], P: [96, 72], E1: [128, 80], W1: [128, 98], E2: [130, 80], W2: [130, 98], K1: [98, 96], F1: [98, 120], K2: [70, 74], F2: [46, 70] }
+    },
+    rockback: {
+      name: '내전근 락백', sec: 40, sides: true, par: 3, view: 'side',
+      reps: '좌우 각 8회, 끝에서 2초', mus: { hipflex: 1, glute: 1, ham: 1 },
+      cues: ['네발 자세에서 한쪽 다리를 옆으로 곧게 뻗기', '등을 평평하게 둔 채 엉덩이를 뒤꿈치 쪽으로 보내기', '허벅지 안쪽이 당기는 지점에서 2초 멈추고 돌아오기'],
+      why: '허벅지 안쪽(내전근)과 고관절 굴곡 가동성을 열어 어드레스와 회전을 편하게 해요.',
+      A: QUAD, B: pose(QUAD, { H: [140, 90], N: [124, 96], P: [64, 100] })
+    },
+    hipIR: {
+      name: '누워서 고관절 내회전 (와이퍼)', sec: 40, par: 3, view: 'front',
+      reps: '좌우 번갈아 10회', mus: { glute: 2, hipflex: 1 },
+      cues: ['누워서 무릎 세우고 발은 어깨보다 넓게', '한쪽 무릎을 반대쪽 발 방향 안쪽으로 천천히 넘기기', '골반은 바닥에 둔 채, 아프지 않은 범위까지만'],
+      why: '리드 쪽 고관절 내회전이 막히면 회전이 허리로 새요. 내회전 범위를 직접 늘려요.',
+      A: LIE, B: pose(LIE, { K2: [118, 104], F2: [142, 119] })
+    },
+    tRot: {
+      name: '네발 흉추 회전', sec: 40, sides: true, par: 3, view: 'side',
+      reps: '좌우 각 8회', mus: { tspine: 3, shoulder: 1 },
+      cues: ['네발 자세에서 엉덩이를 뒤꿈치 쪽으로 반쯤 앉기 (허리 고정)', '한 손을 뒤통수에 대고 팔꿈치를 바닥 쪽으로', '숨 내쉬며 팔꿈치를 천장으로 돌리고 시선도 따라가기'],
+      why: '엉덩이를 뒤로 앉혀 허리를 잠그고 등만 돌리는 동작이라 백스윙 회전이 정확히 늘어요.',
+      A: pose(QUAD, { P: [74, 96], E1: [136, 102], W1: [146, 86] }),
+      B: pose(QUAD, { P: [74, 96], H: [144, 76], E1: [128, 66], W1: [144, 78] })
+    },
     child: {
       name: '차일드 포즈', sec: 40, par: 3, view: 'side',
       reps: '깊은 호흡 6회', mus: { tspine: 1, glute: 1 },
@@ -210,7 +256,13 @@ window.SC = (() => {
     sidePlank: { goals: { strength: 3 }, pos: 'side' },
     pallof: { goals: { strength: 2, mobility: 1 }, pos: 'stand' },
     catCow: { goals: { mobility: 2, pelvis: 2 }, pos: 'quad', role: ['warm'] },
-    clamshell: { goals: { strength: 2, pelvis: 1 }, pos: 'side' },
+    clamshell: { goals: { strength: 2, pelvis: 1 }, pos: 'side', retired: true },
+    sideAbd: { goals: { strength: 3, pelvis: 2 }, pos: 'side' },
+    wallSit: { goals: { strength: 3 }, pos: 'stand' },
+    sldl: { goals: { strength: 3, mobility: 1 }, pos: 'stand' },
+    rockback: { goals: { mobility: 3, pelvis: 1 }, pos: 'quad', role: ['warm'] },
+    hipIR: { goals: { mobility: 3 }, pos: 'lie' },
+    tRot: { goals: { mobility: 3 }, pos: 'quad', role: ['warm'] },
     singleLeg: { goals: { strength: 2, pelvis: 1 }, pos: 'stand' },
     splitSquat: { goals: { strength: 3, mobility: 1 }, pos: 'stand' },
     proneY: { goals: { mobility: 2, strength: 1 }, pos: 'prone' },
@@ -224,6 +276,42 @@ window.SC = (() => {
   };
   for (const id in META) Object.assign(EX[id], META[id], { goal: Object.entries(META[id].goals).sort((a, b) => b[1] - a[1])[0][0] });
 
+  // ev: 근거 등급 (A 메타분석·RCT / B 연구 근거(EMG·관찰·소규모 시험) / C 전문가 합의·임상 관행) + 한 줄 요약
+  // 출처 목록은 docs/PLAN.md '근거' 절 참고. 추천 엔진은 등급이 높은 운동을 조금 더 자주 고른다.
+  const EV = {
+    ppt: ['C', '골반 위치를 스스로 조절하는 운동조절 훈련. 단독 효과 연구는 적고, 교정 프로그램의 첫 단계로 쓰여요.'],
+    breath9090: ['C', '호흡으로 갈비뼈·골반 위치를 되돌리는 준비 동작. 직접 근거는 제한적이지만 부담이 없어요.'],
+    hipFlexor: ['B', '무작위 교차연구: 골반 후방경사를 더한 굴곡근 스트레칭이 일반 스트레칭보다 효과가 컸어요. 50대 이상은 30~60초 유지가 권장돼요(ACSM).'],
+    bridge: ['B', '8주 후면 사슬·코어 근력 운동이 전방경사를 줄였다는 연구가 있어요. 둔근을 쓰는 기본 동작.'],
+    reverseCrunch: ['C', '아랫배로 골반을 뒤로 마는 힘. 직접 연구는 적고 교정 프로그램에 흔히 들어가요.'],
+    deadbug: ['B', 'EMG 연구: 허리 중립을 지킨 채 복부 깊은 근육을 쓰는 저부하 동작. 요통 재활에 널리 쓰여요.'],
+    birdDog: ['B', '척추 부하는 낮고 척추세움근·둔근 활성은 충분한 동작(McGill의 Big 3).'],
+    bear: ['C', '소리 없이 코어 전체에 걸리는 등척성 동작. 골프 체력 프로그램에서 흔히 쓰여요.'],
+    plank: ['B', 'EMG 연구(Schoenfeld 2014): 골반을 말고 하면(RKC 플랭크) 일반 플랭크보다 복근 활성이 크게 늘어요.'],
+    sidePlank: ['B', '허리 부담 대비 복사근 활성이 높은 동작(McGill의 Big 3).'],
+    pallof: ['C', '회전에 버티는 코어. 직접 시험은 적지만 골프 체력 프로그램의 표준 동작이에요.'],
+    catCow: ['C', '척추·골반 움직임 준비 동작. 가동 범위 효과는 일시적이에요.'],
+    clamshell: ['B', 'EMG: 중둔근 활성이 낮고(40%) 고관절 굴곡근 개입이 커서 \'옆으로 누워 다리 들기\'로 바꿨어요.'],
+    singleLeg: ['B', '골프 체력 연구(Lephart 2007, Thompson 2007)의 균형 훈련 구성 요소. 체중 이동의 바탕.'],
+    splitSquat: ['B', '하체 저항운동. 30대 이후 10년마다 줄어드는 근육량을 지키는 데 근거가 가장 확실한 방법이에요.'],
+    proneY: ['B', 'EMG 연구(Ekstrom 2003): 하부 승모근 활성이 가장 높은 동작 중 하나. 굽은 등 자세 개선용.'],
+    openBook: ['C', '흉추 회전 가동성 동작. 앉은 몸통 회전 45° 이상(TPI 기준)을 목표로 해요.'],
+    hip9090: ['B', '프로 골퍼 42명 연구(Vad 2004): 리드 쪽 고관절 내회전이 작을수록 요통 이력과 연관. 내·외회전을 함께 늘려요.'],
+    wgs: ['B', '동적 스트레칭. 운동 전 정적 스트레칭은 스윙 속도를 떨어뜨리고(Gergley 2009) 동적 준비가 유리해요.'],
+    hinge: ['C', '허리 대신 고관절로 숙이는 패턴 연습. 어드레스 자세의 기본.'],
+    address: ['B', '8주 골프 특화 운동(Lephart 2007)에서 몸통 회전 속도와 클럽헤드 속도가 늘었어요.'],
+    wrist: ['C', '골프 엘보 예방 효과는 근거가 제한적. 그립 후 전완 긴장을 풀어요.'],
+    child: ['C', '호흡과 이완으로 마무리하는 동작.'],
+    sideAbd: ['B', 'EMG 연구(Distefano 2009 외): 중둔근 활성 81%로 맨몸 운동 중 1위, 고관절 굴곡근 개입은 적어요.'],
+    wallSit: ['A', '메타분석(Edwards 2023, 270개 RCT): 등척성 운동이 혈압을 가장 많이 낮췄고, 그중 벽 앉기가 수축기 혈압 1위.'],
+    sldl: ['B', '60~70대 골퍼 8주 기능 훈련(Thompson 2007)에서 드라이버 스윙 속도가 늘었어요. 한발 균형과 후면 근력을 함께.'],
+    rockback: ['C', '내전근·고관절 굴곡 가동성 동적 동작. 골프 체력 프로그램의 표준이며 직접 시험은 없어요.'],
+    hipIR: ['B', '아마추어 골퍼 연구(2009): 요통 그룹은 리드 고관절 내회전이 평균 7° 작았어요. 내회전 범위를 직접 늘려요.'],
+    tRot: ['C', '허리를 잠그고 흉추만 돌리는 가동성 동작. 골프 회전 평가(TPI)에서 쓰는 표준 동작.']
+  };
+  const EV_LV = { A: '메타분석·RCT', B: '연구 근거', C: '전문가 합의' };
+  for (const id in EV) EX[id].ev = { lv: EV[id][0], t: EV[id][1] };
+
   const GOALS = { pelvis: '골반 정렬', mobility: '유연성', strength: '하체·코어' };
   const GOAL_DESC = { pelvis: '전방경사 교정', mobility: '골프 스트레칭·회전', strength: '스윙을 받치는 하체·코어' };
   const POS = ['lie', 'side', 'prone', 'quad', 'kneel', 'sit', 'stand'];
@@ -232,5 +320,5 @@ window.SC = (() => {
   const VIEWS = { side: '옆모습', front: '앞모습', back: '뒷모습' };
   const REGIONS = { abs: '복부', oblique: '옆구리', glute: '둔근', hipflex: '고관절 앞', ham: '햄스트링', quad: '허벅지 앞', tspine: '등·흉추', shoulder: '어깨', forearm: '전완·손목' };
 
-  return { EX, GOALS, GOAL_DESC, POS, MINUTES, STEPS, VIEWS, REGIONS };
+  return { EX, EV_LV, GOALS, GOAL_DESC, POS, MINUTES, STEPS, VIEWS, REGIONS };
 })();

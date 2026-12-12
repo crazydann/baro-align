@@ -12,6 +12,7 @@ const RATE = [
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAYS_ICS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const GKEYS = ['pelvis', 'mobility', 'strength'];
+const LIB = Object.keys(SC.EX).filter(id => !SC.EX[id].retired); // 교체된 운동은 도감에서 숨김
 
 /* ---------- 날짜 ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -35,7 +36,7 @@ const LEGACY = {
 function fresh() {
   return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, shuf: 0,
     plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
-    prog: {}, history: [], checks: [] };
+    prog: {}, history: [], checks: [], profile: { birth: null } };
 }
 function loadOf(holes) {
   const L = {};
@@ -94,13 +95,16 @@ function load() {
   return demo();
 }
 let S = load();
+S.profile = S.profile || { birth: null }; // 예전 v3 기록에는 없음
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam }; S = Object.assign(fresh(), keep); } }
+function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile }; S = Object.assign(fresh(), keep); } }
 let recCache = null;
+// 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
+const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
 function rec(min) {
-  const m = min || S.min, k = [m, S.shuf, S.history.length, S.checks.length, today(), JSON.stringify(S.prog)].join('|');
+  const m = min || S.min, k = [m, S.shuf, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
   if (!min && recCache && recCache.k === k) return recCache.r;
-  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), seed: String(S.shuf) });
+  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), seed: String(S.shuf), target: target().t });
   if (!min) recCache = { k, r };
   return r;
 }
@@ -385,9 +389,9 @@ function homeView() {
   <p class="note">모든 동작은 점프·착지 없이 매트 위에서 조용히 할 수 있어요. 통증이 있거나 허리·다리가 저리면 바로 멈추고 전문가와 상담하세요. 이 앱은 의료 조언이 아니에요.</p>`;
 }
 function goalWeek() {
-  const G = goalLoad(ago(6), today()), t = sum(Object.values(G));
+  const G = goalLoad(ago(6), today()), t = sum(Object.values(G)), tg = target();
   if (!t) return '';
-  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${SC.TARGET[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}<small>세로선 = 목표 비중</small></div>`;
+  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${tg.t[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}<small>세로선 = 목표 비중 (${GKEYS.map(g => Math.round(tg.t[g] * 100)).join(' · ')}%${tg.age != null ? ` · ${tg.age}세 추천` : ''})</small></div>`;
 }
 
 /* ---------- 루틴 ---------- */
@@ -402,8 +406,8 @@ function routineView() {
   <ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul>
   <div class="go"><button class="btn ghost" data-shuffle>다른 구성</button><button class="btn big" data-start>이 루틴 시작</button></div>
   <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}${vTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명">설명</button></li>`).join('')}</ol>
-  <h2>운동 도감 · ${Object.keys(EX).length}가지</h2>
-  <div class="lib">${Object.keys(EX).map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
+  <h2>운동 도감 · ${LIB.length}가지</h2>
+  <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
 }
 function exSheet(id) {
   const e = EX[id];
@@ -413,6 +417,7 @@ function exSheet(id) {
     <p><b>${e.reps}</b> · 카메라: ${VIEWS[e.view]}${Coach.REPS.includes(id) ? ' · 반복 자동 카운트' : ''}${S.prog[id] && S.prog[id] !== 1 ? ` · 내 시간 배율 ×${S.prog[id]}` : ''}</p>
     <ol>${e.cues.map(x => `<li>${x}</li>`).join('')}</ol>
     <p class="note" style="margin-top:4px">${e.why}</p>
+    ${e.ev ? `<p class="ev"><span class="evl ${e.ev.lv}">근거 ${e.ev.lv} · ${SC.EV_LV[e.ev.lv]}</span> ${e.ev.t}</p>` : ''}
     <p class="note">목적: ${Object.keys(e.goals).map(g => GOALS[g]).join(', ')} · 단련 부위: ${Object.keys(e.mus).map(r => REGIONS[r]).join(', ')}</p>`);
 }
 
@@ -466,6 +471,7 @@ function statsView() {
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   <h2>설정</h2>
+  <div class="set"><span>출생 연도 <small class="st">나이에 맞춰 목표 비중을 추천해요 · ${target().why}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
   <div class="set"><span>카메라 코치 자동 켜기</span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치 자동 켜기"></button></div>
   <div class="set"><span>비프음 (남은 3초, 전환)</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
@@ -753,7 +759,7 @@ document.addEventListener('click', async e => {
   if ('close' in d) { closeSheet(); return; }
   if (d.rate !== undefined) { rate(+d.rate); return; }
   switch (t.id) {
-    case 'demoClear': { const keep = { plan: S.plan, min: S.min }; S = Object.assign(fresh(), keep); save(); route(); break; }
+    case 'demoClear': { const keep = { plan: S.plan, min: S.min, profile: S.profile }; S = Object.assign(fresh(), keep); save(); route(); break; }
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
       realStart();
@@ -794,13 +800,14 @@ document.addEventListener('click', async e => {
     }
     case 'resetProg': S.prog = {}; save(); t.textContent = '초기화했어요'; break;
     case 'wipe':
-      if (t.dataset.sure) { const keep = { plan: S.plan, min: S.min }; S = Object.assign(fresh(), keep); save(); route(); }
+      if (t.dataset.sure) { const keep = { plan: S.plan, min: S.min, profile: S.profile }; S = Object.assign(fresh(), keep); save(); route(); }
       else { t.dataset.sure = '1'; t.textContent = '한 번 더 누르면 삭제'; }
       break;
   }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'planTime' && /^\d\d:\d\d$/.test(e.target.value)) { S.plan.time = e.target.value; S.notified = ''; save(); }
+  if (e.target.id === 'birthYear') { const y = +e.target.value; S.profile.birth = y >= 1930 && y <= 2015 ? y : null; save(); recCache = null; route(); }
   if (e.target.id === 'camFile' && e.target.files[0]) camStart(e.target.files[0]);
   if (e.target.id === 'backupIn' && e.target.files[0]) importBackup(e.target.files[0], e.target);
 });
@@ -812,7 +819,7 @@ async function importBackup(file, input) {
     if (!d || !(d.v >= 1 && d.v <= 3) || !Array.isArray(d.history)) throw new Error('형식');
     const m = migrate(d);
     if (!S.demo && S.history.length && !confirm(`지금 기록(${S.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?`)) return;
-    S = Object.assign(fresh(), m); S.demo = false; save(); recCache = null; route();
+    S = Object.assign(fresh(), { profile: S.profile }, m); S.demo = false; save(); recCache = null; route();
   } catch (e) { lab.firstChild.textContent = '바로 백업 파일이 아니에요 '; }
   finally { input.value = ''; }
 }

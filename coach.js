@@ -53,7 +53,7 @@ window.Coach = (() => {
     hipUp: '골반을 더 들어 일직선으로', legHigh: '다리는 골반 높이까지만', armHigh: '팔은 어깨 높이까지만',
     squat: '무릎 말고 엉덩이를 뒤로 빼요', round: '등을 곧게 펴요', sway: '골반이 옆으로 밀려요 (스웨이)',
     head: '머리를 고정해요', level: '어깨 수평을 유지해요', rotate: '몸통이 돌아가요 · 정면 유지',
-    drop: '골반이 한쪽으로 떨어져요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
+    drop: '골반이 한쪽으로 떨어져요', sitLower: '무릎 90도 가까이 더 내려가요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
   };
   const on = (c, k) => c ? [k] : [];
   const kneeA = (P, h, k, a) => ang(P[h], P[k], P[a]);
@@ -91,6 +91,13 @@ window.Coach = (() => {
       const k = Math.max(kneeA(P, 'lh', 'lk', 'la'), kneeA(P, 'rh', 'rk', 'ra')), top = Math.min(P.lw.y, P.rw.y);
       return { errs: on(k < 145, 'backKnee'), st: top < P.mS.y - 0.3 * P.torso ? 1 : top > P.mS.y ? 0 : null };
     },
+    sideAbd: P => { const d = dist(P.la, P.ra) / P.torso; return { errs: [], st: d > 0.45 ? 1 : d < 0.2 ? 0 : null }; },
+    wallSit: P => ({ errs: on(kneeA(P, 'lh', 'lk', 'la') > 125 && kneeA(P, 'rh', 'rk', 'ra') > 125, 'sitLower'), st: null }),
+    sldl: P => {
+      const h = ang(P.S, P.H, P.K) < ang(P.S, P.H, P.K2) ? ang(P.S, P.H, P.K) : ang(P.S, P.H, P.K2);
+      return { errs: on(P.ear.v > 0.5 && ang(P.ear, P.S, P.H) < 135, 'round'), st: h < 120 ? 1 : h > 160 ? 0 : null };
+    },
+    rockback: P => { const a = ang(P.S, P.H, P.K); return { errs: [], st: a < 62 ? 1 : a > 80 ? 0 : null }; },
     wrist: P => ({ errs: on(ang(P.S, P.E, P.W) < 155, 'elbow'), st: null }),
     proneY: P => ({ errs: [], st: P.W.y < P.S.y - 0.06 * P.torso ? 1 : P.W.y > P.S.y - 0.01 * P.torso ? 0 : null })
   };
@@ -207,6 +214,6 @@ window.Coach = (() => {
   }
 
   // 반복 횟수를 세는 운동
-  const REPS = ['bridge', 'birdDog', 'deadbug', 'reverseCrunch', 'hinge', 'splitSquat', 'address', 'pallof', 'hip9090', 'clamshell', 'wgs', 'proneY'];
+  const REPS = ['bridge', 'birdDog', 'deadbug', 'reverseCrunch', 'hinge', 'splitSquat', 'address', 'pallof', 'hip9090', 'clamshell', 'wgs', 'proneY', 'sideAbd', 'sldl', 'rockback'];
   return { open, load, tracker, build, view, RULES, E, REPS };
 })();

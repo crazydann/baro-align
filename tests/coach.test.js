@@ -41,4 +41,11 @@ const drop = back.map(q => ({ ...q })); drop[23].y = 0.6;
 { const t = C.tracker('bridge', 'side'); let r; for (let i = 0; i < 12; i++) r = t.step(lm(EX.bridge.B), asp); ok(r.reps === 0, 'start at top, no movement → reps ' + r.reps); }
 // 준비·휴식(비활성) 중 동작은 반복·점수에 안 들어감
 { const t = C.tracker('bridge', 'side'); t.active = false; let r; for (let k = 0; k < 2; k++) { for (let i = 0; i < 6; i++) r = t.step(lm(EX.bridge.A), asp); for (let i = 0; i < 6; i++) r = t.step(lm(EX.bridge.B), asp); } ok(r.reps === 0 && t.valid === 0, 'inactive frames ignored → reps ' + r.reps); }
+// 새 운동: 반복 카운트(애니메이션 A↔B)와 월싯 깊이 안내
+const reps = (id, n) => { const t = C.tracker(id, 'side'); let r; for (let k = 0; k < n; k++) { for (let i = 0; i < 6; i++) r = t.step(lm(EX[id].A), asp); for (let i = 0; i < 6; i++) r = t.step(lm(EX[id].B), asp); } return r.reps; };
+ok(reps('sldl', 3) === 3, 'single-leg RDL reps = ' + reps('sldl', 3));
+ok(reps('rockback', 2) === 2, 'rockback reps = ' + reps('rockback', 2));
+{ const st = f => C.RULES.sideAbd(C.build(lm(f), asp)).st; ok(st(EX.sideAbd.A) === 0 && st(EX.sideAbd.B) === 1, 'side-lying abduction up/down ' + st(EX.sideAbd.A) + '→' + st(EX.sideAbd.B)); }
+o = run('wallSit', EX.wallSit.B); ok(o.ok && o.errs.length === 0, 'wall sit at 90° → ' + o.msg);
+o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit too high → ' + o.msg);
 process.exit(fail ? 1 : 0);
