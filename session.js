@@ -1,0 +1,198 @@
+// 바로 추천 엔진: 운동 시간만 고르면 이력·주간 체크·체감 난이도·자세 점수를 보고 루틴을 짠다.
+// 루틴의 각 스텝 = { id, sets, sec(세트당 한쪽 유지 시간) }
+(() => {
+  const SC = window.SC;
+  const { EX, GOALS, POS, STEPS } = SC;
+  const T = { PREP: 5, SWITCH: 5, REST: 15, RATE: 8 };
+  // 운동 목적의 기본 비중: 전방경사 교정이 1순위
+  const TARGET = { pelvis: 0.4, mobility: 0.35, strength: 0.25 };
+  const DAY = 864e5;
+
+  function rng(seed) {
+    let h = 2166136261;
+    for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+  }
+  const days = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DAY);
+  const shift = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+
+  /* ---------- 시간 계산 ---------- */
+  function stepCost(h) {
+    const ex = EX[h.id], f = ex.sides ? 2 : 1;
+    return T.PREP + T.RATE + h.sets * (h.sec * f + (ex.sides ? T.SWITCH : 0)) + (h.sets - 1) * T.REST;
+  }
+  // 유지 시간 = 기본 시간 × 체감 배율 (힘들면 짧게, 쉬우면 길게), 세트 수로 시간 예산을 채운다
+  function fit(id, budget, prog = 1) {
+    const ex = EX[id], f = ex.sides ? 2 : 1, sw = ex.sides ? T.SWITCH : 0;
+    const sec = Math.max(15, Math.min(75, Math.round(ex.sec * prog / 5) * 5));
+    const free = budget - T.PREP - T.RATE;
+    const sets = Math.max(1, Math.min(5, Math.round((free + T.REST) / (sec * f + sw + T.REST))));
+    return { id, sets, sec };
+  }
+  const setCost = h => { const ex = EX[h.id]; return h.sec * (ex.sides ? 2 : 1) + (ex.sides ? T.SWITCH : 0) + T.REST; };
+  // 전체 시간이 목표에 가까워지도록 세트를 하나씩 더하거나 뺀다 (세트가 적은 운동부터)
+  function balance(steps, target) {
+    for (let k = 0; k < 80; k++) {
+      const diff = target - steps.reduce((s, h) => s + stepCost(h), 0);
+      let best = null, bestErr = Math.abs(diff);
+      steps.forEach((h, i) => {
+        const c = setCost(h);
+        if (h.sets < 5) { const e = Math.abs(diff - c) + h.sets * 2; if (e < bestErr) { best = [i, 1]; bestErr = e; } }
+        if (h.sets > 1) { const e = Math.abs(diff + c) + (5 - h.sets) * 2; if (e < bestErr) { best = [i, -1]; bestErr = e; } }
+      });
+      if (!best) break;
+      steps[best[0]].sets += best[1];
+    }
+    // 남는 차이는 유지 시간을 5초씩(배율 목표 ±10초 안에서) 조정해 메운다
+    const want = steps.map(h => h.sec);
+    for (let k = 0; k < 40; k++) {
+      const diff = target - steps.reduce((s, h) => s + stepCost(h), 0);
+      if (Math.abs(diff) <= target * 0.03) break;
+      let best = -1, bestErr = Math.abs(diff);
+      steps.forEach((h, i) => {
+        const s2 = h.sec + Math.sign(diff) * 5;
+        if (s2 < 15 || s2 > 75 || Math.abs(s2 - want[i]) > 10) return;
+        const d = h.sets * (EX[h.id].sides ? 2 : 1) * 5, e = Math.abs(Math.abs(diff) - d);
+        if (e < bestErr) { best = i; bestErr = e; }
+      });
+      if (best < 0) break;
+      steps[best].sec += Math.sign(diff) * 5;
+    }
+    return steps;
+  }
+
+  /* ---------- 이력 요약 ---------- */
+  // 한 번의 운동이 각 목적에 쓴 시간(초): 유지 시간 × 목적 기여 비율
+  function goalSec(entry) {
+    const G = { pelvis: 0, mobility: 0, strength: 0 };
+    for (const h of entry.holes || []) {
+      const ex = EX[h.id]; if (!ex || h.d >= 2) continue;
+      const work = h.sec * h.sets * (ex.sides ? 2 : 1), tot = Object.values(ex.goals).reduce((a, b) => a + b, 0);
+      for (const g in ex.goals) G[g] += work * ex.goals[g] / tot;
+    }
+    return G;
+  }
+  // 주간 체크 → 목적별 점수 (0~100)
+  const CHECK = { wall: 'pelvis', rot: 'mobility', core: 'strength' };
+  const LEVEL = { 1: 90, 2: 65, 3: 35 };
+  function checkScores(c) {
+    const o = {};
+    if (!c) return o;
+    for (const k in CHECK) if (c[k]) o[CHECK[k]] = LEVEL[c[k]];
+    return o;
+  }
+  function alignIndex(c) {
+    const v = Object.values(checkScores(c));
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  }
+
+  /* ---------- 추천 ---------- */
+  function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '' }) {
+    const n = STEPS[minutes] || 9, r = rng(today + '|' + minutes + '|' + seed);
+    const reasons = [];
+    const goals = Object.keys(GOALS);
+
+    // 1) 목적별 필요도
+    const last = {}, week = { pelvis: 0, mobility: 0, strength: 0 };
+    for (const e of history) {
+      const G = goalSec(e);
+      for (const g of goals) {
+        if (G[g] >= 60) last[g] = !last[g] || e.date > last[g] ? e.date : last[g];
+        if (days(e.date, today) <= 6) week[g] += G[g];
+      }
+    }
+    const wTot = week.pelvis + week.mobility + week.strength;
+    const check = checks.filter(c => days(c.date, today) <= 28).slice(-1)[0];
+    const score = checkScores(check);
+    const need = {}, why = {};
+    for (const g of goals) {
+      const gap = last[g] ? days(last[g], today) : null;
+      const share = wTot ? week[g] / wTot : null;
+      need[g] = 1
+        + (score[g] != null ? (100 - score[g]) / 100 : 0.3)
+        + (gap == null ? (history.length ? 1.5 : 0) : Math.min(1.5, gap / 3))
+        + (share != null ? 2 * (TARGET[g] - share) : 0);
+      why[g] = { gap, share, score: score[g] };
+    }
+    const order = goals.slice().sort((a, b) => need[b] - need[a]);
+
+    // 2) 준비·마무리·본운동 칸 수
+    const nw = n <= 3 ? 1 : n <= 9 ? 2 : 3, nc = n <= 3 ? 0 : n <= 9 ? 1 : 2, nm = n - nw - nc;
+    const alloc = {}; let left = nm;
+    const tot = goals.reduce((s, g) => s + Math.max(0.2, need[g]), 0);
+    const raw = goals.map(g => [g, nm * Math.max(0.2, need[g]) / tot]);
+    for (const [g, v] of raw) { alloc[g] = Math.floor(v); left -= alloc[g]; }
+    for (const [g] of raw.sort((a, b) => (b[1] % 1) - (a[1] % 1))) { if (left <= 0) break; alloc[g]++; left--; }
+    if (nm >= 3) for (const g of goals) if (!alloc[g]) { const top = order.find(x => alloc[x] > 1); if (top) { alloc[top]--; alloc[g] = 1; } }
+
+    // 3) 운동별 점수: 목적 기여 + 오래 안 한 것 + 자세 연습 필요 − 지난번과 중복
+    const lastDone = {}, lastForm = {}, lastRate = {};
+    for (const e of history) for (const h of e.holes || []) {
+      lastDone[h.id] = e.date;
+      if (h.form != null) lastForm[h.id] = h.form;
+      lastRate[h.id] = h.d;
+    }
+    const prev = history.length ? new Set(history[history.length - 1].holes.map(h => h.id)) : new Set();
+    const used = [];
+    const pick = (cands, k, g) => {
+      const out = [];
+      for (let i = 0; i < k; i++) {
+        const sc = cands.filter(id => !out.includes(id)).map(id => {
+          const ex = EX[id], seen = lastDone[id] ? days(lastDone[id], today) : 14;
+          return [id, (g ? ex.goals[g] || 0 : 1) + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.7];
+        }).sort((a, b) => b[1] - a[1]);
+        if (!sc.length) { // 후보를 다 쓰면 같은 목적의 다른 운동, 그래도 없으면 반복
+          const more = Object.keys(EX).filter(id => (g ? EX[id].goals[g] : 1) && !used.includes(id));
+          const id = more.length ? more[Math.floor(r() * more.length)] : cands[Math.floor(r() * cands.length)];
+          out.push(id); used.push(id); continue;
+        }
+        out.push(sc[0][0]); used.push(sc[0][0]);
+      }
+      return out;
+    };
+    const ids = Object.keys(EX);
+    const warm = pick(ids.filter(id => (EX[id].role || []).includes('warm')), nw, order[0]);
+    const cool = pick(ids.filter(id => (EX[id].role || []).includes('cool')), nc, null);
+    let main = [];
+    for (const g of order) main = main.concat(pick(ids.filter(id => (EX[id].goals[g] || 0) >= 2 && !warm.includes(id) && !cool.includes(id)), alloc[g] || 0, g));
+    // 자세 전환이 적게: 누워서 → 옆으로 → 엎드려 → 네발 → 무릎 → 앉아서 → 서서
+    main.sort((a, b) => POS.indexOf(EX[a].pos) - POS.indexOf(EX[b].pos));
+    for (let i = 1; i < main.length; i++) if (main[i] === main[i - 1]) { const j = main.findIndex((x, k) => k > i && x !== main[i]); if (j > 0) [main[i], main[j]] = [main[j], main[i]]; }
+
+    // 4) 시간 맞추기 + 체감 난이도 반영
+    const ordered = warm.concat(main, cool);
+    const budget = minutes * 60 / ordered.length;
+    const steps = balance(ordered.map(id => fit(id, budget, prog[id] || 1)), minutes * 60);
+    const est = steps.reduce((s, h) => s + stepCost(h), 0);
+
+    // 5) 이유
+    const G = GOALS;
+    if (!history.length) reasons.push('첫 운동이라 골반 정렬·유연성·하체·코어를 고르게 섞었어요.');
+    else {
+      const top = order[0], w = why[top];
+      if (w.score != null && w.score < 70) reasons.push(`지난 주간 체크에서 ${G[top]} 점수가 ${w.score}점이라 비중을 높였어요.`);
+      if (w.gap == null) reasons.push(`최근 ${G[top]} 운동량이 거의 없어요.`);
+      else if (w.gap >= 2) reasons.push(`${G[top]} 운동을 ${w.gap}일째 안 했어요.`);
+      if (w.share != null && w.share < TARGET[top] - 0.08) reasons.push(`이번 주 ${G[top]} 비중이 ${Math.round(w.share * 100)}%로 목표(${Math.round(TARGET[top] * 100)}%)보다 낮아요.`);
+      if (!reasons.length) reasons.push(`이번 주 균형에 맞춰 ${G[top]} 위주로 짰어요.`);
+    }
+    const adj = ordered.filter(id => prog[id] && Math.abs(prog[id] - 1) >= 0.08).slice(0, 2);
+    for (const id of adj) reasons.push(`${EX[id].name}: 지난 체감이 '${prog[id] > 1 ? '쉬움' : '힘듦'}'이라 시간을 ${prog[id] > 1 ? '늘렸' : '줄였'}어요.`);
+    const practice = ordered.filter(id => lastForm[id] != null && lastForm[id] < 70)[0];
+    if (practice) reasons.push(`${EX[practice].name} 자세 점수가 ${lastForm[practice]}점이라 다시 연습해요.`);
+    if (main.length > 2) reasons.push('자세 바꾸는 횟수가 적도록 누워서 → 서서 순서로 배치했어요.');
+
+    const mix = { pelvis: 0, mobility: 0, strength: 0 };
+    for (const id of ordered) mix[EX[id].goal]++;
+    return { min: minutes, steps, est, reasons, mix, focus: order[0], need };
+  }
+
+  // 체감 난이도 → 다음 번 유지 시간 배율
+  function nextProg(p = 1, d, skip) {
+    if (skip) return p;
+    const m = { '-1': 1.1, '0': 1, '1': 0.9, '2': 0.8 }[d] ?? 1;
+    return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
+  }
+
+  Object.assign(SC, { T, TARGET, recommend, stepCost, fit, goalSec, checkScores, alignIndex, nextProg, shift });
+})();

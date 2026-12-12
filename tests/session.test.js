@@ -1,0 +1,50 @@
+// 추천 엔진 테스트: node tests/session.test.js
+global.window = {};
+const D = require('path').join(__dirname, '..');
+require(D + '/data.js'); require(D + '/session.js');
+const SC = window.SC, EX = SC.EX;
+let fail = 0; const ok = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m); if (!c) fail++; };
+const today = '2026-12-12';
+const entry = (date, ids, extra = {}) => ({ date, holes: ids.map(id => ({ id, sets: 2, sec: 40, d: 0, form: null, ...(extra[id] || {}) })) });
+
+// 1) 이력 없음: 모든 시간에서 예산을 지키고 세 목적이 다 들어감
+for (const m of SC.MINUTES) {
+  const r = SC.recommend({ minutes: m, today });
+  const ids = r.steps.map(s => s.id);
+  ok(r.steps.length === SC.STEPS[m] && Math.abs(r.est - m * 60) <= m * 60 * 0.05, `${m}분: ${r.steps.length}개, 예상 ${(r.est / 60).toFixed(1)}분`);
+  if (m >= 10) ok(r.mix.pelvis && r.mix.mobility && r.mix.strength, `${m}분 목적 혼합 ${JSON.stringify(r.mix)}`);
+  ok(ids.every((id, i) => i === 0 || id !== ids[i - 1]), `${m}분 같은 운동 연속 없음`);
+}
+ok(/첫 운동/.test(SC.recommend({ minutes: 30, today }).reasons[0]), '첫 운동 이유');
+
+// 2) 최근 하체·코어만 했고 골반 정렬은 오래 안 함 → 골반 정렬 우선
+const strong = ['plank', 'bear', 'sidePlank', 'wgs', 'hip9090', 'address', 'openBook'];
+const h2 = [entry('2026-12-06', ['ppt', 'breath9090', 'hipFlexor', 'bridge']), entry('2026-12-10', strong), entry('2026-12-11', strong)];
+let r = SC.recommend({ history: h2, minutes: 30, today });
+ok(r.focus === 'pelvis', '골반 정렬 공백 → 우선: ' + r.focus + ' / ' + r.reasons[0]);
+ok(r.mix.pelvis >= r.mix.strength, '골반 정렬 운동이 더 많음 ' + JSON.stringify(r.mix));
+
+// 3) 주간 체크에서 회전(유연성)이 낮음 → 유연성 비중 증가
+const base = SC.recommend({ history: [entry('2026-12-11', ['ppt', 'wgs', 'plank'])], minutes: 30, today });
+r = SC.recommend({ history: [entry('2026-12-11', ['ppt', 'wgs', 'plank'])], checks: [{ date: '2026-12-09', wall: 1, rot: 3, core: 1 }], minutes: 30, today });
+ok(r.focus === 'mobility' && r.mix.mobility >= base.mix.mobility, '회전 체크 낮음 → 유연성 우선 ' + JSON.stringify(r.mix) + ' / ' + r.reasons[0]);
+
+// 4) 체감 '힘듦' 누적 → 시간 줄이고 이유 표시
+const p = SC.nextProg(SC.nextProg(1, 1), 1);
+ok(p === 0.81, '힘듦 2번 → 배율 ' + p);
+const plain = SC.fit('plank', 100, 1), easy = SC.fit('plank', 100, 0.81);
+ok(easy.sec < plain.sec && SC.fit('plank', 100, 1.3).sec > plain.sec, `배율 적용 fit: ${plain.sets}x${plain.sec} → ${easy.sets}x${easy.sec}`);
+r = SC.recommend({ history: h2, prog: { hipFlexor: 0.81 }, minutes: 30, today });
+ok(r.reasons.some(x => /고관절 굴곡근.*줄였/.test(x)) || !r.steps.some(s => s.id === 'hipFlexor'), '난이도 조정 이유: ' + r.reasons.join(' | '));
+
+// 5) 자세 점수 낮은 운동은 다시 연습
+r = SC.recommend({ history: [entry('2026-12-05', ['deadbug'], { deadbug: { form: 55 } }), entry('2026-12-11', ['catCow', 'hip9090'])], minutes: 30, today });
+ok(r.steps.some(s => s.id === 'deadbug') && r.reasons.some(x => /데드버그.*55점/.test(x)), '자세 연습: ' + r.reasons.join(' | '));
+
+// 6) 자세 위치 순서 (본운동이 누워서 → 서서)
+const POS = SC.POS, pos = r.steps.slice(2, -1).map(s => POS.indexOf(EX[s.id].pos));
+ok(pos.every((v, i) => i === 0 || v >= pos[i - 1]), '자세 순서 ' + pos.join(','));
+
+// 7) 정렬 지수
+ok(SC.alignIndex({ wall: 2, rot: 3, core: 1 }) === 63, '정렬 지수 = ' + SC.alignIndex({ wall: 2, rot: 3, core: 1 }));
+process.exit(fail ? 1 : 0);

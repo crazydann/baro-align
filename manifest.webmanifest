@@ -1,0 +1,15 @@
+{
+  "name": "바로 정렬 홈트",
+  "short_name": "바로",
+  "description": "전방경사 교정·골프 스트레칭·하체 코어 유연성, 시간만 고르면 기록을 보고 추천하는 조용한 홈트",
+  "lang": "ko",
+  "start_url": "./index.html#home",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f4fd8",
+  "theme_color": "#1f4fd8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
