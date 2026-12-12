@@ -549,3 +549,71 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .golfcta i,.card.tour i{font-style:normal;font-size:30px}
 .card.tour{background:#111318;color:#fff;margin-top:14px}
 @media (prefers-color-scheme:dark){.card.tour{background:#16181d;box-shadow:inset 0 0 0 1px #262a31}}
+
+/* v6 난이도 (이지 · 보통 · 하드) */
+.seg.lv{margin-top:8px}
+.seg.lv button{min-height:40px}
+.seg.lv button.on[data-lv=hard]{color:var(--hot)}
+.lvd{font-size:13px;color:var(--soft);margin:6px 6px 0}
+.sheet .seg.lv{margin-top:12px}
+.sheet .lvd{margin-bottom:2px}
+.lvb{display:inline-block;font-style:normal;font-size:11px;font-weight:800;line-height:1.5;border-radius:999px;padding:1px 8px;margin-right:6px;vertical-align:1px;background:var(--card);color:var(--soft);letter-spacing:0}
+.lvb.normal{background:var(--pri);color:var(--pri-fg)}
+.lvb.hard{background:var(--hot);color:#fff}
+.play .lvb{background:#ffffff24;color:#fff}.play .lvb.normal{background:var(--vial);color:#111318}.play .lvb.hard{background:#ff8a78;color:#111318}
+.vof{font-size:13px;color:var(--soft);margin-top:2px}
+.sitem>div>span.rp{font-size:13px;color:var(--ink);font-weight:600;line-height:1.35}
+/* 템포 표시: 구간 이름 + 초, 지금 구간만 밝게. rn = 지금 몇 번째 */
+.pcap.tp{align-items:center}
+.pcap.tp span{font-weight:600}
+.pcap.tp span b{font-weight:800}
+.pcap .rn{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--soft);margin-right:2px}
+.play .pcap .rn{color:#fff}
+/* 그 난이도에서 덧붙는 요령 한 줄 */
+.sheet ol li.lvc{font-weight:700}
+.cues li.lvc{font-weight:700}.cues li.lvc::before{background:var(--vial);color:#111318}
+
+/* v6 카메라 인정 */
+/* 큰 숫자: 인정된 반복 수(목표는 작게) / 자세가 맞은 시간. 자세가 맞아 쌓이는 중이면 라임, 멈췄으면 흐리게 */
+#pBig b i{font-style:normal;font-size:.42em;font-weight:700;color:#c9d4ea;margin-left:2px}
+#pBig.ok b{color:var(--vial)}
+#pBig.no b{color:#8f97a6}
+#pBig.rej{animation:rejshake .5s}
+@keyframes rejshake{0%{background:#ef5b3af2}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{background:#000000a8}}
+@media (prefers-reduced-motion:reduce){#pBig.rej{animation:rejflash .5s}@keyframes rejflash{0%{background:#ef5b3af2}100%{background:#000000a8}}}
+.fb.rej{background:#ef5b3a;box-shadow:0 0 0 2px #fff6}
+/* 타이머 아래 한 줄의 인정 시간 */
+#pReps .vsec{font-style:normal;font-weight:800;color:var(--vial)}
+#pReps .vsec.off{color:#8f97a6}
+/* 시작 자세가 오래 안 잡힐 때 '바로 시작'을 밝혀 준다 */
+.ctrl button.hl{box-shadow:0 0 0 3px var(--vial)}
+.ctrl button.hl .lb{color:var(--vial)}
+/* 결과·평가 화면 */
+.tiles .vr b{color:var(--vial)}
+.tiles b small{font-size:13px;font-weight:600;color:#a9b6cf}
+.golfcta .ups{display:flex;flex-wrap:wrap;gap:4px 6px;margin:4px 0 2px}
+.golfcta .ups i{font-size:12px;font-weight:800;font-style:normal;background:#11131814;border-radius:999px;padding:2px 8px}
+.golfcta .ups s{text-decoration:none;opacity:.55;margin:0 2px}
+/* 기록 탭 투어 카드: 주말 대회 상태 */
+.card.tour small .cmp{font-size:11px;font-style:normal;font-weight:800;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--vial);color:#111318}
+.card.tour small .cmp.done{background:#ffffff2e;color:#fff}
+/* 설정: 성별 2칸 */
+.seg.gen{flex:none;width:128px;grid-template-columns:1fr 1fr}
+.seg.gen button{min-height:36px}
+/* v6 검토 반영 */
+/* 카메라가 켜져 있으면 남은 시간이 카메라 위 큰 숫자로 보이므로, 아래 타이머는 작게 옆으로 놓는다: 버튼 줄('바로 시작')이 첫 화면에 들어온다 */
+.stage.camon~.timer{flex-direction:row;justify-content:center;gap:14px;margin-top:8px}
+.stage.camon~.ctrl{margin-top:12px}
+@media (max-height:700px){.stage.camon~.ctrl .main{width:72px;height:72px}} /* 작은 화면: '일시정지' 글자까지 테두리 안쪽에 */
+.stage.camon~.timer .ring{width:84px;height:84px}
+.stage.camon~.timer .ring b{font-size:32px}
+.stage.camon~.timer .phase{text-align:left;min-width:0}
+/* 템포 표시: 지금 구간 이름 + 남은 초 (카메라 위에서는 큰 숫자 칸의 왼쪽) */
+.tempo{position:absolute;left:16px;top:10px;z-index:4;display:flex;align-items:baseline;gap:8px;background:var(--vial);color:#111318;border-radius:14px;padding:6px 14px;font-weight:800;line-height:1.1}
+.tempo b{font-size:22px}.tempo i{font-style:normal;font-size:28px;font-variant-numeric:tabular-nums}
+.stage.camon .tempo{left:24px;top:110px}
+/* 큰 숫자 칸: 반대쪽 표시, 오래 기다리면 나오는 '바로 시작' 버튼 */
+#pBig em{display:block;font-style:normal;font-size:14px;font-weight:800;color:#111318;background:var(--vial);border-radius:999px;padding:3px 10px;margin:2px 0 6px}
+.bgo{display:block;min-height:56px;padding:0 16px;border-radius:12px;background:var(--vial);color:#111318;font-size:20px;font-weight:800;margin:4px 0;white-space:nowrap}
+/* 대기 중 '무엇을 고칠지' 한 줄은 멀리서도 읽히게 */
+.fb.big{font-size:20px;line-height:1.3;padding:12px}
