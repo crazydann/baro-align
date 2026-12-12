@@ -99,7 +99,9 @@ let S = load();
 const okBirth = p => p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth } : null;
 S.profile = okBirth(S.profile) || { birth: null };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile }; S = Object.assign(fresh(), keep); } }
+function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, golf: S.golf }; S = Object.assign(fresh(), keep); } }
+// 바로 투어(골프 게임)와 상태 공유
+Golf.attach({ state: () => S, save: () => save(), refresh: () => { if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
 let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
@@ -499,6 +501,11 @@ const CHECKQ = [
   { k: 'rot', goal: 'mobility', q: '앉아서 몸통 회전', how: '의자에 앉아 무릎을 모으고 팔짱. 골반은 고정하고 상체만 돌려 덜 도는 쪽 어깨선 각도를 보세요.', opts: ['60° 이상 (옆을 거의 봄)', '45~60°', '45° 미만'] },
   { k: 'core', goal: 'strength', q: '골반 말고 플랭크', how: '팔꿈치 플랭크에서 골반을 살짝 말고, 허리가 꺾이기 전까지 버틴 시간이에요.', opts: ['60초 이상', '30~60초', '30초 미만'] }
 ];
+// 기록 탭의 '바로 투어' 입구
+function tourCard() {
+  const t = Golf.summary(); if (!t) return '';
+  return `<button class="card tour" data-golf><span><small>바로 투어</small><b>${t.round ? `${t.round.hole + 1}번 홀 이어하기` : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em></span><i aria-hidden="true">⛳</i></button>`;
+}
 function statsView() {
   const wk = regionLoad(ago(6), today()), prev = regionLoad(ago(13), ago(7));
   const maxR = Math.max(1, ...Object.values(wk), ...Object.values(prev));
@@ -523,6 +530,7 @@ function statsView() {
   <button class="btn ghost" data-check style="margin-top:12px">주간 체크하기</button>
   <details class="how"><summary>정렬 지수는 어떻게 계산하나요?</summary><p>주간 체크 세 가지(벽 테스트 = 골반 정렬, 앉아서 회전 = 유연성, 골반 말고 플랭크 = 하체·코어)를 각각 좋음 90 · 보통 65 · 부족 35점으로 바꿔 평균 낸 값이에요. 자가 체크라 대략적인 추세로 봐 주세요.</p></details>
   </section>
+  ${tourCard()}
   <div class="nums">
     <div><b>${streak()}일</b><span>연속 운동</span></div>
     <div><b>${S.history.length}회</b><span>총 운동</span></div>
@@ -689,7 +697,7 @@ function finish() {
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   for (const id of new Set(e.holes.map(h => h.id))) if ((before[id] || 1) !== S.prog[id]) changes.push([id, before[id] || 1, S.prog[id]]);
   S.history.push(e); save();
-  P.phase = 'done'; P.result = { e, f: formOf(e), changes };
+  P.phase = 'done'; P.result = { e, f: formOf(e), changes, balls: Golf.award() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
@@ -897,6 +905,7 @@ function renderResult() {
     <h1 style="margin-top:20px">오늘 운동 끝</h1>
     <p class="dim">${minLabel(e.min)} 루틴 · ${today().replace(/-/g, '.')}</p>
     <div class="tiles"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div>${f != null ? `<div><b>${f}점</b>자세 점수</div>` : ''}${reps ? `<div><b>${reps}회</b>자동 카운트</div>` : ''}<div><b>${streak()}일</b>연속</div></div>
+    ${P.result.balls ? `<button class="golfcta" data-golf><span><small>바로 투어</small><b>공 ${P.result.balls}개 받음</b><em>바구니 ${S.golf ? S.golf.balls : P.result.balls}개 · 라운드 하러 가기</em></span><i aria-hidden="true">⛳</i></button>` : ''}
     <h2>목적별로 쓴 시간</h2>
     <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
     <h2>오늘 단련한 부위</h2>
@@ -917,6 +926,7 @@ document.addEventListener('click', async e => {
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back')); return; }
   if (d.libf) { libF = d.libf; route(); return; }
+  if ('golf' in d) { if (P) exitPlay(); Golf.open(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
   if (d.ck) {
