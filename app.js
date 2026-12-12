@@ -152,19 +152,64 @@ function paths(f) {
     spine, club: f.C ? 'M' + pt(f.W1) + ' L' + pt(f.C) : ''
   };
 }
+// 가장 많이 움직이는 관절 (화살표로 움직임 방향을 보여줌)
+function moveJoint(ex) {
+  let best = null, bd = 8;
+  for (const k in ex.B) { if (!ex.A[k]) continue; const d = Math.hypot(ex.B[k][0] - ex.A[k][0], ex.B[k][1] - ex.A[k][1]); if (d > bd) { bd = d; best = k; } }
+  return best;
+}
+function arrowPath(a, b) { // 살짝 휜 화살표, 끝을 관절 앞에서 멈춤
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  const s = [a[0] + ux * 8, a[1] + uy * 8], e = [b[0] - ux * 10, b[1] - uy * 10], c = [(s[0] + e[0]) / 2 - uy * L * 0.25, (s[1] + e[1]) / 2 + ux * L * 0.25];
+  return `M${pt(s)} Q${pt(c)} ${pt(e)}`;
+}
 function poseSVG(id, live) {
-  const f = frame(EX[id], 1), d = paths(f);
-  return `<svg class="pose${live ? ' live' : ''}" data-ex="${id}" viewBox="0 0 200 130" role="img" aria-label="${EX[id].name} 동작">
-    <line class="gnd" x1="4" y1="122" x2="196" y2="122"/>
+  const ex = EX[id], f = frame(ex, live ? 0 : 1), d = paths(f);
+  let extra = '';
+  if (live) { // 목표 자세(점선 윤곽) + 움직임 화살표
+    const g = frame(ex, 1), gd = paths(g), mj = moveJoint(ex);
+    extra = `<g class="ghost"><path d="${gd.far}"/><path d="${gd.spine}"/><path d="${gd.near}"/><circle r="9" cx="${g.H[0]}" cy="${g.H[1]}"/></g>`
+      + (mj ? `<defs><marker id="ah-${id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" class="ahd"/></marker></defs><path class="arrow" d="${arrowPath(ex.A[mj], ex.B[mj])}" marker-end="url(#ah-${id})"/>` : '');
+  }
+  const svg = `<svg class="pose${live ? ' live' : ''}" data-ex="${id}" viewBox="0 0 200 130" role="img" aria-label="${ex.name} 동작">
+    <rect class="mat" x="14" y="120" width="172" height="5" rx="2"/>${extra}
     <path class="far" d="${d.far}"/><path class="spine" d="${d.spine}"/><path class="near" d="${d.near}"/>
     <path class="club" d="${d.club}"/><circle class="head" r="9" cx="${f.H[0]}" cy="${f.H[1]}"/></svg>`;
+  if (!live) return svg;
+  return `<div class="pwrap">${svg}<div class="pcap"><span class="on">① 시작 자세</span><span>② 동작</span><span class="hint">점선 = 목표 자세</span></div><p class="pcue">${ex.cues[0]}</p></div>`;
 }
+// 위에서 본 배치도: 매트·사람·폰 위치 (어디에 폰을 둘지)
+const FLOOR = ['lie', 'side', 'prone', 'quad'];
+function camGuide(id) {
+  const ex = EX[id], v = ex.view, floor = FLOOR.includes(ex.pos);
+  const ph = { side: [60, 62], front: [112, 32], back: [8, 32] }[v];
+  const body = floor ? '<rect class="cg-p" x="34" y="27" width="52" height="11" rx="5.5"/><circle class="cg-p" cx="88" cy="32.5" r="6"/>'
+    : '<ellipse class="cg-p" cx="60" cy="32" rx="6" ry="13"/><circle class="cg-h" cx="62" cy="32" r="6"/><path class="cg-h" d="M68 29l5 3-5 3z"/>';
+  return `<svg class="cg" viewBox="0 0 120 70" aria-hidden="true"><rect class="cg-mat" x="22" y="18" width="76" height="29" rx="3"/>${body}
+    <line class="cg-l" x1="${ph[0]}" y1="${ph[1]}" x2="60" y2="32"/><rect class="cg-ph" x="${ph[0] - 5}" y="${ph[1] - 7}" width="10" height="14" rx="2"/><circle class="cg-lens" cx="${ph[0]}" cy="${ph[1] - 3}" r="1.6"/></svg>`;
+}
+const camText = id => { const ex = EX[id]; return `폰을 몸 ${{ side: '옆', front: '앞', back: '뒤' }[ex.view]} 2~3m, ${FLOOR.includes(ex.pos) ? '바닥에서 30~50cm 높이' : '허리 높이'}에 세워요`; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+// 4.4초 주기: 시작 자세 멈춤 → 천천히 동작 → 동작 끝 멈춤 → 돌아오기 (끝 자세에서 쉬어 가며 이해하기 쉽게)
+const ease = x => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x)))) / 2;
+function cycle(ts) {
+  const u = (ts % 4400) / 1000;
+  if (u < 0.9) return [0, 0];
+  if (u < 2.0) return [ease((u - 0.9) / 1.1), 1];
+  if (u < 3.1) return [1, 1];
+  if (u < 4.1) return [1 - ease((u - 3.1) / 1.0), 0];
+  return [0, 0];
+}
 function animate(ts) {
-  const t = still.matches ? 1 : (1 - Math.cos(ts / 1600 * Math.PI)) / 2;
+  const [t, ph] = still.matches ? [1, 1] : cycle(ts);
   for (const svg of document.querySelectorAll('svg.pose.live')) {
     if (svg.closest('[hidden]')) continue;
-    const f = frame(EX[svg.dataset.ex], t), d = paths(f);
+    const ex = EX[svg.dataset.ex], f = frame(ex, t), d = paths(f), w = svg.parentElement;
+    if (w.classList.contains('pwrap') && w.dataset.ph !== String(ph)) { // 단계 표시와 안내 문구를 동작에 맞춰 바꿈
+      w.dataset.ph = ph;
+      w.querySelectorAll('.pcap span:not(.hint)').forEach((x, i) => x.classList.toggle('on', i === ph));
+      w.querySelector('.pcue').textContent = ex.cues[ph] || ex.cues[0];
+    }
     svg.querySelector('.far').setAttribute('d', d.far);
     svg.querySelector('.near').setAttribute('d', d.near);
     svg.querySelector('.spine').setAttribute('d', d.spine);
@@ -416,6 +461,7 @@ function exSheet(id) {
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>
     <div class="pv">${poseSVG(id, true)}</div>
+    <div class="cgrow">${camGuide(id)}<p><b>카메라: ${VIEWS[e.view]}</b><br>${camText(id)}</p></div>
     <p><b>${e.reps}</b> · 카메라: ${VIEWS[e.view]}${Coach.REPS.includes(id) ? ' · 반복 자동 카운트' : ''}${S.prog[id] && S.prog[id] !== 1 ? ` · 내 시간 배율 ×${S.prog[id]}` : ''}</p>
     <ol>${e.cues.map(x => `<li>${x}</li>`).join('')}</ol>
     <p class="note" style="margin-top:4px">${e.why}</p>
@@ -618,8 +664,9 @@ function buildPlay() {
         <div class="cam" id="camBox" hidden><video id="cv" playsinline muted></video><canvas id="cc"></canvas></div>
         <div id="pPose"></div>
         <span class="chipv" id="pView"></span><span class="side" id="pSide"></span>
+        <div class="sig" id="pSig" hidden></div><div class="big" id="pBig" hidden></div>
         <div class="fb" id="pFb" hidden></div>
-        <div class="camrow"><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 분석<input type="file" id="camFile" accept="video/*" hidden></label></div>
+        <div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 분석<input type="file" id="camFile" accept="video/*" hidden></label></div>
       </div>
       <div class="timer"><div class="ring" id="ring"><svg viewBox="0 0 112 112"><circle class="bgc" cx="56" cy="56" r="48"/><circle class="fg" cx="56" cy="56" r="48" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="0"/></svg><b id="pLeft"></b></div>
         <div class="phase"><b id="pPhase"></b><span id="pReps"></span></div></div>
@@ -642,7 +689,7 @@ function updPlay() {
   $('#pSub').textContent = `${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}`;
   $('#pName').textContent = ex.name;
   if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseSVG(h.id, true); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
-  $('#pView').textContent = '카메라: ' + VIEWS[ex.view];
+  $('#pView').innerHTML = `${camGuide(h.id)}<span><b>카메라: ${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   $('#pSide').textContent = ex.sides ? (P.side === 0 ? '오른쪽' : '왼쪽') : '';
   $('#pSide').hidden = !ex.sides;
   $('#pPhase').textContent = P.paused ? '일시정지' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
@@ -655,6 +702,7 @@ function updPlay() {
 function updTimer() {
   if (!P || !$('#ring')) return;
   $('#pLeft').textContent = P.left;
+  updBig();
   $('#ring .fg').style.strokeDashoffset = (RING * (1 - P.left / P.total)).toFixed(1);
 }
 function updNext() {
@@ -692,9 +740,13 @@ function renderCam() {
   $('#camBox').hidden = !on;
   $('#camBox').classList.toggle('mirror', !P.camFile);
   $('#pPose').classList.toggle('inset', on);
+  $('#pStage').classList.toggle('camon', on);
   $('#camBtn').textContent = on ? '카메라 끄기' : '카메라 코치 켜기';
+  $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
+  $('#voiceBtn').hidden = !on;
+  if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; }
   $('#camFileLbl').hidden = !(st === 'denied' || st === 'error' || st === 'off');
-  if (st === 'loading') P.fb = { msg: '자세 인식 준비 중 (처음 한 번은 몇 초 걸려요)', errs: [], ok: true, wait: true };
+  if (st === 'loading') P.fb = { msg: '자세 인식 준비 중 (처음 한 번은 몇 초 걸려요)' + (S.voice ? '' : ' · 멀리서 할 땐 음성 안내를 켜면 반복 수를 불러 줘요'), errs: [], ok: true, wait: true };
   if (st === 'denied') P.fb = { msg: '카메라를 쓸 수 없어요. 브라우저에서 카메라를 허용하거나 영상 파일로 시험해 보세요.', errs: ['x'], ok: false };
   if (st === 'error') P.fb = { msg: '자세 인식을 시작하지 못했어요. 설치한 앱이나 다른 브라우저에서 다시 시도해 보세요.', errs: ['x'], ok: false };
   renderFb();
@@ -704,12 +756,49 @@ function renderFb() {
   const fb = P.fb, id = cur().id;
   if (!fb) { el.hidden = true; $('#pReps').textContent = EX[id].reps; return; }
   el.hidden = false;
-  el.className = 'fb ' + (fb.wait ? 'wait' : !fb.ok ? 'view' : fb.errs.length ? 'bad' : 'good');
+  el.className = 'fb ' + (fb.wait ? 'wait' : !fb.ok || (fb.hint && !fb.errs.length) ? 'view' : fb.errs.length ? 'bad' : 'good');
   el.textContent = fb.msg;
+  recSignal(fb, id);
   $('#pReps').textContent = [fb.score != null ? `자세 ${fb.score}점` : '', Coach.REPS.includes(id) && fb.reps != null ? `${fb.reps}회` : '', EX[id].reps].filter(Boolean).join(' · ');
-  const key = fb.ok ? (fb.errs[0] || '') : 'view:' + fb.view;
+  const key = fb.ok ? (fb.errs[0] || fb.hint || '') : 'view:' + fb.view;
   if (P.phase === 'work' && key && key !== P.lastErr && Date.now() - P.lastSay > 4500) { P.lastSay = Date.now(); say(fb.msg); }
   P.lastErr = key;
+}
+
+// 멀리서도 보이는 인식 표시: 화면 테두리 색 + 신호 막대 + 큰 숫자, 그리고 소리
+const SIG_TXT = { none: '몸이 안 보여요', warn: '위치 조정', bad: '자세 교정', good: '인식 중' };
+const HINT_TXT = { body: '전신이 보이게', far: '더 가까이', near: '조금 뒤로' };
+function recSignal(fb, id) {
+  const on = P.camState === 'on' && !fb.wait, pl = $('#play');
+  pl.classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none');
+  $('#pSig').hidden = !on;
+  if (!on) return updBig();
+  const sig = fb.sig ?? (fb.view === 'none' ? 0 : 2);
+  const st = sig === 0 || fb.view === 'none' ? 'none' : !fb.ok || fb.hint ? 'warn' : fb.errs.length ? 'bad' : 'good';
+  pl.classList.add('rec-' + st);
+  const txt = st === 'warn' ? (!fb.ok ? `${VIEWS[EX[id].view]}으로 돌아서기` : HINT_TXT[fb.hint]) : SIG_TXT[st];
+  $('#pSig').className = 'sig ' + st;
+  $('#pSig').innerHTML = `<i class="bars">${[1, 2, 3].map(k => `<em class="${sig >= k ? 'f' : ''}"></em>`).join('')}</i>${txt}`;
+  // 소리: 인식됨(높은 두 번) / 화면 밖(낮게 한 번, 1.5초 넘게 안 보일 때) / 반복 1회마다 짧게
+  const seen = sig >= 2 && fb.view !== 'none', now = Date.now();
+  if (seen) {
+    P.lostAt = 0;
+    if (!P.seen) { P.seen = true; beep(1320, 0.07); setTimeout(() => beep(1760, 0.07), 120); if (!P.saidSeen || now - P.saidSeen > 15000) { P.saidSeen = now; say('인식됐어요'); } }
+  } else if (P.seen) {
+    P.lostAt = P.lostAt || now;
+    if (now - P.lostAt > 1500) { P.seen = false; beep(330, 0.25); say('몸이 화면 밖이에요'); }
+  }
+  if (P.phase === 'work' && Coach.REPS.includes(id) && fb.reps > (P.lastReps || 0)) { beep(1046, 0.06); if (S.voice) say(String(fb.reps)); }
+  P.lastReps = fb.reps || 0;
+  updBig();
+}
+// 카메라를 켜면 타이머가 화면 아래로 밀리므로, 카메라 위에 큰 숫자(반복 수 또는 남은 초)를 띄운다
+function updBig() {
+  const el = $('#pBig'); if (!el || !P) return;
+  const on = P.camState === 'on' && P.phase !== 'rate';
+  el.hidden = !on; if (!on) return;
+  const id = cur().id, reps = P.fb && P.fb.reps != null && Coach.REPS.includes(id) && P.phase === 'work';
+  el.innerHTML = reps ? `<b>${P.fb.reps}</b><small>회 · ${P.left}초</small>` : `<b>${P.left}</b><small>${P.phase === 'work' ? '초' : '초 후 시작'}</small>`;
 }
 
 /* 결과 */
@@ -776,6 +865,7 @@ document.addEventListener('click', async e => {
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': P.left = 0; advance(); break;
     case 'home': exitPlay(); location.hash = '#home'; break;
+    case 'voiceBtn': S.voice = !S.voice; save(); renderCam(); if (S.voice) say('음성 안내를 켰어요'); break;
     case 'camBtn': if (P.camState === 'on' || P.camState === 'loading') { camStop(); renderCam(); } else camStart(); break;
     case 'icsBtn': {
       const txt = ics();

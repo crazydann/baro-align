@@ -153,6 +153,20 @@ svg{display:block}
 .pose .spine{stroke-width:9}
 .pose .club{stroke:var(--mobility);stroke-width:3;stroke-linecap:round}
 .pose .head{fill:var(--fig,var(--ink))}
+.pose .mat{fill:var(--mobility);opacity:.25}
+.pose .ghost path,.pose .ghost circle{fill:none;stroke:var(--fig,var(--ink));stroke-width:2.5;stroke-dasharray:4 4;opacity:.45;stroke-linecap:round;stroke-linejoin:round}
+.pose .arrow{fill:none;stroke:var(--mobility);stroke-width:3.5;stroke-linecap:round}
+.pose .ahd{fill:var(--mobility)}
+.pwrap{text-align:center}
+.pcap{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:4px}
+.pcap span{font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:#8881;color:var(--soft);transition:background .2s,color .2s}
+.pcap span.on{background:var(--mobility);color:#fff}
+.pcap span.hint{background:none;font-weight:400}
+.pcue{font-size:16px;font-weight:700;margin:6px 0 2px;min-height:2.6em;line-height:1.3}
+.cg{width:96px;flex:none}.cg-mat{fill:var(--mobility);opacity:.25}.cg-p{fill:#9aabc4}.cg-h{fill:#9aabc4}
+.cg-l{stroke:var(--mobility);stroke-width:1.5;stroke-dasharray:3 3}.cg-ph{fill:var(--ink,#222);stroke:var(--mobility);stroke-width:1.5}.cg-lens{fill:var(--mobility)}
+.cgrow{display:flex;gap:12px;align-items:center;margin:8px 0;padding:8px 10px;border:1.5px solid var(--line);border-radius:12px}
+.cgrow p{margin:0;font-size:14px}
 
 /* 기록 */
 .trend{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:end}
@@ -236,7 +250,22 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .cam.mirror video,.cam.mirror canvas{transform:scaleX(-1)}
 .chipv,.side{position:absolute;top:10px;background:#00000060;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;z-index:3}
-.chipv{left:16px}.side{right:16px}
+.chipv{position:static;display:flex;gap:10px;align-items:center;border-radius:12px;margin:0 0 8px;background:#ffffff14;padding:6px 10px}
+.chipv small{display:block;font-weight:400;color:#c9d4ea}.chipv .cg{width:72px}.chipv .cg-ph{fill:#0d1426}
+.side{right:16px}
+.pcue{color:inherit}.play .pcap span{background:#ffffff1a;color:#c9d4ea}.play .pcap span.on{background:var(--vial);color:#1a2600}
+#pPose.inset .pcap,#pPose.inset .pcue{display:none}
+/* 멀리서 보이는 인식 표시 */
+.play::after{content:'';position:fixed;inset:0;pointer-events:none;border:12px solid transparent;z-index:30;transition:border-color .25s}
+.play.rec-good::after{border-color:#2fbf71}.play.rec-warn::after{border-color:#f5c518}
+.play.rec-bad::after{border-color:#ef5b3a}.play.rec-none::after{border-color:#6b7690}
+.stage.camon .chipv{display:none}
+.sig{position:absolute;top:66px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:8px;align-items:center;padding:6px 16px;border-radius:999px;font-weight:700;font-size:18px;white-space:nowrap}
+.sig.good{background:#2fbf71;color:#04210f}.sig.warn{background:#f5c518;color:#2a2100}.sig.bad{background:#ef5b3a;color:#fff}.sig.none{background:#6b7690;color:#fff}
+.sig .bars{display:inline-flex;gap:2px;align-items:flex-end;height:16px}.sig .bars em{width:5px;background:currentColor;opacity:.3;border-radius:1px}
+.sig .bars em:nth-child(1){height:6px}.sig .bars em:nth-child(2){height:11px}.sig .bars em:nth-child(3){height:16px}.sig .bars em.f{opacity:1}
+.big{position:absolute;right:24px;top:110px;z-index:4;background:#000000a8;border-radius:16px;padding:6px 14px;text-align:center;line-height:1}
+.big b{display:block;font-size:clamp(56px,16vw,96px);font-variant-numeric:tabular-nums}.big small{font-size:14px;color:#c9d4ea}
 .fb{position:absolute;left:16px;right:16px;bottom:56px;z-index:3;border-radius:12px;padding:10px 12px;font-weight:700;font-size:16px;text-align:center}
 .fb.good{background:#1f4fd8ee}.fb.bad{background:#ef5b3af2}.fb.view{background:var(--vial);color:#1a2600}.fb.wait{background:#000000a0}
 .camrow{display:flex;gap:8px;justify-content:flex-end;padding:8px 0 10px;position:relative;z-index:3}

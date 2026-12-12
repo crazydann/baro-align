@@ -104,24 +104,38 @@ window.Coach = (() => {
   const NONE = () => ({ errs: [], st: null });
 
   /* ---------- 운동 하나를 따라가는 추적기 ---------- */
+  // 멀리서도 알 수 있게: 보이는 관절 수와 화면 속 몸 크기로 인식 신호(0~3)와 거리 안내를 만든다
+  const KEY = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+  function signal(lm) {
+    if (!lm) return { sig: 0, seen: 0, hint: 'body' };
+    const v = KEY.filter(i => (lm[i].visibility ?? 1) > 0.5).map(i => lm[i]);
+    const seen = v.length / KEY.length;
+    if (v.length < 3) return { sig: 0, seen, hint: 'body' };
+    const xs = v.map(q => q.x), ys = v.map(q => q.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(x1 - x0, y1 - y0);
+    const hint = seen < 0.6 ? 'body' : span < 0.3 ? 'far' : (x0 < 0.01 || x1 > 0.99 || y0 < 0.01 || y1 > 0.99) ? 'near' : '';
+    const sig = seen >= 0.85 && span >= 0.3 ? 3 : seen >= 0.6 ? 2 : seen >= 0.3 ? 1 : 0;
+    return { sig, seen, hint };
+  }
+  const HINT = { body: '머리부터 발끝까지 화면에 들어오게 해 주세요', far: '조금 더 가까이 (한두 걸음)', near: '조금 뒤로 물러나 주세요' };
   const VIEW_MSG = { side: '몸 옆면이 카메라를 향하게 돌아서 주세요', front: '카메라를 정면으로 봐 주세요', back: '카메라에 등을 보여 주세요', none: '온몸이 화면에 들어오게 2~3m 떨어져 주세요' };
   function tracker(id, want) {
     const rule = RULES[id] || NONE;
     const t = { id, want, active: true, frames: 0, valid: 0, good: 0, reps: 0, st: null, err: {}, ctx: {}, baseN: 0, sm: null };
     t.step = (lm, asp) => {
       t.frames++;
-      if (!lm) return { view: 'none', ok: false, msg: VIEW_MSG.none, errs: [], reps: t.reps, score: t.score() };
+      if (!lm) return { view: 'none', ok: false, msg: VIEW_MSG.none, errs: [], reps: t.reps, score: t.score(), sig: 0, hint: 'body' };
       t.sm = t.sm ? lm.map((q, i) => ({ x: t.sm[i].x * 0.5 + q.x * 0.5, y: t.sm[i].y * 0.5 + q.y * 0.5, visibility: q.visibility })) : lm; // 떨림 줄이기
-      const P = build(t.sm, asp), v = view(P);
+      const P = build(t.sm, asp), v = view(P), sg = signal(t.sm), x = { sig: sg.sig, hint: sg.hint };
       const ok = v === want || (want !== 'side' && v !== 'side' && v !== 'none' && (id === 'pallof' || id === 'singleLeg'));
-      if (!ok) return { view: v, ok, msg: VIEW_MSG[v === 'none' ? 'none' : want], errs: [], reps: t.reps, score: t.score() };
+      if (!ok) return { view: v, ok, msg: VIEW_MSG[v === 'none' ? 'none' : want], errs: [], reps: t.reps, score: t.score(), ...x };
       let r = rule(P, t.ctx);
       if (r.needBase) { // 첫 몇 프레임으로 기준 자세 저장
         t.baseN++;
         const b = t.ctx.acc || (t.ctx.acc = { hx: 0, nx: 0, sw: 0 });
         b.hx += P.mH.x; b.nx += P.nose.x; b.sw += P.sw;
         if (t.baseN >= 12) t.ctx.base = { hx: b.hx / 12, nx: b.nx / 12, sw: b.sw / 12 };
-        return { view: v, ok, msg: '기준 자세 저장 중 · 잠시 멈춰 주세요', errs: [], reps: t.reps, score: t.score() };
+        return { view: v, ok, msg: '기준 자세 저장 중 · 잠시 멈춰 주세요', errs: [], reps: t.reps, score: t.score(), ...x };
       }
       for (const k in E) t.err[k] = (t.err[k] || 0) * 0.8 + (r.errs.includes(k) ? 0.2 : 0); // 0.5초 이상 이어지는 오류만
       const errs = Object.keys(t.err).filter(k => t.err[k] > 0.5).sort((a, b) => t.err[b] - t.err[a]);
@@ -131,7 +145,7 @@ window.Coach = (() => {
         if (r.st === 1 && t.st === 0) t.reps++;
       }
       if (r.st !== null) t.st = r.st;
-      return { view: v, ok, msg: errs.length ? E[errs[0]] : '좋아요! 그대로', errs: errs.map(k => E[k]), reps: t.reps, score: t.score() };
+      return { view: v, ok, msg: errs.length ? E[errs[0]] : sg.hint ? HINT[sg.hint] : '좋아요! 그대로', errs: errs.map(k => E[k]), reps: t.reps, score: t.score(), ...x };
     };
     t.score = () => t.valid > 10 ? Math.round(t.good / t.valid * 100) : null;
     return t;
@@ -158,7 +172,7 @@ window.Coach = (() => {
     const g = cv.getContext('2d');
     g.clearRect(0, 0, cv.width, cv.height);
     if (!lm) return;
-    g.lineWidth = Math.max(3, cv.width / 160); g.lineCap = 'round';
+    g.lineWidth = Math.max(5, cv.width / 90); // 멀리서도 보이게 굵게 g.lineCap = 'round';
     g.strokeStyle = bad ? '#ff5a36' : '#8fd19e';
     for (const [a, b] of BONES) {
       if ((lm[a].visibility ?? 1) < 0.4 || (lm[b].visibility ?? 1) < 0.4) continue;
@@ -215,5 +229,5 @@ window.Coach = (() => {
 
   // 반복 횟수를 세는 운동
   const REPS = ['bridge', 'birdDog', 'deadbug', 'reverseCrunch', 'hinge', 'splitSquat', 'address', 'pallof', 'hip9090', 'clamshell', 'wgs', 'proneY', 'sideAbd', 'sldl', 'rockback'];
-  return { open, load, tracker, build, view, RULES, E, REPS };
+  return { open, load, tracker, build, view, signal, HINT, RULES, E, REPS };
 })();

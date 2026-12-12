@@ -48,4 +48,15 @@ ok(reps('rockback', 2) === 2, 'rockback reps = ' + reps('rockback', 2));
 { const st = f => C.RULES.sideAbd(C.build(lm(f), asp)).st; ok(st(EX.sideAbd.A) === 0 && st(EX.sideAbd.B) === 1, 'side-lying abduction up/down ' + st(EX.sideAbd.A) + '→' + st(EX.sideAbd.B)); }
 o = run('wallSit', EX.wallSit.B); ok(o.ok && o.errs.length === 0, 'wall sit at 90° → ' + o.msg);
 o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit too high → ' + o.msg);
+// 인식 신호: 전신이 크게 보이면 3, 멀면 '가까이', 안 보이면 0
+{
+  const full = front.map(q => ({ ...q, visibility: 0.95 }));
+  ok(C.signal(full).sig === 3 && C.signal(full).hint === '', 'full body → signal 3');
+  const small = full.map(q => ({ ...q, x: 0.5 + (q.x - 0.5) * 0.3, y: 0.5 + (q.y - 0.5) * 0.3 }));
+  ok(C.signal(small).hint === 'far', 'small in frame → come closer');
+  ok(C.signal(null).sig === 0, 'nobody → signal 0');
+  const half = full.map((q, i) => i >= 23 ? { ...q, visibility: 0.1 } : q);
+  ok(C.signal(half).hint === 'body', 'legs cut off → show whole body');
+  const t = C.tracker('plank', 'side'); let r; for (let i = 0; i < 5; i++) r = t.step(lm(EX.plank.A), asp); ok(typeof r.sig === 'number', 'tracker returns signal ' + r.sig);
+}
 process.exit(fail ? 1 : 0);
