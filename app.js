@@ -36,7 +36,7 @@ const LEGACY = {
 function fresh() {
   return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, shuf: 0,
     plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
-    prog: {}, history: [], checks: [], profile: { birth: null } };
+    prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
 }
 function loadOf(holes) {
   const L = {};
@@ -96,8 +96,9 @@ function load() {
 }
 let S = load();
 // 출생 연도 검증: 예전 v3 기록·백업에는 없거나 잘못된 값일 수 있음
-const okBirth = p => p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth } : null;
-S.profile = okBirth(S.profile) || { birth: null };
+const okGender = p => (p && (p.gender === 'm' || p.gender === 'f') ? p.gender : null); // 바로 투어 캐릭터·티 (남 m / 여 f)
+const okBirth = p => p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth, gender: okGender(p) } : null;
+S.profile = okBirth(S.profile) || { birth: null, gender: okGender(S.profile) };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, golf: S.golf }; S = Object.assign(fresh(), keep); } }
 // 바로 투어(골프 게임)와 상태 공유
@@ -1010,7 +1011,7 @@ async function importBackup(file, input) {
     if (!d || !(d.v >= 1 && d.v <= 3) || !Array.isArray(d.history)) throw new Error('형식');
     const m = migrate(d);
     if (!S.demo && S.history.length && !confirm(`지금 기록(${S.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?`)) return;
-    S = Object.assign(fresh(), m, { profile: okBirth(d.profile) || S.profile }); S.demo = false; save(); recCache = null; route();
+    S = Object.assign(fresh(), m, { profile: okBirth(d.profile) || { birth: null, gender: okGender(d.profile) || S.profile.gender } }); S.demo = false; save(); recCache = null; route();
   } catch (e) { lab.firstChild.textContent = '바로 백업 파일이 아니에요 '; }
   finally { input.value = ''; }
 }
