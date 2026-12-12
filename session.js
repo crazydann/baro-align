@@ -15,7 +15,7 @@
   ];
   function targetFor(birth, year) {
     const age = birth && year ? year - birth : null;
-    const b = age == null ? TARGETS[0] : TARGETS.filter(x => age >= x.min).slice(-1)[0];
+    const b = age == null || age < 0 ? TARGETS[0] : TARGETS.filter(x => age >= x.min).slice(-1)[0];
     return { age, t: b.t, why: b.why };
   }
   const EVB = { A: 0.3, B: 0.15, C: 0 }; // 근거가 강한 운동을 조금 더 자주
@@ -150,7 +150,8 @@
     const pick = (cands, k, g) => {
       const out = [];
       for (let i = 0; i < k; i++) {
-        const sc = cands.filter(id => !out.includes(id)).map(id => {
+        const fresh = cands.filter(id => !out.includes(id) && !used.includes(id));
+        const sc = fresh.map(id => {
           const ex = EX[id], seen = lastDone[id] ? days(lastDone[id], today) : 14;
           return [id, (g ? ex.goals[g] || 0 : 1) + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) + (ex.ev ? EVB[ex.ev.lv] : 0) - (prev.has(id) ? 0.8 : 0) - (used.includes(id) ? 2.5 : 0) + r() * 0.7];
         }).sort((a, b) => b[1] - a[1]);

@@ -97,7 +97,7 @@ window.Coach = (() => {
       const h = ang(P.S, P.H, P.K) < ang(P.S, P.H, P.K2) ? ang(P.S, P.H, P.K) : ang(P.S, P.H, P.K2);
       return { errs: on(P.ear.v > 0.5 && ang(P.ear, P.S, P.H) < 135, 'round'), st: h < 120 ? 1 : h > 160 ? 0 : null };
     },
-    rockback: P => { const a = ang(P.S, P.H, P.K); return { errs: [], st: a < 62 ? 1 : a > 80 ? 0 : null }; },
+    rockback: P => { const k = P.K.y >= P.K2.y ? P.K : P.K2, a = ang(P.S, P.H, k); return { errs: [], st: a < 62 ? 1 : a > 80 ? 0 : null }; },
     wrist: P => ({ errs: on(ang(P.S, P.E, P.W) < 155, 'elbow'), st: null }),
     proneY: P => ({ errs: [], st: P.W.y < P.S.y - 0.06 * P.torso ? 1 : P.W.y > P.S.y - 0.01 * P.torso ? 0 : null })
   };

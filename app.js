@@ -95,7 +95,9 @@ function load() {
   return demo();
 }
 let S = load();
-S.profile = S.profile || { birth: null }; // 예전 v3 기록에는 없음
+// 출생 연도 검증: 예전 v3 기록·백업에는 없거나 잘못된 값일 수 있음
+const okBirth = p => p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth } : null;
+S.profile = okBirth(S.profile) || { birth: null };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile }; S = Object.assign(fresh(), keep); } }
 let recCache = null;
@@ -819,7 +821,7 @@ async function importBackup(file, input) {
     if (!d || !(d.v >= 1 && d.v <= 3) || !Array.isArray(d.history)) throw new Error('형식');
     const m = migrate(d);
     if (!S.demo && S.history.length && !confirm(`지금 기록(${S.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?`)) return;
-    S = Object.assign(fresh(), { profile: S.profile }, m); S.demo = false; save(); recCache = null; route();
+    S = Object.assign(fresh(), m, { profile: okBirth(d.profile) || S.profile }); S.demo = false; save(); recCache = null; route();
   } catch (e) { lab.firstChild.textContent = '바로 백업 파일이 아니에요 '; }
   finally { input.value = ''; }
 }
