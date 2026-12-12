@@ -40,6 +40,7 @@ node tests/golf.test.js      # 바로 투어: 공·능력치·샷·18홀 밸런�
 | `coach.js` | 카메라 자세 코치: 방향 인식, 운동별 규칙, 반복 수·자세 점수 |
 | `app.js` | 화면, 운동 진행, 기록, 알림, 백업 |
 | `golf.js` | 바로 투어(골프 게임): 공·능력치·해안 링크스 18홀·샷·화면 (기획 `docs/GAME.md`) |
+| `golf-art.js` | 바로 투어 그림·소리: 캔버스 골퍼·스윙·공 비행 장면, 웹 오디오 효과음 (파일 없이 코드로) |
 | `sw.js` | 오프라인 캐시 |
 | `vendor/mediapipe`, `models/` | MediaPipe Tasks Vision 0.10.21 (Apache-2.0)과 자세 인식 모델 |
 | `docs/PLAN.md` | 기획·설계 기록 |

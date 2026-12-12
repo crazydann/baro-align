@@ -208,6 +208,7 @@ window.Golf = (() => {
     if (!S.golf) S.golf = { balls: 0, paid: [], started: false, stats: null, week: null, round: null, rounds: [], holesTotal: 0, log: [] };
     G = S.golf;
     if (G.test === undefined) G.test = true; // 시험 기간: 공 무제한 (투어 홈에서 끌 수 있음)
+    if (G.sfx === undefined) G.sfx = host.sound() !== false; // 효과음 (처음엔 앱의 비프음 설정을 따름)
     const t = todayStr(), got = grant(G, S.history, t, S.demo);
     G.stats = stepStats(G.stats, target(S.history, S.checks, t), t);
     const mon = (() => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toISOString().slice(0, 10); })();
@@ -222,131 +223,47 @@ window.Golf = (() => {
   const useBall = () => { if (!G.test) G.balls = Math.max(0, G.balls - 1); };
   const ballsTxt = () => G.test ? '∞' : G.balls;
 
-  /* ---------- 소리 (작게) ---------- */
-  let ac = null;
-  function snd(kind) {
-    if (!host.sound()) return;
-    try {
-      ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
-      const t = ac.currentTime, g = ac.createGain(); g.connect(ac.destination);
-      if (kind === 'swing') { // 바람 가르는 소리: 짧은 잡음
-        const n = ac.createBuffer(1, ac.sampleRate * 0.22, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length);
-        const s = ac.createBufferSource(), f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(600, t); f.frequency.linearRampToValueAtTime(2400, t + 0.2);
-        s.buffer = n; s.connect(f); f.connect(g); g.gain.value = 0.08; s.start(t);
-      } else {
-        const o = ac.createOscillator(); o.connect(g);
-        const [f0, f1, dur, vol] = { hit: [1700, 700, 0.07, 0.12], putt: [900, 600, 0.06, 0.08], cup: [520, 390, 0.25, 0.1], land: [180, 120, 0.08, 0.06] }[kind];
-        o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.05); o.start(t); o.stop(t + dur + 0.06);
-      }
-    } catch (e) {}
-  }
-  const buzz = ms => { if (host.sound()) try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  /* ---------- 그림·소리는 golf-art.js (GolfArt) ---------- */
+  const art = () => window.GolfArt || null;
+  const sfx = (k, ...v) => { try { const A = art(); if (A) A.Sfx[k](...v); } catch (e) {} };
+  const buzz = ms => { if (G.sfx !== false) try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  let stage = null; // 지금 홀의 장면(캔버스)
+  const killStage = () => { if (stage) { stage.destroy(); stage = null; } };
 
   function open() {
     sync();
     let el = $('#golf');
     if (!el) { el = document.createElement('section'); el.id = 'golf'; el.className = 'golf'; document.body.appendChild(el); el.addEventListener('click', onClick); }
     el.hidden = false; document.body.style.overflow = 'hidden';
+    sfx('set', G.sfx !== false);
     home();
   }
-  function close() { cancelAnimationFrame(raf); ui = null; const el = $('#golf'); if (el) { el.hidden = true; el.innerHTML = ''; } document.body.style.overflow = ''; host.refresh(); }
+  const settle = () => { if (ui && ui.leave) ui.leave(); }; // 날아가던 샷이 있으면 결과만 기록
+  function close() { settle(); cancelAnimationFrame(raf); ui = null; killStage(); sfx('ambient', false); const el = $('#golf'); if (el) { el.hidden = true; el.innerHTML = ''; } document.body.style.overflow = ''; host.refresh(); }
 
-  /* ---------- 골퍼 캐릭터 (정면에서 본 오른손잡이, 목표는 화면 오른쪽) ---------- */
-  // 관절: H 머리, N 어깨 중앙, P 골반, EL/ER 팔꿈치, W 손, KL/FL 왼(앞)다리, KR/FR 오른(뒤)다리, C 클럽 헤드
-  const K = {
-    addr: { H: [70, 30], N: [70, 45], P: [70, 72], EL: [78, 62], ER: [63, 62], W: [72, 82], KL: [80, 90], FL: [84, 108], KR: [60, 90], FR: [56, 108], C: [90, 106] },
-    top: { H: [67, 31], N: [68, 45], P: [69, 72], EL: [61, 48], ER: [53, 56], W: [49, 35], KL: [77, 91], FL: [84, 108], KR: [60, 90], FR: [56, 108], C: [86, 22] },
-    imp: { H: [68, 31], N: [70, 45], P: [74, 72], EL: [81, 63], ER: [68, 64], W: [77, 82], KL: [82, 90], FL: [84, 108], KR: [64, 92], FR: [57, 108], C: [91, 106] },
-    fin: { H: [80, 30], N: [78, 45], P: [77, 72], EL: [91, 47], ER: [84, 45], W: [91, 33], KL: [84, 90], FL: [84, 108], KR: [71, 95], FR: [66, 105], C: [58, 28] },
-    cheer: { H: [70, 30], N: [70, 45], P: [70, 72], EL: [82, 36], ER: [58, 36], W: [72, 18], KL: [78, 90], FL: [82, 108], KR: [62, 90], FR: [58, 108], C: [96, 6] }
-  };
-  const PUTT = s => { const o = JSON.parse(JSON.stringify(K.addr)); o.W[0] += 3 * s; o.EL[0] += 3 * s; o.ER[0] += 3 * s; o.C[0] += 10 * s; o.C[1] -= 2 * Math.abs(s); return o; };
-  const mix = (a, b, t) => { const o = {}; for (const k in a) o[k] = [a[k][0] + (b[k][0] - a[k][0]) * t, a[k][1] + (b[k][1] - a[k][1]) * t]; return o; };
-  const ease = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-  const q = p => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
-  // 골퍼를 도형으로: 다리(바지)·몸통(셔츠)·소매·팔·장갑·모자·클럽
-  function golferPaths(f) {
-    const dx = f.P[0] - f.N[0], dy = f.P[1] - f.N[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, px = uy, py = -ux; // px,py: 앞(목표) 쪽 어깨 방향
-    const sh = (s, k) => [f.N[0] + px * s + ux * k, f.N[1] + py * s + uy * k], hp = s => [f.P[0] + px * s, f.P[1] + py * s];
-    const SL = sh(7, 1.5), SR = sh(-7, 1.5), mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    const lead = (SL[0] - f.EL[0]) ** 2 + (SL[1] - f.EL[1]) ** 2 <= (SR[0] - f.EL[0]) ** 2 + (SR[1] - f.EL[1]) ** 2 ? [SL, SR] : [SR, SL];
-    return {
-      legs: `M${q(hp(3))}L${q(f.KL)}L${q(f.FL)}M${q(hp(-3))}L${q(f.KR)}L${q(f.FR)}`,
-      torso: `M${q(sh(8, 0))}L${q(sh(-8, 0))}L${q(hp(-6))}L${q(hp(6))}Z`,
-      belt: `M${q(hp(-6.2))}L${q(hp(6.2))}`,
-      sleeve: `M${q(lead[0])}L${q(mid(lead[0], f.EL, 0.45))}M${q(lead[1])}L${q(mid(lead[1], f.ER, 0.45))}`,
-      arms: `M${q(mid(lead[0], f.EL, 0.4))}L${q(f.EL)}L${q(f.W)}M${q(mid(lead[1], f.ER, 0.4))}L${q(f.ER)}L${q(f.W)}`,
-      club: `M${q(f.W)}L${q(f.C)}`,
-      ang: Math.atan2(f.C[1] - f.W[1], f.C[0] - f.W[0]) * 180 / Math.PI
-    };
-  }
-  function drawGolfer(f) {
-    const svg = $('#gGolfer'); if (!svg) return;
-    const d = golferPaths(f), set = (s, v) => { const el = svg.querySelector(s); if (el) el.setAttribute('d', v); };
-    set('.lg', d.legs); set('.tor', d.torso); set('.belt', d.belt); set('.slv', d.sleeve); set('.am', d.arms); set('.cl', d.club);
-    const tf = (s, x, y, r = 0) => { const el = svg.querySelector(s); if (el) el.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${r.toFixed(0)})`); };
-    tf('.hd', f.H[0], f.H[1]); tf('.gl', f.W[0], f.W[1]); tf('.ch', f.C[0], f.C[1], d.ang); tf('.shL', f.FL[0] + 2, f.FL[1]); tf('.shR', f.FR[0] - 2, f.FR[1]);
-  }
-  // 클럽 헤드 모양
-  const HEAD = { driver: '<ellipse rx="3.6" ry="2.2" fill="#2b313c"/><ellipse rx="2.2" ry="1" cx="-.6" cy="-.6" fill="#55606f"/>', iron: '<rect x="-1" y="-2.6" width="2.6" height="5.2" rx="0.8" fill="#c9ced6"/>', approach: '<rect x="-1" y="-2.4" width="2.6" height="5" rx="0.8" fill="#c9ced6"/>', putter: '<rect x="-0.8" y="-3" width="1.8" height="6" rx="0.6" fill="#8b929c"/>' };
-  // 스테이지: 낮 하늘·해·구름·바다·원근 페어웨이 + 지형별 발밑
-  function stageSVG(lieK, putter, wide = true, pose = null, kind = null) {
-    const f = pose || (putter ? PUTT(0) : K.addr), d = golferPaths(f), k = kind || (putter ? 'putter' : 'iron');
-    const G0 = { tee: ['#8fc26a', '#7fb35d'], fairway: ['#86b863', '#76a656'], rough: ['#4f7d45', '#43703c'], bunker: ['#eadbab', '#dcc994'], green: ['#a6d57f', '#93c76f'] }[lieK] || ['#86b863', '#76a656'];
-    const vb = wide ? '-90 0 340 120' : '20 14 104 104';
-    let tufts = '';
-    if (lieK === 'rough') for (let i = 0; i < 26; i++) { const x = -88 + i * 13 + (i * 7 % 5), y = 109 + (i * 5 % 9); tufts += `<path d="M${x} ${y}l1.2 -4 l1 4 l1.4 -3 l.6 3" stroke="#355f31" stroke-width=".9" fill="none"/>`; }
-    if (lieK === 'bunker') for (let i = 0; i < 40; i++) tufts += `<circle cx="${-88 + (i * 37) % 336}" cy="${108 + (i * 13) % 11}" r=".5" fill="#c8b37e"/>`;
-    return `<svg id="gGolfer" viewBox="${vb}" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-      <defs><linearGradient id="gsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f86bd"/><stop offset=".7" stop-color="#a7cfe8"/><stop offset="1" stop-color="#d9ecf2"/></linearGradient>
-        <radialGradient id="gsun" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff8d8"/><stop offset=".35" stop-color="#fff1b3" stop-opacity=".9"/><stop offset="1" stop-color="#fff1b3" stop-opacity="0"/></radialGradient>
-        <linearGradient id="gfg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${G0[0]}"/><stop offset="1" stop-color="${G0[1]}"/></linearGradient>
-        <linearGradient id="gshirt" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d8f764"/><stop offset="1" stop-color="#b5d935"/></linearGradient>
-        <radialGradient id="gball" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfd5dd"/></radialGradient></defs>
-      <rect x="-90" width="340" height="120" fill="url(#gsky)"/>
-      <circle cx="205" cy="34" r="26" fill="url(#gsun)"/><circle cx="205" cy="34" r="7" fill="#fffbe8"/>
-      <g class="clouds"><ellipse cx="-40" cy="22" rx="18" ry="5" fill="#ffffffcc"/><ellipse cx="-30" cy="19" rx="10" ry="5" fill="#ffffffcc"/><ellipse cx="140" cy="14" rx="22" ry="5" fill="#ffffffb0"/><ellipse cx="152" cy="11" rx="11" ry="5" fill="#ffffffb0"/><ellipse cx="40" cy="30" rx="14" ry="3.5" fill="#ffffff90"/></g>
-      <rect x="-90" y="74" width="340" height="8" fill="#5e9fc6"/><path d="M-90 78 h340" stroke="#ffffff70" stroke-width=".6" stroke-dasharray="6 9"/>
-      <path d="M-90 82 Q-50 72 -10 80 T80 79 T170 78 T250 80 V120 H-90Z" fill="#5d9050"/>
-      <path d="M40 120 L68 82 L82 82 L120 120Z" fill="#7fb35d"/><path d="M52 120 L71 82 L79 82 L106 120Z" fill="#8cc06a" opacity=".55"/>
-      <circle cx="76" cy="81" r="2.2" fill="#a6d57f"/><line x1="76" y1="81" x2="76" y2="73" stroke="#fff" stroke-width=".5"/><path d="M76 73 l3 1 l-3 1z" fill="#ff6b57"/>
-      <path d="M-90 100 Q0 94 80 99 T250 98 V120 H-90Z" fill="url(#gfg)"/>${tufts}
-      <ellipse cx="72" cy="108.5" rx="24" ry="2.6" fill="#0003"/>
-      <path class="lg" d="${d.legs}" stroke="#2a3346" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      <g class="shL" transform="translate(${f.FL[0] + 2} ${f.FL[1]})"><ellipse rx="5" ry="2.1" fill="#f4f5f7"/><ellipse rx="5" ry=".8" cy="1.2" fill="#1d222b"/></g>
-      <g class="shR" transform="translate(${f.FR[0] - 2} ${f.FR[1]})"><ellipse rx="5" ry="2.1" fill="#f4f5f7"/><ellipse rx="5" ry=".8" cy="1.2" fill="#1d222b"/></g>
-      <path class="tor" d="${d.torso}" fill="url(#gshirt)" stroke="url(#gshirt)" stroke-width="3" stroke-linejoin="round"/>
-      <path class="belt" d="${d.belt}" stroke="#1d222b" stroke-width="2" stroke-linecap="round"/>
-      <path class="slv" d="${d.sleeve}" stroke="#c6ea4a" stroke-width="5.4" stroke-linecap="round" fill="none"/>
-      <path class="am" d="${d.arms}" stroke="#eec3a0" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      <path class="cl" d="${d.club}" stroke="#aeb5bf" stroke-width="1.3" fill="none" stroke-linecap="round"/>
-      <g class="ch" transform="translate(${f.C[0]} ${f.C[1]}) rotate(${d.ang.toFixed(0)})">${HEAD[k]}</g>
-      <g class="gl" transform="translate(${q(f.W)})"><circle r="2.6" fill="#ffffff"/></g>
-      <g class="hd" transform="translate(${q(f.H)})"><rect x="-2" y="4" width="4" height="4" fill="#e2b48f"/><circle r="6.3" fill="#eec3a0"/>
-        <path d="M-6.4 -0.8 A6.4 6.6 0 0 1 6.4 -0.8Z" fill="#1d222b"/><ellipse cy="-0.6" rx="8.4" ry="1.7" fill="#2a3346"/><path d="M-3.6 1.6 h2.6 M1 1.6 h2.6" stroke="#1d222b" stroke-width="1.3" stroke-linecap="round"/></g>
-      <circle id="gTee" cx="${putter ? 90 : 92}" cy="${lieK === 'tee' ? 105.2 : 106.3}" r="2" fill="url(#gball)"/>${lieK === 'tee' ? '<rect x="91.4" y="106.5" width="1.2" height="2.5" fill="#e8d9b0"/>' : ''}
-    </svg>`;
-  }
+  // 작은 그림(투어 홈·홀 결과): <canvas data-pose data-lie data-kind>
+  function thumbs() { const A = art(); if (A) document.querySelectorAll('#golf canvas[data-pose]').forEach(cv => { try { A.paintThumb(cv, cv.dataset.pose, cv.dataset.lie || 'fairway', cv.dataset.kind || 'iron'); } catch (e) {} }); }
 
   /* ---------- 투어 홈 ---------- */
   const STAT = [['dist', '비거리'], ['acc', '정확도'], ['stab', '안정감']];
   function home() {
-    cancelAnimationFrame(raf); ui = null;
+    settle(); cancelAnimationFrame(raf); ui = null; killStage(); sfx('ambient', false);
     const r = G.round, c = LINKS, b = best(), wk = G.week || {};
     const recent = (G.rounds || []).slice(-5), avg = recent.length ? (recent.reduce((s, x) => s + x.total / x.holes, 0) / recent.length).toFixed(2) : null;
     $('#golf').innerHTML = `<div class="gin">
       <div class="gbar"><button class="gx" data-g="close">나가기</button><b>바로 투어</b><span class="gballs">공 <b>${ballsTxt()}</b></span></div>
-      <section class="gcard me"><div class="gme"><div class="gav">${stageSVG('fairway', false, false)}</div><div><small>내 골퍼</small>
+      <section class="gcard me"><div class="gme"><div class="gav"><canvas data-pose="addr" aria-hidden="true"></canvas></div><div><small>내 골퍼</small>
         ${STAT.map(([k, n]) => { const d = G.stats[k] - (wk[k] ?? G.stats[k]); return `<div class="gstat"><span>${n}</span><i><em style="width:${G.stats[k]}%"></em></i><b>${G.stats[k]}</b><small class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '▲' + d : d < 0 ? '▼' + -d : ''}</small></div>`; }).join('')}</div></div>
         <p class="gnote">실제 운동과 주간 체크로만 올라가요</p></section>
       <section class="gcard course"><div class="gcover">${coverSVG()}</div><small>코스</small><h2>${c.name} 18홀</h2><p>파 ${parOf(c)} · ${c.holes.reduce((s, h) => s + h.len, 0).toLocaleString()}m</p>
-        ${r ? `<button class="gbtn" data-g="resume">이어하기 · ${r.hole + 1}번 홀</button><button class="gbtn ghost" data-g="new">새 라운드</button>` : `<button class="gbtn" data-g="new">라운드 시작</button>`}
+        ${r ? `<button class="gbtn" data-g="resume">${holeDone(r) && r.strokes.length >= LINKS.holes.length ? '라운드 결과 보기' : `이어하기 · ${r.hole + (holeDone(r) ? 2 : 1)}번 홀`}</button><button class="gbtn ghost" data-g="new">새 라운드</button>` : `<button class="gbtn" data-g="new">라운드 시작</button>`}
         ${!hasBall() ? `<p class="gnote warn">공이 없어요. 운동하면 1분에 1개씩 받아요.</p>` : ''}</section>
       <div class="gnums"><div><b>${b ?? '–'}</b><span>18홀 베스트</span></div><div><b>${G.holesTotal}</b><span>누적 홀</span></div><div><b>${avg ?? '–'}</b><span>홀당 평균 타수</span></div></div>
       ${(G.rounds || []).length ? `<section class="gcard"><small>최근 라운드</small>${G.rounds.slice(-5).reverse().map(x => `<div class="grow"><span>${x.date.slice(5).replace('-', '/')} · ${x.holes}홀</span><b>${x.total}타 <small>${fmtPar(x.total - x.par)}</small></b></div>`).join('')}</section>` : ''}
+      <div class="gtest"><span>효과음<small>스윙·임팩트·착지·파도 소리</small></span><button class="sw" role="switch" data-g="sfx" aria-checked="${G.sfx !== false}" aria-label="효과음"></button></div>
       <div class="gtest"><span>테스트 모드<small>공 무제한 · 시험이 끝나면 꺼 주세요</small></span><button class="sw" role="switch" data-g="test" aria-checked="${!!G.test}" aria-label="테스트 모드"></button></div>
     </div>`;
+    thumbs();
   }
   const fmtPar = d => d === 0 ? 'E' : (d > 0 ? '+' : '') + d;
   // 코스 표지: 바다·모래 언덕·깃발
@@ -358,7 +275,11 @@ window.Golf = (() => {
   const hole = () => LINKS.holes[G.round.hole];
   const keyOf = c => c.id === 'iron' ? 'i' + c.num : c.id;
   function curClub(R, h) { const list = clubs(R.ball, h, G.stats); return { list, c: list.find(c => keyOf(c) === R.clubSel) || club(R.ball, h, G.stats) }; }
+  const SPK = on => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.5 9.2h3.8L12.5 5v14l-5.2-4.2H3.5z" fill="currentColor"/>${on ? '<path d="M15.6 9a4.4 4.4 0 0 1 0 6M18.2 6.4a8.2 8.2 0 0 1 0 11.2" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'}</svg>`;
+  // 핀 위치를 샷 방향 기준으로: s = 앞으로 거리, lat = 옆 거리
+  const pinRel = (h, b, u) => { const dx = h.dx - b.x, dy = h.len - b.y; return { s: dx * u.x + dy * u.y, lat: dx * u.y - dy * u.x }; };
   function play() {
+    killStage();
     const R = G.round, h = hole(), wind = windFor(h, R.hole, R.seed), { list, c } = curClub(R, h);
     const dist = Math.hypot(h.dx - R.ball.x, h.len - R.ball.y), putt = c.id === 'putter';
     const tot = R.strokes.reduce((s, x) => s + x, 0), parSoFar = LINKS.holes.slice(0, R.strokes.length).reduce((s, x) => s + x.par, 0);
@@ -369,7 +290,7 @@ window.Golf = (() => {
     const step = putt ? (c.max > 16 ? 4 : 2) : c.max > 150 ? 50 : 25, ticks = []; for (let m = step; m < c.max; m += step) ticks.push(m);
     const brk = putt && h.slope ? breakAim(R.ball, h) : 0, wdeg = (Math.atan2(wind.x, wind.y) * 180 / Math.PI).toFixed(0);
     $('#golf').innerHTML = `<div class="gin play-g">
-      <div class="gbar"><button class="gx" data-g="home">투어</button><b>${R.hole + 1}번 홀 · 파 ${h.par}</b><span class="gballs">공 <b>${ballsTxt()}</b></span></div>
+      <div class="gbar"><button class="gx" data-g="home">투어</button><b>${R.hole + 1}번 홀 · 파 ${h.par}</b><span class="gballs"><button class="gsnd" data-g="sfx" aria-label="효과음 ${G.sfx !== false ? '끄기' : '켜기'}">${SPK(G.sfx !== false)}</button>공 <b>${ballsTxt()}</b></span></div>
       <div class="gsub"><span>${R.strokes.length ? `합계 ${tot}타 (${fmtPar(tot - parSoFar)})` : '첫 홀'}${R.mull ? ` · 멀리건 ${R.mull}` : ''}</span><span>${h.len}m · 이번 홀 ${R.cur}타</span></div>
       <div class="gmap" id="gMap">${mapSVG(h, R, wind, putt)}
         ${wind.sp && !putt ? `<div class="gwind" style="--r:${wdeg}deg;--s:${(2.6 - wind.sp * 0.25).toFixed(2)}s" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>` : ''}
@@ -377,7 +298,7 @@ window.Golf = (() => {
         <span class="gaimt" id="gAim">${tapin ? '' : tg ? `목표 ${Math.round(tgd)}m` : putt ? (Math.abs(brk) >= 0.5 ? `경사 · ${brk > 0 ? '오른쪽' : '왼쪽'}을 보고 치세요` : '거의 평평해요') : aimTxt(R.aim) || '지도를 탭해 목표 지점'}</span>
         ${intro ? `<div class="gintro"><small>${LINKS.name}</small><b>${R.hole + 1}번 홀</b><span>파 ${h.par} · ${h.len}m${wind.sp ? ` · 바람 ${wind.sp}m/s` : ''}</span></div>` : ''}
         ${toast ? `<div class="gtoast ${toast.k || ''}">${toast.t}</div>` : ''}</div>
-      <div class="gstage">${stageSVG(R.ball.lie, putt, true, null, c.id)}
+      <div class="gstage" data-g="stage"><canvas id="gStage" aria-hidden="true"></canvas>
         <div class="gst l"><small>${tg ? '목표까지' : '남은 거리'}</small><b>${tg ? Math.round(tgd) : dist < 30 ? dist.toFixed(1) : Math.round(dist)}m</b><span>${LIE[R.ball.lie] || ''}${tg ? ` · 핀 ${Math.round(dist)}m` : ''}</span></div>
         <div class="gst r"><small>${clubLabel(c)}</small><b>최대 ${Math.round(c.max)}m</b><span>${putt || !wind.sp ? '바람 없음' : `바람 <i class="warr" style="transform:rotate(${wdeg}deg)">↑</i> ${wind.sp}m/s`}</span></div></div>
       ${list.length > 1 && !tapin ? `<div class="gclubs" role="radiogroup" aria-label="클럽">${list.map(x => `<button role="radio" aria-checked="${x === c}" class="${x === c ? 'on' : ''}" data-g="club" data-k="${keyOf(x)}"><b>${clubShort(x)}</b><small>${Math.round(x.max)}m</small></button>`).join('')}</div>` : ''}
@@ -387,8 +308,16 @@ window.Golf = (() => {
       ${tapin ? `<button class="gswing" data-g="tapin">탭인 (1타)</button>` : `<button class="gswing" id="gSwing" data-g="swing" ${hasBall() ? '' : 'disabled'}>${hasBall() ? '스윙' : '공이 없어요'}</button>`}
       ${hasBall() ? '' : '<p class="gnote warn">운동하면 1분에 공 1개. 이 자리에서 이어서 칠 수 있어요.</p>'}
     </div>`;
-    ui = { phase: 'ready', c, h, wind, t0: 0, p: 0, q: null, pose: putt ? PUTT(0) : K.addr };
+    ui = { phase: 'ready', c, h, wind, t0: 0, p: 0, q: null };
     const svg = $('#gMap svg'); if (svg && !tapin) svg.addEventListener('click', mapTap);
+    // 옆에서 본 장면: 조준 방향으로 지형 띠를 깔고 골퍼·공·핀을 그림
+    const A = art();
+    if (A) try {
+      const b = R.ball, a = Math.atan2(h.dx - b.x, h.len - b.y) + (R.aim || 0) * Math.PI / 180, u = { x: Math.sin(a), y: Math.cos(a) };
+      const far = putt ? dist + 8 : Math.max(c.max * 1.3, dist + 40);
+      stage = A.createStage($('#gStage'), { kind: c.id, lie: b.lie, strip: A.buildStrip((x, y) => lie(h, x, y), b, u, -40, far), pin: pinRel(h, b, u), wind, still: still() });
+    } catch (e) { stage = null; }
+    sfx('ambient', true);
   }
   const aimTxt = a => a ? `조준 ${a > 0 ? '오른쪽' : '왼쪽'} ${Math.abs(a)}°` : '';
   const LIE = { tee: '티', fairway: '페어웨이', rough: '러프', bunker: '벙커', green: '그린', water: '물', ob: 'OB' };
@@ -429,7 +358,8 @@ window.Golf = (() => {
     // 그린까지 거리 표시(100·150·200m)
     const marks = [100, 150, 200].filter(m => h.len - m > 10 && (h.len - m) > b.y + 20 && h.w).map(m => { const y = h.len - m; return `<circle cx="${(cx(h, y) + h.w / 2 - 3).toFixed(1)}" cy="${ty(y)}" r="${(sw * 1.6).toFixed(2)}" class="mk"/><text x="${(cx(h, y) + h.w / 2 - 6).toFixed(1)}" y="${ty(y - sw)}" font-size="${(sw * 5).toFixed(1)}" class="mkt" text-anchor="end">${m}</text>`; }).join('');
     const fs = onGreen ? 0.3 : 1;
-    const trail = R.trail ? `<path class="trail" d="M${R.trail[0].toFixed(1)} ${ty(R.trail[1])} L${b.x.toFixed(1)} ${ty(b.y)}" stroke-width="${sw * 1.3}"/>` : '';
+    const tp = R.trail ? (typeof R.trail[0] === 'number' ? [R.trail, [b.x, b.y]] : R.trail) : null; // 예전 기록은 [x, y] 한 점
+    const trail = tp && tp.length > 1 ? `<path class="trail" d="M${tp.map(p => p[0].toFixed(1) + ' ' + ty(p[1])).join(' L')}" stroke-width="${sw * 1.3}"/>` : '';
     return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${R.hole + 1}번 홀 지도">
       <defs><pattern id="gfw" width="200" height="16" patternUnits="userSpaceOnUse"><rect width="200" height="8" fill="#86b863"/><rect y="8" width="200" height="8" fill="#78a957"/></pattern>
         <pattern id="grf" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#4f7d45"/><circle cx="2" cy="3" r=".9" fill="#5a8a4e"/><circle cx="6.5" cy="7" r=".8" fill="#44713c"/><circle cx="7" cy="1.5" r=".6" fill="#5a8a4e"/></pattern>
@@ -452,6 +382,7 @@ window.Golf = (() => {
       ${(() => { const d = Math.hypot(h.dx - b.x, h.len - b.y), a = Math.atan2(h.dx - b.x, h.len - b.y) + (R.aim || 0) * Math.PI / 180, L = R.target ? Math.hypot(R.target.x - b.x, R.target.y - b.y) : d; return `<line class="aimline" id="gAimLine" x1="${b.x.toFixed(1)}" y1="${ty(b.y)}" x2="${(b.x + Math.sin(a) * L).toFixed(1)}" y2="${ty(b.y + Math.cos(a) * L)}" stroke-width="${sw}"/>`; })()}
       <circle class="land" id="gLand" cx="${b.x.toFixed(1)}" cy="${ty(b.y)}" r="${(onGreen ? 0.6 : sw * 5).toFixed(2)}" stroke-width="${(sw * 0.8).toFixed(2)}" opacity="0"/>
       <g class="pin"><circle cx="${h.dx}" cy="${ty(h.len)}" r="${(onGreen ? 0.25 : 1)}" class="cup"/><line x1="${h.dx}" y1="${ty(h.len)}" x2="${h.dx}" y2="${ty(h.len + 12 * fs)}" stroke-width="${sw * 0.9}"/><path class="flag" d="M${h.dx} ${ty(h.len + 12 * fs)} l${(wind.x < 0 ? -7 : 7) * fs} ${2.2 * fs} l${(wind.x < 0 ? 7 : -7) * fs} ${2.2 * fs}z"/></g>
+      <path class="traceg" id="gTraceG" d="" stroke-width="${(sw * 4.5).toFixed(2)}"/><path class="trace" id="gTrace" d="" stroke-width="${(sw * 1.5).toFixed(2)}"/><g id="gFx"></g>
       <ellipse class="shadow" id="gShadow" cx="${b.x.toFixed(1)}" cy="${ty(b.y)}" rx="${Math.max(0.3, sw * 2)}" ry="${Math.max(0.2, sw * 1.2)}"/>
       <circle class="ball" id="gBall" fill="url(#gbl)" cx="${b.x.toFixed(1)}" cy="${ty(b.y)}" r="${Math.max(0.35, sw * 2.2)}"/>
     </svg>`;
@@ -476,40 +407,36 @@ window.Golf = (() => {
       const u = ((ts - ui.t0) / 1500) % 2; ui.p = u <= 1 ? u : 2 - u;
       const el = $('#gPow'); if (el) el.style.width = (ui.p * 100).toFixed(1) + '%';
       const L = landing(ui.p), ring = $('#gLand'); if (ring) { ring.setAttribute('cx', L.x.toFixed(1)); ring.setAttribute('cy', (-L.y).toFixed(1)); ring.setAttribute('opacity', '1'); }
-      drawGolfer(ui.c.id === 'putter' ? PUTT(-ui.p) : mix(K.addr, K.top, ease(ui.p)));
+      if (stage) stage.setPhase('back', ui.p);
     } else if (ui.phase === 'impact') { // 힘 게이지처럼 왼쪽↔오른쪽 왕복, 탭할 때까지 계속
       const el = $('#gImp'); if (el) el.style.left = (impPos(ts) * 100).toFixed(1) + '%';
     }
     raf = requestAnimationFrame(loop);
   }
   function tapSwing() {
-    if (!ui || !hasBall()) return;
-    if (ui.phase === 'ready') { ui.phase = 'power'; ui.t0 = performance.now(); $('#gSwing').textContent = '힘 정하기'; raf = requestAnimationFrame(loop); }
-    else if (ui.phase === 'power') { ui.phase = 'impact'; ui.t0 = performance.now(); ui.pose = ui.c.id === 'putter' ? PUTT(-ui.p) : mix(K.addr, K.top, ease(ui.p)); $('#gSwing').textContent = '임팩트!'; }
+    if (!ui) return;
+    if (ui.phase === 'flight') { if (stage) stage.fast(); return; } // 날아가는 중 탭: 빨리 보기
+    if (!hasBall()) return;
+    if (ui.phase === 'ready') { sfx('unlock'); sfx('tick'); ui.phase = 'power'; ui.t0 = performance.now(); $('#gSwing').textContent = '힘 정하기'; raf = requestAnimationFrame(loop); }
+    else if (ui.phase === 'power') { sfx('tick'); ui.phase = 'impact'; ui.t0 = performance.now(); if (stage) stage.setPhase('hold', ui.p); $('#gSwing').textContent = '임팩트!'; }
     else if (ui.phase === 'impact') { const el = $('#gImp'); ui.q = impPos(performance.now()); if (el) el.style.left = (ui.q * 100) + '%'; fire(); }
   }
-  // 다운스윙 → 임팩트 → 피니시 (임팩트 순간에 콜백)
-  function swingAnim(onImpact, done) {
-    const putter = ui.c.id === 'putter', from = ui.pose, impK = putter ? PUTT(0) : K.imp, finK = putter ? PUTT(0.9) : K.fin;
-    if (still()) { drawGolfer(finK); onImpact(); return done(); }
-    const t0 = performance.now(), d1 = putter ? 220 : 160, d2 = putter ? 260 : 380; let hit = false;
-    const st = ts => {
-      const t = ts - t0;
-      if (t < d1) drawGolfer(mix(from, impK, ease(t / d1)));
-      else { if (!hit) { hit = true; onImpact(); } drawGolfer(mix(impK, finK, ease(Math.min(1, (t - d1) / d2)))); }
-      if (t < d1 + d2) requestAnimationFrame(st); else done();
-    };
-    if (!putter) snd('swing');
-    requestAnimationFrame(st);
+  // 떨어지는 곳(캐리): 남은 거리 일부는 굴러감. 물·벙커·OB에 떨어졌다가 굴러 나오지는 않게
+  const CARRY = { green: 0.84, fairway: 0.86, tee: 0.88, rough: 0.95, bunker: 1, water: 1, ob: 1 };
+  function carryPoint(a, b, L) {
+    const end = L(b.x, b.y), haz = { water: 1, bunker: 1, ob: 1 };
+    let cf = CARRY[end] || 0.9, m = { x: a.x + (b.x - a.x) * cf, y: a.y + (b.y - a.y) * cf };
+    const at = L(m.x, m.y); if (haz[at] && at !== end) m = { x: b.x, y: b.y };
+    return m;
   }
-  // 샷 처리: 공 1개 쓰고, 결과 위치·벌타·홀아웃
+  // 샷 처리: 공 1개 쓰고, 결과 위치·벌타·홀아웃. 장면에서 스윙 → 임팩트 → 비행 → 튀김·굴러감
   function fire() {
     cancelAnimationFrame(raf);
-    const R = G.round, h = ui.h, from = { ...R.ball }, c = ui.c;
+    const R = G.round, h = ui.h, from = { ...R.ball }, c = ui.c, power = Math.max(0.03, ui.p);
     ui.phase = 'flight';
     R.prev = { ball: from, cur: R.cur, putts: R.putts, stats: { ...R.stats }, trail: R.trail, aim: R.aim, target: R.target, clubSel: R.clubSel }; // 멀리건용
     const ring = $('#gLand'); if (ring) ring.setAttribute('opacity', '0');
-    const res = shoot({ ball: R.ball, h, c, power: Math.max(0.03, ui.p), impact: ui.q, aim: R.aim || 0, wind: ui.wind, stats: G.stats });
+    const res = shoot({ ball: R.ball, h, c, power, impact: ui.q, aim: R.aim || 0, wind: ui.wind, stats: G.stats });
     useBall(); R.cur++;
     if (c.id !== 'putter' && res.miss > 0.5) R.stats.lat++;
     if (c.id === 'driver' && res.D < 180) R.stats.short++;
@@ -523,33 +450,45 @@ window.Golf = (() => {
       msg = `${Math.round(res.D)}m · ${res.miss === 0 ? '정타 · ' : ''}${LIE[res.to.lie]} · 남은 ${left < 30 ? left.toFixed(1) : Math.round(left)}m`;
       if (res.to.lie === 'green' && from.lie !== 'green') toast = { t: left < 3 ? '버디 찬스!' : '나이스 온!', k: 'good' };
       else if (res.to.lie === 'bunker') toast = { t: '벙커', k: 'bad' };
-      else if (res.miss === 0 && c.id !== 'putter') toast = { t: '정타!', k: 'good' };
     }
-    swingAnim(() => { snd(c.id === 'putter' ? 'putt' : 'hit'); buzz(18); const t = $('#gTee'); if (t) t.style.opacity = '0'; },
-      () => flight(from, res.holed ? { x: h.dx, y: h.len } : res.to, c, () => {
-        if (res.holed) { snd('cup'); return holeOut(); }
-        if (pen) R.ball = from.lie === 'tee' ? { x: 0, y: 0, lie: 'tee' } : from; else R.ball = res.to;
-        R.trail = [from.x, from.y]; R.last = msg; R.toast = toast; R.target = null; R.aim = 0; R.clubSel = null; host.save(); play();
-      }));
-  }
-  // 공 비행: 포물선으로 날아가 떨어진 뒤 지형에 따라 굴러감 (퍼팅은 처음부터 굴러감)
-  const CARRY = { green: 0.84, fairway: 0.86, tee: 0.88, rough: 0.95, bunker: 1, water: 1, ob: 1, hole: 0.9 };
-  function flight(a, b, c, done) {
-    const ball = $('#gBall'), sh = $('#gShadow'); if (!ball || still()) return done();
-    const D = Math.hypot(b.x - a.x, b.y - a.y), putt = c.id === 'putter', lieK = lie(ui.h, b.x, b.y);
-    const cf = putt ? 0 : CARRY[lieK] || 0.9, m = { x: a.x + (b.x - a.x) * cf, y: a.y + (b.y - a.y) * cf };
-    const fly = putt ? 0 : Math.min(1800, 650 + D * cf * 4.5), roll = putt ? 450 + D * 55 : (1 - cf) * D > 2 ? 420 : 0;
-    const apex = putt ? 0 : { driver: 0.16, iron: 0.2, approach: 0.3 }[c.id] * D * cf;
-    const r0 = +ball.getAttribute('r'), t0 = performance.now();
-    const put = (x, y, z) => { sh.setAttribute('cx', x.toFixed(2)); sh.setAttribute('cy', (-y).toFixed(2)); ball.setAttribute('cx', x.toFixed(2)); ball.setAttribute('cy', (-y - z * 0.45).toFixed(2)); ball.setAttribute('r', (r0 * (1 + z / Math.max(20, D * 0.25))).toFixed(2)); };
-    let landed = false;
-    const st = ts => {
-      const t = ts - t0;
-      if (t < fly) { const u = t / fly; put(a.x + (m.x - a.x) * u, a.y + (m.y - a.y) * u, apex * 4 * u * (1 - u)); }
-      else { if (!landed && !putt) { landed = true; snd('land'); } const u = roll ? Math.min(1, (t - fly) / roll) : 1, e = 1 - Math.pow(1 - u, 2.4); put(m.x + (b.x - m.x) * e, m.y + (b.y - m.y) * e, 0); }
-      if (t < fly + roll) requestAnimationFrame(st); else setTimeout(done, putt ? 120 : 220);
+    const end = res.holed ? { x: h.dx, y: h.len } : res.to, ground = [[from.x, from.y]];
+    let over = false;
+    const done = silent => {
+      if (over) return; over = true; clearTimeout(guard); if (ui) ui.leave = null;
+      if (res.holed) return silent ? commitHole() : holeOut();
+      if (pen) R.ball = from.lie === 'tee' ? { x: 0, y: 0, lie: 'tee' } : from; else R.ball = res.to;
+      ground.push([end.x, end.y]);
+      R.trail = ground.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
+      R.last = msg; R.toast = silent ? null : toast; R.target = null; R.aim = 0; R.clubSel = null; host.save();
+      if (!silent) play();
     };
-    requestAnimationFrame(st);
+    ui.leave = () => done(true);
+    const A = art(); let guard = 0;
+    if (!A || !stage) return done(false);
+    const L = (x, y) => lie(h, x, y), D = Math.hypot(end.x - from.x, end.y - from.y);
+    const aimA = Math.atan2(h.dx - from.x, h.len - from.y) + (R.aim || 0) * Math.PI / 180, aimDir = { x: Math.sin(aimA), y: Math.cos(aimA) };
+    const m = c.id === 'putter' ? from : carryPoint(from, end, L);
+    const fl = A.buildFlight({ a: from, m, b: end, kind: c.id, holed: res.holed, aimDir, lieAt: L });
+    const pin = pinRel(h, from, fl.u), strip = A.buildStrip(L, from, fl.u, -40, Math.max(fl.sF, pin.s) + 45);
+    // 지도: 공·그림자·궤적을 장면과 같은 시간표로
+    const mb = $('#gBall'), ms = $('#gShadow'), tr = $('#gTrace'), trg = $('#gTraceG'), fx = $('#gFx'), r0 = mb ? +mb.getAttribute('r') : 1, Dz = Math.max(20, D * 0.25), air = [];
+    const onFrame = st => {
+      const yy = st.y + st.z * 0.45;
+      if (ms) { ms.setAttribute('cx', st.x.toFixed(2)); ms.setAttribute('cy', (-st.y).toFixed(2)); }
+      if (mb) { mb.setAttribute('cx', st.x.toFixed(2)); mb.setAttribute('cy', (-yy).toFixed(2)); mb.setAttribute('r', (r0 * (1 + st.z / Dz)).toFixed(2)); }
+      const g = ground[ground.length - 1]; if (Math.hypot(st.x - g[0], st.y - g[1]) > Math.max(0.4, D / 24)) ground.push([st.x, st.y]);
+      if (tr) { air.push(st.x.toFixed(1) + ' ' + (-yy).toFixed(1)); const d = 'M' + air.join(' L'); tr.setAttribute('d', d); if (trg) trg.setAttribute('d', d); }
+    };
+    const onEvent = (ev, st) => {
+      if ((ev.type === 'land' || ev.type === 'bounce') && fx && view) fx.insertAdjacentHTML('beforeend', `<circle class="rip ${ev.surf === 'water' ? 'w' : ev.surf === 'bunker' ? 's' : ''}" cx="${st.x.toFixed(1)}" cy="${(-st.y).toFixed(1)}" r="${(view.sw * (ev.type === 'land' ? 3.2 : 2)).toFixed(2)}" stroke-width="${(view.sw * 0.6).toFixed(2)}"/>`);
+      if (ev.type === 'land') buzz(12);
+      if (ev.type === 'cup') buzz([20, 40, 30]);
+    };
+    const carry = Math.hypot(m.x - from.x, m.y - from.y);
+    const label = c.id !== 'putter' && !pen ? { text: `${Math.round(D)}m`, sub: carry < D - 1 ? `캐리 ${Math.round(carry)}m` : '' } : null;
+    const sw = $('#gSwing'); if (sw) sw.textContent = '빨리 보기 ▸▸';
+    guard = setTimeout(() => done(false), fl.T + 6000); // 화면이 멈춰도 게임은 이어지게
+    stage.swing({ p: power, q: 1 - res.miss, miss: res.miss, kind: c.id, fl, strip, pin, label, onImpact: () => buzz(18), onFrame, onEvent, onDone: () => done(false) });
   }
   // 멀리건: 방금 샷을 없던 일로 (타수는 되돌리고, 공은 이미 썼으므로 그대로)
   function mulligan() {
@@ -557,30 +496,34 @@ window.Golf = (() => {
     Object.assign(R, { ball: p.ball, cur: p.cur, putts: p.putts, stats: p.stats, trail: p.trail, aim: p.aim, target: p.target, clubSel: p.clubSel, prev: null });
     R.mull = (R.mull || 0) + 1; R.last = '멀리건 · 같은 자리에서 다시 쳐요'; host.save(); play();
   }
-  function tapIn() { if (!hasBall()) return; useBall(); G.round.cur++; G.round.putts++; G.round.last = '탭인'; snd('cup'); holeOut(); }
+  function tapIn() { if (!hasBall()) return; useBall(); G.round.cur++; G.round.putts++; G.round.last = '탭인'; sfx('cup'); holeOut(); }
 
   // 홀 아웃 → 결과
   const NAMEOF = d => ({ '-3': '앨버트로스', '-2': '이글', '-1': '버디', 0: '파', 1: '보기', 2: '더블 보기', 3: '트리플 보기' }[d] || (d < -3 ? '홀인원' : `+${d}`));
+  // 홀 아웃 기록 (화면과 별개: 공이 굴러가는 중에 나가도 기록은 남음)
+  function commitHole() { const R = G.round; if (R.putts >= 3) R.stats.putts3++; R.strokes.push(R.cur); G.holesTotal++; R.prev = null; host.save(); }
+  // 홀은 끝났는데 아직 다음 홀로 안 넘어간 상태 (결과 화면에서 나갔을 때)
+  const holeDone = r => r.strokes.length > r.hole;
   function holeOut() {
+    killStage(); commitHole();
     const R = G.round, h = hole(), n = R.cur, d = n - h.par;
-    if (R.putts >= 3) R.stats.putts3++;
-    R.strokes.push(n); G.holesTotal++;
     const done = R.strokes.length >= LINKS.holes.length;
     const tot = R.strokes.reduce((s, x) => s + x, 0), par = LINKS.holes.slice(0, R.strokes.length).reduce((s, x) => s + x.par, 0);
     const k = n === 1 || d <= -1 ? 'great' : d === 0 ? 'par' : 'over';
-    G.round.prev = null;
     const confetti = k === 'great' && !still() ? `<div class="gconf" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.08}s;background:${['#cdf24a', '#ff8a78', '#8fd0ff', '#ffd59a'][i % 4]}"></i>`).join('')}</div>` : '';
-    $('#golf').innerHTML = `${confetti}<div class="gin center gholeres ${k}"><div class="gav big">${stageSVG('green', false, false, k === 'over' ? K.addr : k === 'par' ? K.fin : K.cheer)}</div><small class="gk">${R.hole + 1}번 홀 · 파 ${h.par}</small><h1 class="gres">${n === 1 ? '홀인원' : NAMEOF(d)}</h1><p class="gdim">${n}타 · 합계 ${tot}타 (${fmtPar(tot - par)})</p>
+    $('#golf').innerHTML = `${confetti}<div class="gin center gholeres ${k}"><div class="gav big"><canvas data-pose="${k === 'over' ? 'sad' : k === 'par' ? 'fin' : 'cheer'}" data-lie="green" data-kind="${k === 'par' ? 'iron' : 'putter'}" aria-hidden="true"></canvas></div><small class="gk">${R.hole + 1}번 홀 · 파 ${h.par}</small><h1 class="gres">${n === 1 ? '홀인원' : NAMEOF(d)}</h1><p class="gdim">${n}타 · 합계 ${tot}타 (${fmtPar(tot - par)})</p>
       <div class="gmini">${LINKS.holes.map((x, i) => { const s = R.strokes[i]; return `<i class="${s == null ? '' : s < x.par ? 'bd' : s > x.par ? 'bg' : 'pr'}${i === R.hole ? ' now' : ''}">${s ?? ''}</i>`; }).join('')}</div>
       <div class="gcol"><button class="gbtn" data-g="${done ? 'finish' : 'next'}">${done ? '라운드 결과' : `${R.hole + 2}번 홀로`}</button><button class="gbtn ghost" data-g="home">투어 홈</button></div>
       <p class="gnote">남은 공 ${ballsTxt()}</p></div>`;
+    thumbs();
+    sfx('chime', k); if (k === 'great') sfx('applause', 2.6); else if (k === 'par') sfx('applause', 1.3);
     host.save();
   }
   function nextHole() { const R = G.round; R.hole++; R.cur = 0; R.putts = 0; R.ball = { x: 0, y: 0, lie: 'tee' }; R.aim = 0; R.trail = null; R.last = null; R.prev = null; R.target = null; R.clubSel = null; host.save(); play(); }
   function finish() {
     const R = G.round, total = R.strokes.reduce((s, x) => s + x, 0), par = parOf(LINKS), tip = caddie(R.stats, G.stats);
     G.rounds = (G.rounds || []).concat([{ date: todayStr(), course: 'links', holes: R.strokes.length, total, par, strokes: R.strokes, mull: R.mull || 0 }]).slice(-50);
-    G.round = null; host.save();
+    G.round = null; host.save(); killStage(); sfx('ambient', false); sfx('chime', total - par <= 0 ? 'great' : 'par');
     const cell = (a, b) => LINKS.holes.slice(a, b).map((h, i) => { const s = R.strokes[a + i], d = s - h.par; return `<td class="${d < 0 ? 'bd' : d > 0 ? 'bg' : ''}">${s}</td>`; }).join('');
     $('#golf').innerHTML = `<div class="gin"><div class="gbar"><button class="gx" data-g="home">투어</button><b>라운드 결과</b><span class="gballs">공 <b>${ballsTxt()}</b></span></div>
       <div class="center"><h1 class="gres">${total}타</h1><p class="gdim">${LINKS.name} 18홀 · 파 ${par} (${fmtPar(total - par)})${best() === total ? ' · 베스트!' : ''}${R.mull ? ` · 멀리건 ${R.mull}번` : ''}</p></div>
@@ -596,14 +539,21 @@ window.Golf = (() => {
     if (a === 'close') return close();
     if (a === 'home') return home();
     if (a === 'test') { G.test = !G.test; host.save(); return home(); }
+    if (a === 'sfx') { // 효과음 켜기/끄기 (투어 홈 스위치, 홀 화면 스피커 버튼)
+      G.sfx = G.sfx === false; host.save(); sfx('set', G.sfx);
+      if (G.sfx) { sfx('unlock'); sfx('tick'); if (ui) sfx('ambient', true); }
+      if (t.classList.contains('sw')) t.setAttribute('aria-checked', G.sfx); else { t.innerHTML = SPK(G.sfx); t.setAttribute('aria-label', '효과음 ' + (G.sfx ? '끄기' : '켜기')); }
+      return;
+    }
+    if (a === 'stage') { if (ui && ui.phase === 'flight' && stage) stage.fast(); return; }
     if (a === 'workout') { close(); return host.toWorkout(); }
     if (a === 'new') { if (G.round && !confirm('진행 중인 라운드를 그만두고 새로 시작할까요?')) return; G.round = newRound('links', todayStr()); host.save(); return play(); }
-    if (a === 'resume') return play();
+    if (a === 'resume') { const r = G.round; if (holeDone(r)) return r.strokes.length >= LINKS.holes.length ? finish() : nextHole(); return play(); }
     if (a === 'next') return nextHole();
     if (a === 'finish') return finish();
     if (a === 'tapin') return tapIn();
     if (a === 'swing') return tapSwing();
-    if (a === 'mull') return mulligan();
+    if (a === 'mull') { if (ui && ui.phase === 'flight') return; return mulligan(); }
     if (a === 'club' && ui && ui.phase === 'ready') { G.round.clubSel = t.dataset.k; host.save(); return play(); }
     if ((a === 'aimL' || a === 'aimR') && ui && ui.phase === 'ready') {
       const R = G.round; R.aim = clamp(Math.round(((R.aim || 0) + (a === 'aimL' ? -1 : 1) * (ui.c.id === 'putter' ? 0.5 : 2)) * 10) / 10, -40, 40);
