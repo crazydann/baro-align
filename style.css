@@ -74,7 +74,7 @@ svg{display:block}
 .rh small,.next small{display:block;color:var(--blue);font-weight:700;font-size:13px}
 .rh h3{font-size:20px;margin:2px 0}
 .rh p{font-size:14px;color:var(--soft)}
-.mix{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:14px 0 4px;gap:2px}
+.mix{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:14px 0 6px;gap:2px}
 .mix i{display:flex;align-items:center;justify-content:center;font-style:normal;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;min-width:0}
 .mix i span{overflow:hidden;text-overflow:ellipsis;padding:0 4px}
 .mix .pelvis,.gw em.pelvis,.tri .pelvis,.legend .pelvis,.cal .pelvis{background:var(--pelvis)}
@@ -266,7 +266,7 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .sig .bars{display:inline-flex;gap:2px;align-items:flex-end;height:16px}.sig .bars em{width:5px;background:currentColor;opacity:.3;border-radius:1px}
 .sig .bars em:nth-child(1){height:6px}.sig .bars em:nth-child(2){height:11px}.sig .bars em:nth-child(3){height:16px}.sig .bars em.f{opacity:1}
 #pBig{position:absolute;right:24px;top:110px;z-index:4;background:#000000a8;border-radius:16px;padding:6px 14px;text-align:center;line-height:1}
-#pBig b.wait{color:#f5c518;animation:blink 1.2s infinite}@keyframes blink{50%{opacity:.3}}
+#pBig b.wait{color:#f5c518;font-size:40px;padding:6px 4px 4px;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.3}}
 #pBig b{display:block;font-size:clamp(56px,16vw,96px);font-variant-numeric:tabular-nums}#pBig small{font-size:14px;color:#c9d4ea}
 .fb{position:absolute;left:16px;right:16px;bottom:56px;z-index:3;border-radius:12px;padding:10px 12px;font-weight:700;font-size:16px;text-align:center}
 .fb.good{background:#1f4fd8ee}.fb.bad{background:#ef5b3af2}.fb.view{background:var(--vial);color:#1a2600}.fb.wait{background:#000000a0}
@@ -323,3 +323,20 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .rgrid button.def{outline:3px solid var(--vial);outline-offset:-3px}
 .chip{border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:700;font-size:14px;min-height:44px;color:var(--soft);margin-right:auto}
 .chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+
+/* v3.7 UI 정리 */
+.mixl{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--soft)}
+.mixl i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.mixl b{color:var(--ink);font-weight:700}
+.mixl .pelvis{background:var(--pelvis)}.mixl .mobility{background:var(--mobility)}.mixl .strength{background:var(--strength)}
+.camset{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding:12px 0 0;border-top:1px solid var(--line);font-weight:700;font-size:15px}
+.camset small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.go2{display:flex;gap:8px;margin-top:12px}.go2 .btn{flex:1}.go2 .btn.big{flex:2}
+.bm .lead small{display:block;font-size:13px;color:var(--soft)}
+.bars .legend{display:flex;grid-template-columns:none;margin-top:10px}
+.fbars small{white-space:nowrap;font-size:11px;letter-spacing:-.3px}
+.extbl{font-size:13px}.extbl th{font-size:12px;color:var(--soft);font-weight:700;line-height:1.25;vertical-align:bottom}
+.extbl td:not(:first-child),.extbl th:not(:first-child){text-align:right;white-space:nowrap;padding-left:4px}
+.extbl td:first-child{word-break:keep-all}
+.set>span{min-width:0}
+.set small.st{color:var(--soft)}
