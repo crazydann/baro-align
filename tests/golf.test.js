@@ -68,7 +68,7 @@ function sim(stats, skill, seed) {
       const d = Math.hypot(h.dx - ball.x, h.len - ball.y);
       if (ball.lie === 'green' && d <= 1) { n++; break; }
       const c = Gf.club(ball, h, stats), ideal = Gf.idealPower(c, ball, h);
-      const r = Gf.shoot({ ball, h, c, power: Math.min(1, Math.max(0.03, ideal + gauss() * 0.12 * skill)), impact: 0.5 + gauss() * 0.2 * skill, wind: Gf.windFor(h, i, 'sim' + seed), stats, rnd });
+      const r = Gf.shoot({ ball, h, c, power: Math.min(1, Math.max(0.03, ideal + gauss() * 0.12 * skill)), impact: 0.5 + gauss() * 0.2 * skill, aim: c.id === 'putter' ? Gf.breakAim(ball, h) + gauss() * 1.5 : 0, wind: Gf.windFor(h, i, 'sim' + seed), stats, rnd });
       n++;
       if (r.holed) break;
       if (r.to.lie === 'water' || r.to.lie === 'ob') n++; else ball = r.to;
@@ -83,4 +83,13 @@ console.log(`     18홀 평균: 능력치 40 → ${low.toFixed(1)}타, 75 → ${
 ok(low > high + 5, '능력치가 높을수록 타수가 줄어듦 (5타 이상)');
 ok(low >= 82 && low <= 100, '능력치 40: 약 85~95타 (보기 플레이 안팎)');
 ok(high >= 72 && high <= 88, '능력치 75: 약 75~85타');
+// 7) 클럽 목록·경사
+{ const h = L.holes[0], list = Gf.clubs({ x: 0, y: 0, lie: 'tee' }, h, st);
+  ok(list[0].id === 'driver' && list.filter(c => c.id === 'iron').length === 6, '티샷 클럽 목록: 드라이버 + 4~9번 아이언');
+  const i = list.filter(c => c.id === 'iron'); ok(i[0].max > i[5].max && i[5].max === 105, '4번이 9번보다 멀리, 9번 105m');
+  const h2 = L.holes[1], b = { x: h2.dx, y: h2.len - 6, lie: 'green' }, pc = Gf.club(b, h2, st), r0 = () => 0.5;
+  const straight = Gf.shoot({ ball: b, h: h2, c: pc, power: 6 / pc.max, impact: 0.5, stats: st, rnd: r0 });
+  const aimed = Gf.shoot({ ball: b, h: h2, c: pc, power: 6 / pc.max, impact: 0.5, aim: Gf.breakAim(b, h2), stats: st, rnd: r0 });
+  const miss = p => Math.hypot(p.to.x - h2.dx, p.to.y - h2.len);
+  ok(aimed.holed || miss(aimed) < miss(straight), `경사를 보고 조준하면 더 가까이 (똑바로 ${miss(straight).toFixed(2)}m → 조준 ${aimed.holed ? '홀인' : miss(aimed).toFixed(2) + 'm'})`); }
 process.exit(fail ? 1 : 0);
