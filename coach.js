@@ -108,13 +108,15 @@ window.Coach = (() => {
   const KEY = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
   function signal(lm) {
     if (!lm) return { sig: 0, seen: 0, hint: 'body' };
-    const v = KEY.filter(i => (lm[i].visibility ?? 1) > 0.5).map(i => lm[i]);
-    const seen = v.length / KEY.length;
-    if (v.length < 3) return { sig: 0, seen, hint: 'body' };
+    const vis = i => (lm[i].visibility ?? 1) > 0.5;
+    // 어깨·골반·무릎·발목 4묶음: 좌우 중 한쪽만 보여도 됨 (옆모습·누운 자세에서 먼 쪽 팔다리는 가려지므로)
+    const groups = [[11, 12], [23, 24], [25, 26], [27, 28]], got = groups.filter(g => g.some(vis)).length;
+    const v = KEY.filter(vis).map(i => lm[i]), seen = got / groups.length;
+    if (got < 2 || v.length < 3) return { sig: 0, seen, hint: 'body' };
     const xs = v.map(q => q.x), ys = v.map(q => q.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), span = Math.max(x1 - x0, y1 - y0);
-    const hint = seen < 0.6 ? 'body' : span < 0.3 ? 'far' : (x0 < 0.01 || x1 > 0.99 || y0 < 0.01 || y1 > 0.99) ? 'near' : '';
-    const sig = seen >= 0.85 && span >= 0.3 ? 3 : seen >= 0.6 ? 2 : seen >= 0.3 ? 1 : 0;
+    const hint = got < 4 ? 'body' : span < 0.3 ? 'far' : (x0 < 0.01 || x1 > 0.99 || y0 < 0.01 || y1 > 0.99) ? 'near' : '';
+    const sig = got === 4 && span >= 0.3 ? 3 : got >= 3 ? 2 : 1;
     return { sig, seen, hint };
   }
   const HINT = { body: '머리부터 발끝까지 화면에 들어오게 해 주세요', far: '조금 더 가까이 (한두 걸음)', near: '조금 뒤로 물러나 주세요' };
@@ -203,7 +205,7 @@ window.Coach = (() => {
         if (stopped) return end();
         onState('on');
         loop();
-      } catch (e) { onState(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.message === 'nocam') ? 'denied' : 'error', e); end(); }
+      } catch (e) { if (stopped) return end(); onState(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.message === 'nocam') ? 'denied' : 'error', e); end(); }
     };
     const loop = () => {
       if (stopped) return;

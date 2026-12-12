@@ -58,5 +58,8 @@ o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit to
   const half = full.map((q, i) => i >= 23 ? { ...q, visibility: 0.1 } : q);
   ok(C.signal(half).hint === 'body', 'legs cut off → show whole body');
   const t = C.tracker('plank', 'side'); let r; for (let i = 0; i < 5; i++) r = t.step(lm(EX.plank.A), asp); ok(typeof r.sig === 'number', 'tracker returns signal ' + r.sig);
+  // 옆모습: 먼 쪽 팔다리가 안 보여도(가까운 쪽만) 충분히 인식
+  const nearOnly = full.map((q, i) => [12, 14, 16, 24, 26, 28].includes(i) ? { ...q, visibility: 0.1 } : q);
+  ok(C.signal(nearOnly).sig === 3 && C.signal(nearOnly).hint === '', 'side view, near limbs only → signal ' + C.signal(nearOnly).sig);
 }
 process.exit(fail ? 1 : 0);
