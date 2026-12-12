@@ -416,7 +416,9 @@ function homeView() {
   const c = lastCheck(), first = S.checks[0], idx = SC.alignIndex(c), sc = SC.checkScores(c);
   const d0 = first && first !== c ? SC.alignIndex(first) : null;
   const r = rec(), wk = regionLoad(ago(6), today());
+  const now = new Date();
   return `
+  <div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
   <section class="hero">
     <div class="idx"><div><small>정렬 지수</small><b>${idx ?? '–'}</b>${idx != null && d0 != null ? `<span class="${idx >= d0 ? 'up' : 'down'}">${md(first.date)}보다 ${idx >= d0 ? '+' : ''}${idx - d0}</span>` : ''}</div>
       <div class="gs">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div></div>
@@ -427,10 +429,11 @@ function homeView() {
     <h2>오늘 몇 분 할까요?</h2>
     ${timeSeg(S.min)}
     <div class="rec">
-      <div class="rh"><div><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심 · ${r.steps.length}가지</h3><p>약 ${Math.round(r.est / 60)}분 · 점프 없음</p></div></div>
+      <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
+        <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span><span>점프 없음</span></div></div>
       ${mixBar(r)}
-      <ul class="why">${r.reasons.slice(0, 2).map(x => `<li>${x}</li>`).join('')}</ul>
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id)}<span>${i + 1}. ${EX[h.id].name}</span></div>`).join('')}</div>
+      <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
       <div class="camset"><span>카메라 코치<small>켜면 자세가 인식될 때 시작해요</small></span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
       <div class="go2"><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
     </div>
@@ -441,14 +444,14 @@ function homeView() {
     <div><b>${weekRounds()}/4회</b><span>이번 주</span></div>
     <div><b>${weekMin()}분</b><span>이번 주 시간</span></div>
   </div>
-  <h2>이번 주 단련 부위</h2>
-  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<small>많이 쓴 곳</small><b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div>
+  <section class="card"><h2>이번 주 단련 부위</h2>
+  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<small>많이 쓴 곳</small><b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div></section>
   <p class="note">모든 동작은 점프·착지 없이 매트 위에서 조용히 할 수 있어요. 통증이 있거나 허리·다리가 저리면 바로 멈추고 전문가와 상담하세요. 이 앱은 의료 조언이 아니에요.</p>`;
 }
 function goalWeek() {
   const G = goalLoad(ago(6), today()), t = sum(Object.values(G)), tg = target();
   if (!t) return '';
-  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${tg.t[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}<small>세로선 = 목표 비중 (${GKEYS.map(g => Math.round(tg.t[g] * 100)).join(' · ')}%${tg.age != null ? ` · ${tg.age}세 추천` : ''})</small></div>`;
+  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${tg.t[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}<small>세로선 = 목표 (${GKEYS.map(g => Math.round(tg.t[g] * 100)).join(' · ')}%${tg.age != null ? ` · ${tg.age}세 추천` : ''})</small></div>`;
 }
 
 /* ---------- 루틴 ---------- */
@@ -457,12 +460,15 @@ function routineView() {
   return `<h1>오늘의 루틴</h1>
   <p class="sub">시간만 고르면 지난 운동 기록, 주간 체크, 체감 난이도, 카메라 자세 점수를 보고 짜 드려요.</p>
   ${timeSeg(S.min)}
-  <div class="sumrow"><div><b>${r.steps.length}가지</b><span>운동</span></div><div><b>${Math.round(r.est / 60)}분</b><span>예상 시간</span></div><div><b>${GOALS[r.focus]}</b><span>오늘 중심</span></div></div>
+  <section class="rec">
+  <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
+    <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span><span>점프 없음</span></div></div>
   ${mixBar(r)}
-  <h3 class="lbl">이렇게 짠 이유</h3>
-  <ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul>
+  <details class="whyd" open><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
   <div class="camset"><span>카메라 코치<small>켜면 자세가 인식될 때 시작해요</small></span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
   <div class="go2"><button class="btn big" data-start>이 루틴 시작</button></div>
+  </section>
+  <h2>순서</h2>
   <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}${vTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명">설명</button></li>`).join('')}</ol>
   <h2>운동 도감 · ${LIB.length}가지</h2>
   <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
@@ -503,33 +509,41 @@ function statsView() {
   const start = -27 - ((dayOff(-27).getDay() + 6) % 7), cells = [];
   for (let i = start; i <= 0; i++) { const d = dayOff(i), k = ymd(d); cells.push(`<div class="${byDate[k] || ''}${i === 0 ? ' today' : ''}">${d.getDate()}</div>`); }
   const ch = S.checks.slice(-8);
-  return `<h1>기록</h1>
-  <h2>정렬 지수 추세</h2>
+  return `<h1 style="margin-top:14px">기록</h1>
+  <section class="card"><h2>정렬 지수 추세</h2>
   ${ch.length ? `<div class="trend">${ch.map(c => { const v = SC.alignIndex(c), s = SC.checkScores(c); return `<div><b>${v}</b><span class="tri">${GKEYS.map(g => `<i class="${g}" style="height:${s[g] || 0}%"></i>`).join('')}</span><small>${md(c.date)}</small></div>`; }).join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
   <button class="btn ghost" data-check style="margin-top:12px">주간 체크하기</button>
   <details class="how"><summary>정렬 지수는 어떻게 계산하나요?</summary><p>주간 체크 세 가지(벽 테스트 = 골반 정렬, 앉아서 회전 = 유연성, 골반 말고 플랭크 = 하체·코어)를 각각 좋음 90 · 보통 65 · 부족 35점으로 바꿔 평균 낸 값이에요. 자가 체크라 대략적인 추세로 봐 주세요.</p></details>
+  </section>
   <div class="nums">
     <div><b>${streak()}일</b><span>연속 운동</span></div>
     <div><b>${S.history.length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
-  <h2>목적별 비중 · 이번 주</h2>
+  </section>
+  <section class="card"><h2>목적별 비중 · 이번 주</h2>
   ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
-  <h2>단련 부위 · 이번 주 vs 지난주</h2>
+  </section>
+  <section class="card"><h2>단련 부위 · 이번 주 vs 지난주</h2>
   <div class="bm">${bodyMap(wk)}<div class="bars rg">${Object.keys(REGIONS).map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
     <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>
-  <h2>자세 점수 추세</h2>
+  </section>
+  <section class="card"><h2>자세 점수 추세</h2>
   ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div><p class="note" style="margin-top:6px">카메라 코치를 켠 운동의 평균 자세 점수 (오류 없이 유지한 시간 비율)</p>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
-  <h2>최근 운동</h2>
+  </section>
+  <section class="card"><h2>최근 운동</h2>
   <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${h.partial ? '중간 종료' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
-  <h2>운동별 기록</h2>
+  </section>
+  <section class="card"><h2>운동별 기록</h2>
   <div class="scroll"><table class="extbl"><thead><tr><th>운동</th><th>횟수</th><th>시간</th><th>최고<br>자세</th><th>시간<br>배율</th></tr></thead>
   <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td><td>×${S.prog[id] || 1}</td></tr>`).join('')}</tbody></table></div>
-  <h2>최근 4주</h2>
+  </section>
+  <section class="card"><h2>최근 4주</h2>
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
-  <h2>설정</h2>
+  </section>
+  <section class="card"><h2>설정</h2>
   <div class="set"><span>출생 연도 <small class="st">나이에 맞춰 목표 비중을 추천해요 · ${target().why}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
   <div class="set"><span>카메라 코치 자동 켜기<small class="st">켜면 자세가 인식될 때 운동이 시작돼요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치 자동 켜기"></button></div>
@@ -539,6 +553,7 @@ function statsView() {
   <div class="set"><span>기록 백업<small class="st">기기 변경·브라우저 정리 대비</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   <div class="set"><span>운동 시간 배율 초기화</span><button class="btn ghost" id="resetProg">초기화</button></div>
   <div class="set"><span>모든 기록 지우기</span><button class="btn ghost" id="wipe">지우기</button></div>
+  </section>
   <p class="note">기록과 카메라 영상은 이 기기 밖으로 나가지 않아요. 자세 인식은 기기 안에서만 처리돼요.</p>`;
 }
 let draftCheck = null;
@@ -704,10 +719,10 @@ function buildPlay() {
       </div>
       <div class="timer"><div class="ring" id="ring"><svg viewBox="0 0 112 112"><circle class="bgc" cx="56" cy="56" r="48"/><circle class="fg" cx="56" cy="56" r="48" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="0"/></svg><b id="pLeft"></b></div>
         <div class="phase"><b id="pPhase"></b><span id="pReps"></span></div></div>
+      <div class="ctrl"><button id="skip" aria-label="건너뛰기"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM16 5h3v14h-3z"/></svg><span class="lb">건너뛰기</span></button><button class="main" id="pause"></button><button id="next"></button></div>
       <div class="nextup" id="pNext"></div>
       <ol class="cues" id="pCues"></ol>
       <p class="pwhy" id="pWhy"></p>
-      <div class="ctrl"><button id="skip">건너뛰기</button><button class="main" id="pause"></button><button id="next"></button></div>
     </div>
     <div id="pRate" class="rate" hidden></div>
   </div>`;
@@ -729,8 +744,11 @@ function updPlay() {
   $('#pPhase').textContent = P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? '자리 잡으면 시작' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
-  $('#pause').textContent = P.paused ? '계속' : '일시정지';
-  $('#next').textContent = P.phase === 'work' ? '완료' : '바로 시작';
+  // 원형 버튼: 아이콘 + 아래 글자
+  $('#pause').innerHTML = (P.paused ? '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>') + `<span class="lb">${P.paused ? '계속' : '일시정지'}</span>`;
+  $('#pause').setAttribute('aria-label', P.paused ? '계속' : '일시정지');
+  $('#next').innerHTML = (P.phase === 'work' ? '<svg viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.5-1.5z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M4 5l8 7-8 7zM12 5l8 7-8 7z"/></svg>') + `<span class="lb">${P.phase === 'work' ? '완료' : '바로 시작'}</span>`;
+  $('#next').setAttribute('aria-label', P.phase === 'work' ? '완료' : '바로 시작');
   if (P.cam) P.cam.setActive(P.phase === 'work' && !P.paused);
   updTimer(); updNext(); renderCam(); renderFb();
 }

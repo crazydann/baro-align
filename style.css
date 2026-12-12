@@ -1,22 +1,27 @@
+@font-face{font-family:"Pretendard";src:url(vendor/fonts/Pretendard.woff2) format("woff2-variations"),url(vendor/fonts/Pretendard.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#ffffff,#0d1117);
-  --ink:light-dark(#101828,#e9eef6);
-  --soft:light-dark(#5b6576,#9aa6b8);
-  --line:light-dark(#e3e8ef,#252e3b);
-  --card:light-dark(#f3f6fa,#151c27);
-  --blue:light-dark(#1f4fd8,#7097ff);
-  --sil:light-dark(#e3e9f1,#1f2836);
-  --hot:#ef5b3a;
-  --vial:#c9e33a;
-  --pelvis:light-dark(#1f4fd8,#7097ff);--mobility:#d98a00;--strength:#e0533d;
+  /* v4 디자인 토큰: 따뜻한 종이색 배경 + 잉크 + 라임 포인트 하나 */
+  --bg:light-dark(#f5f4f0,#0b0c0f);
+  --surface:light-dark(#ffffff,#16181d);
+  --ink:light-dark(#111318,#f1f2f4);
+  --soft:light-dark(#6b7079,#959ba6);
+  --line:light-dark(#e8e6e1,#262a31);
+  --card:light-dark(#efede8,#1d2026);
+  --blue:light-dark(#3446d6,#8f9bff);
+  --sil:light-dark(#e2e0da,#262a31);
+  --hot:light-dark(#e8553e,#ff7a66);
+  --vial:#cdf24a;
+  --pri:light-dark(#111318,#cdf24a);--pri-fg:light-dark(#ffffff,#111318);
+  --sh:light-dark(rgb(17 19 24 / .06),rgb(0 0 0 / 0));
+  --pelvis:light-dark(#4a5ae8,#8592ff);--mobility:light-dark(#e0961c,#f2b552);--strength:light-dark(#e8553e,#ff7a66);
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 h1,h2,h3{font-weight:700;line-height:1.15;margin:0;letter-spacing:-.01em}
@@ -340,3 +345,139 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .extbl td:first-child{word-break:keep-all}
 .set>span{min-width:0}
 .set small.st{color:var(--soft)}
+
+/* ================= v4 디자인 ================= */
+h1,h2,h3{letter-spacing:-.025em}
+h1{font-size:30px;font-weight:800}
+h2{font-size:20px;font-weight:750;margin:34px 0 12px}
+.app{padding:0 20px 112px}
+.top{padding:16px 0 4px}
+.brand{color:var(--ink);font-size:20px;font-weight:800;letter-spacing:-.03em}
+.brand rect{stroke:var(--ink)}.brand ellipse{stroke:var(--ink)}
+.net{background:none;padding:0;font-weight:600;display:flex;align-items:center;gap:6px}
+.net::before{content:"";width:7px;height:7px;border-radius:50%;background:#34c27a}
+.net.off{background:none;color:var(--hot)}.net.off::before{background:var(--hot)}
+.demo{background:var(--surface);border-radius:14px;padding:10px 14px;box-shadow:0 1px 2px var(--sh)}
+.hello{margin:14px 0 16px}.hello small{display:block;color:var(--soft);font-size:14px;font-weight:600}
+.hello h1{margin-top:2px}
+.sub{font-size:15px;line-height:1.55}
+.note{line-height:1.6}
+
+/* 카드 */
+.card,.rec,.next,.nums div,.sumrow div,.lib button,.strip div,.steplist li{background:var(--surface);border:0;box-shadow:0 1px 2px var(--sh),0 8px 24px var(--sh)}
+.card{border-radius:22px;padding:18px;margin-top:14px}
+.card>h2:first-child{margin-top:0}
+.rec{border-radius:24px;padding:20px;margin-top:14px}
+.next{border-radius:22px;padding:16px 18px}
+.next.hot{background:var(--vial);box-shadow:none}
+.nums div,.sumrow div{border-radius:18px;padding:14px}
+.nums b,.sumrow b{font-size:24px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+
+/* 버튼 */
+.btn{background:var(--pri);color:var(--pri-fg);border-radius:999px;font-weight:700;padding:10px 20px;min-height:46px;letter-spacing:-.01em}
+.btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn.big{min-height:56px;font-size:17px}
+.checkcta{border-radius:999px;min-height:50px}
+.more,.how summary,.lnk{color:var(--blue)}
+.seg{background:var(--card);border-radius:999px;padding:4px}
+.seg button{border-radius:999px;min-height:44px;font-size:15px}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.sw{background:var(--line)}.sw[aria-checked=true]{background:var(--pri)}
+.sw[aria-checked=true]::after{background:var(--pri-fg)}
+
+/* 히어로: 잉크 카드 위 수평계 */
+.hero{margin:0;border-radius:26px;padding:20px 20px 18px;background:#111318;color:#fff;box-shadow:0 12px 32px rgb(17 19 24/.18)}
+@media (prefers-color-scheme:dark){.hero{background:#16181d;box-shadow:inset 0 0 0 1px #262a31}}
+.idx small{opacity:.6;font-size:13px;font-weight:600;letter-spacing:.02em}
+.idx>div>b{font-size:68px;font-weight:800;letter-spacing:-.05em}
+.idx .up,.idx .down{background:#ffffff14;color:#cdf24a;font-weight:700}
+.idx .down{color:#ff9d8c}
+.gs div{font-size:13px}.gs span{opacity:.75}
+.gs i{height:6px;background:#ffffff1f}.gs em{background:#cdf24a}.gs em.mobility{background:#f2b552}.gs em.strength{background:#ff8a78}
+.gs b{font-variant-numeric:tabular-nums}
+.level .fr1{stop-color:#2a2e36}.level .fr2{stop-color:#1c1f25}.level .cap{fill:#3a3f49}
+.level .lb{fill:#ffffffa0}
+.hero .cap{opacity:.55}
+.checkcta{background:var(--vial);color:#111318}
+
+/* 추천 카드 */
+.rh small,.next small{color:var(--soft);font-weight:700;letter-spacing:.02em}
+.rh h3{font-size:24px;font-weight:800;margin:4px 0 6px}
+.meta{display:flex;flex-wrap:wrap;gap:6px}
+.meta span{font-size:13px;font-weight:600;color:var(--soft);background:var(--card);border-radius:999px;padding:4px 10px}
+.mix{height:6px;border-radius:3px;margin:16px 0 8px}
+.strip{gap:8px;margin:16px -20px 0;padding:2px 20px 10px}
+.strip div{width:96px;border-radius:16px;padding:8px 8px 10px;font-size:12px;box-shadow:none;background:var(--card)}
+.strip span{color:var(--ink);font-weight:600;margin-top:4px}
+.whyd{margin-top:6px}
+.whyd summary{list-style:none;cursor:pointer;font-size:14px;font-weight:700;color:var(--soft);padding:8px 0;min-height:36px;display:flex;align-items:center;gap:6px}
+.whyd summary::-webkit-details-marker{display:none}
+.whyd summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-3px 0 0 2px;transition:transform .2s}
+.whyd[open] summary::after{transform:rotate(-135deg);margin-top:3px}
+.why li{border-top:0;padding:4px 0 4px 16px;font-size:14px;color:var(--soft);line-height:1.5}
+.why li::before{width:5px;height:5px;top:13px;background:var(--soft)}
+.camset{border-top:1px solid var(--line);margin-top:12px;padding-top:14px}
+.go2{margin-top:14px}
+
+/* 리스트·도감 */
+.steplist{display:flex;flex-direction:column;gap:10px}
+.steplist li{border-radius:18px;padding:10px 12px;border-bottom:0;grid-template-columns:20px 72px minmax(0,1fr) auto}
+.steplist .no{color:var(--soft);font-weight:700}
+.steplist .info{color:var(--blue)}
+.lib{gap:12px}
+.lib button{border-radius:20px;padding:10px 12px 14px}
+.lib .pose,.strip .pose{background:var(--card);border-radius:12px}
+.strip .pose{background:none}
+.gt{border-radius:999px;padding:2px 8px;font-size:11px}
+.vt{border-radius:999px;border-width:1px;padding:1px 8px;font-size:11px}
+.pose .mat{fill:var(--ink);opacity:.08}
+.sheet{background:var(--bg);border-radius:28px 28px 0 0;padding:22px 20px calc(24px + env(safe-area-inset-bottom,0px))}
+.sheet .pv{background:var(--surface);border-radius:20px}
+.cgrow{background:var(--surface);border:0;border-radius:16px}
+
+/* 탭바: 반투명 */
+.tabs{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(16px);-webkit-backdrop-filter:saturate(1.6) blur(16px);border-top:1px solid var(--line)}
+.tabs a{font-size:11px;font-weight:600;gap:3px;padding-top:9px}
+.tabs a.on{color:var(--ink);font-weight:800}
+.tabs a.on svg{stroke-width:2.4}
+
+/* 기록 */
+.rounds>div{border-bottom:1px solid var(--line)}
+.rounds>div:last-child{border-bottom:0}
+.cal div{border-radius:10px}
+.set{border-bottom:1px solid var(--line);padding:14px 0}
+.set:last-of-type{border-bottom:0}
+#birthYear{border-radius:12px;background:var(--card);border:0;padding:8px 10px}
+.opt,.day{border-radius:14px;border:1px solid var(--line);background:var(--surface)}
+.opt.on,.day.on{background:var(--pri);border-color:var(--pri);color:var(--pri-fg)}
+
+/* 운동 화면 */
+.play{background:#0b0c0f;--fig:#f1f2f4;--fig2:#5d6470}
+.play .in{padding:12px 20px 28px}
+.prog i{height:4px;border-radius:2px;background:#ffffff1c}.prog i.d{background:#ffffff80}.prog i.c{background:var(--vial)}
+.phead{text-align:center;margin-top:16px}
+.phead small{color:var(--vial);letter-spacing:.02em}
+.phead h1{font-size:26px;font-weight:800}
+.stage{background:radial-gradient(90% 70% at 50% 100%,#1d2230,#0b0c0f 72%);margin:8px -20px 0;padding:4px 20px 0}
+.chipv{background:#ffffff0d}
+.timer{flex-direction:column;gap:6px;margin-top:18px}
+.ring{width:176px;height:176px}
+.ring circle{stroke-width:7}
+.ring .bgc{stroke:#ffffff14}
+.ring.prep .fg{stroke:#ffffff99}
+.ring b{font-size:64px;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.phase{text-align:center}.phase b{font-size:18px}
+.ctrl{display:flex;justify-content:center;align-items:flex-start;gap:28px;margin-top:18px;padding-top:0}
+.ctrl button{width:64px;min-height:64px;height:64px;border-radius:50%;background:#ffffff14;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
+.ctrl button svg{width:22px;height:22px;fill:currentColor}
+.ctrl .main{width:84px;height:84px;background:var(--vial);color:#111318;font-size:13px}
+.ctrl .main svg{width:30px;height:30px}
+.ctrl .lb{position:absolute;top:calc(100% + 6px);white-space:nowrap;font-size:12px;color:#9aa1ad;font-weight:600}
+.nextup{background:#ffffff0d;border-radius:18px;margin-top:40px}
+.cues li{border-top:1px solid #ffffff12}
+.rgrid button{background:#ffffff0d;border-radius:20px}
+.tiles div{background:#ffffff0d;border-radius:16px}
+.nextplan{background:#ffffff0d;border-radius:18px}
+.nextplan .btn,.next.hot .btn{background:#111318;color:#fff}
+.play .btn{background:var(--vial);color:#111318}
+.play .lnk{color:var(--vial)}
