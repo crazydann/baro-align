@@ -1,5 +1,5 @@
 // 바로 서비스 워커: 앱·자세 인식 모델을 저장해 인터넷 없이도 동작
-const V = 'baro-v8';
+const V = 'baro-v9';
 const SHELL = ['./', 'index.html', 'style.css', 'data.js', 'session.js', 'coach.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const AI = ['vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_lite.task'];
 

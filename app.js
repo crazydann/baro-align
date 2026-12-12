@@ -588,8 +588,13 @@ function startSession(r) {
   wake(true);
   clearInterval(timer); timer = setInterval(tick, 1000);
 }
+// 카메라 모드: 준비·반대쪽 준비 단계는 몸이 인식될 때까지 기다렸다가 3초 카운트다운 후 시작
+// (카메라가 꺼져 있거나 켜지지 않으면 지금처럼 시간대로 시작)
+const camGate = () => !!P && (P.camState === 'on' || P.camState === 'loading');
+const waiting = () => camGate() && (P.phase === 'prep' || P.phase === 'switch') && !P.ready;
 function tick() {
   if (!P || P.paused || P.phase === 'rate' || P.phase === 'done') return;
+  if (waiting()) { if (P.left !== T.PREP) { P.left = P.total = T.PREP; } $('#pPhase').textContent = '자리 잡으면 시작'; updTimer(); return; }
   P.left--;
   if (P.left > 0 && P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
   if (P.phase === 'work' && isLastWork() && P.left === 10 && !P.hinted) hintNext();
@@ -604,7 +609,7 @@ function hintNext() {
 function advance() {
   const h = cur(), ex = EX[h.id];
   if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') { P.phase = 'work'; P.left = P.total = h.sec; beep(1040, 0.2); }
-  else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; say('반대쪽'); beep(520, 0.2); }
+  else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = T.REST; say(`휴식. 다음 ${P.set}세트`); beep(520, 0.2); }
   else { P.phase = 'rate'; P.cres = P.cam ? P.cam.result() : { form: null, reps: null }; beep(880, 0.25); }
   updPlay();
@@ -614,7 +619,7 @@ function rate(d, skip) {
   P.res.push({ d, form: d >= 2 ? null : r.form, reps: d >= 2 ? null : r.reps, ...(skip ? { skip: true } : {}) });
   P.cres = null;
   if (P.i + 1 >= P.r.steps.length) return finish();
-  P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = T.PREP; P.hinted = false; P.fb = null;
+  P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = T.PREP; P.hinted = false; P.fb = null; P.ready = false; P.okSince = 0;
   if (P.cam) P.cam.setExercise(cur().id, EX[cur().id].view, false);
   say(`${P.i + 1}번째, ${EX[cur().id].name}. ${VIEWS[EX[cur().id].view]}으로 준비하세요.`);
   updPlay();
@@ -692,7 +697,7 @@ function updPlay() {
   $('#pView').innerHTML = `${camGuide(h.id)}<span><b>카메라: ${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   $('#pSide').textContent = ex.sides ? (P.side === 0 ? '오른쪽' : '왼쪽') : '';
   $('#pSide').hidden = !ex.sides;
-  $('#pPhase').textContent = P.paused ? '일시정지' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
+  $('#pPhase').textContent = P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? '자리 잡으면 시작' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pause').textContent = P.paused ? '계속' : '일시정지';
   $('#next').textContent = P.phase === 'work' ? '완료' : '바로 시작';
@@ -744,7 +749,7 @@ function renderCam() {
   $('#camBtn').textContent = on ? '카메라 끄기' : '카메라 코치 켜기';
   $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
   $('#voiceBtn').hidden = !on;
-  if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; }
+  if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; if (P.autoPaused) { P.paused = false; P.autoPaused = false; } }
   $('#camFileLbl').hidden = !(st === 'denied' || st === 'error' || st === 'off');
   if (st === 'loading') P.fb = { msg: '자세 인식 준비 중 (처음 한 번은 몇 초 걸려요)' + (S.voice ? '' : ' · 멀리서 할 땐 음성 안내를 켜면 반복 수를 불러 줘요'), errs: [], ok: true, wait: true };
   if (st === 'denied') P.fb = { msg: '카메라를 쓸 수 없어요. 브라우저에서 카메라를 허용하거나 영상 파일로 시험해 보세요.', errs: ['x'], ok: false };
@@ -784,9 +789,21 @@ function recSignal(fb, id) {
   if (seen) {
     P.lostAt = 0;
     if (!P.seen) { P.seen = true; beep(1320, 0.07); setTimeout(() => beep(1760, 0.07), 120); if (!P.saidSeen || now - P.saidSeen > 15000) { P.saidSeen = now; say('인식됐어요'); } }
-  } else if (P.seen) {
+  } else {
     P.lostAt = P.lostAt || now;
-    if (now - P.lostAt > 1500) { P.seen = false; beep(330, 0.25); say('몸이 화면 밖이에요'); }
+    if (P.seen && now - P.lostAt > 1500) { P.seen = false; beep(330, 0.25); say('몸이 화면 밖이에요'); }
+  }
+  // 인식 시작: 맞는 방향으로 1초 넘게 보이면 3초 카운트다운 후 시작
+  const good = seen && fb.ok;
+  if (good) P.okSince = P.okSince || now; else P.okSince = 0;
+  if ((P.phase === 'prep' || P.phase === 'switch') && !P.paused) {
+    if (!P.ready && P.okSince && now - P.okSince >= 1000) { P.ready = true; P.left = Math.min(P.left, 3); P.total = 3; beep(990, 0.12); say('시작할게요. 3, 2, 1'); updPlay(); }
+    else if (P.ready && !P.seen) { P.ready = false; P.left = P.total = T.PREP; updPlay(); } // 카운트다운 중 사라지면 다시 대기
+  }
+  // 운동 중 5초 넘게 안 보이면 자동 일시정지, 다시 1초 보이면 이어서
+  if (P.phase === 'work') {
+    if (!P.paused && !seen && P.lostAt && now - P.lostAt > 5000) { P.paused = true; P.autoPaused = true; P.left = Math.min(P.total, P.left + Math.round((now - P.lostAt) / 1000)); /* 화면 밖에 있던 시간은 돌려줌 */ say('화면 밖이라 잠시 멈췄어요'); updPlay(); }
+    else if (P.autoPaused && P.okSince && now - P.okSince >= 1000) { P.paused = false; P.autoPaused = false; beep(990, 0.12); say('이어서 할게요'); updPlay(); }
   }
   if (P.phase === 'work' && Coach.REPS.includes(id) && fb.reps > (P.lastReps || 0)) { beep(1046, 0.06); if (S.voice) say(String(fb.reps)); }
   P.lastReps = fb.reps || 0;
@@ -798,7 +815,7 @@ function updBig() {
   const on = P.camState === 'on' && P.phase !== 'rate';
   el.hidden = !on; if (!on) return;
   const id = cur().id, reps = P.fb && P.fb.reps != null && Coach.REPS.includes(id) && P.phase === 'work';
-  el.innerHTML = reps ? `<b>${P.fb.reps}</b><small>회 · ${P.left}초</small>` : `<b>${P.left}</b><small>${P.phase === 'work' ? '초' : '초 후 시작'}</small>`;
+  el.innerHTML = waiting() ? `<b class="wait">●</b><small>인식되면 시작</small>` : reps ? `<b>${P.fb.reps}</b><small>회 · ${P.left}초</small>` : `<b>${P.left}</b><small>${P.phase === 'work' ? '초' : '초 후 시작'}</small>`;
 }
 
 /* 결과 */
@@ -861,7 +878,7 @@ document.addEventListener('click', async e => {
       if (P.quit) { savePartial(); exitPlay(); }
       else { P.quit = true; t.textContent = '정말 나갈까요?'; setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); }
       break;
-    case 'pause': P.paused = !P.paused; updPlay(); break;
+    case 'pause': P.paused = !P.paused; P.autoPaused = false; updPlay(); break;
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': P.left = 0; advance(); break;
     case 'home': exitPlay(); location.hash = '#home'; break;
@@ -918,7 +935,7 @@ async function importBackup(file, input) {
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
-  if (P && e.key === ' ' && e.target === document.body && P.phase !== 'rate' && P.phase !== 'done') { e.preventDefault(); P.paused = !P.paused; updPlay(); }
+  if (P && e.key === ' ' && e.target === document.body && P.phase !== 'rate' && P.phase !== 'done') { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; updPlay(); }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
 window.addEventListener('online', renderTop);

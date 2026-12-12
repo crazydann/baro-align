@@ -265,6 +265,7 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .sig .bars{display:inline-flex;gap:2px;align-items:flex-end;height:16px}.sig .bars em{width:5px;background:currentColor;opacity:.3;border-radius:1px}
 .sig .bars em:nth-child(1){height:6px}.sig .bars em:nth-child(2){height:11px}.sig .bars em:nth-child(3){height:16px}.sig .bars em.f{opacity:1}
 .big{position:absolute;right:24px;top:110px;z-index:4;background:#000000a8;border-radius:16px;padding:6px 14px;text-align:center;line-height:1}
+.big b.wait{color:#f5c518;animation:blink 1.2s infinite}@keyframes blink{50%{opacity:.3}}
 .big b{display:block;font-size:clamp(56px,16vw,96px);font-variant-numeric:tabular-nums}.big small{font-size:14px;color:#c9d4ea}
 .fb{position:absolute;left:16px;right:16px;bottom:56px;z-index:3;border-radius:12px;padding:10px 12px;font-weight:700;font-size:16px;text-align:center}
 .fb.good{background:#1f4fd8ee}.fb.bad{background:#ef5b3af2}.fb.view{background:var(--vial);color:#1a2600}.fb.wait{background:#000000a0}
