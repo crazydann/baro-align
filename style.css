@@ -2,22 +2,21 @@
 :root{
   color-scheme:light dark;
   /* v4 디자인 토큰: 따뜻한 종이색 배경 + 잉크 + 라임 포인트 하나 */
-  --bg:light-dark(#f5f4f0,#0b0c0f);
-  --surface:light-dark(#ffffff,#16181d);
-  --ink:light-dark(#111318,#f1f2f4);
-  --soft:light-dark(#6b7079,#959ba6);
-  --line:light-dark(#e8e6e1,#262a31);
-  --card:light-dark(#efede8,#1d2026);
-  --blue:light-dark(#3446d6,#8f9bff);
-  --sil:light-dark(#e2e0da,#262a31);
-  --hot:light-dark(#e8553e,#ff7a66);
+  --bg:#f5f4f0;
+  --surface:#ffffff;
+  --ink:#111318;
+  --soft:#6b7079;
+  --line:#e8e6e1;
+  --card:#efede8;
+  --blue:#3446d6;
+  --sil:#e2e0da;
+  --hot:#e8553e;
   --vial:#cdf24a;
-  --pri:light-dark(#111318,#cdf24a);--pri-fg:light-dark(#ffffff,#111318);
-  --sh:light-dark(rgb(17 19 24 / .06),rgb(0 0 0 / 0));
-  --pelvis:light-dark(#4a5ae8,#8592ff);--mobility:light-dark(#e0961c,#f2b552);--strength:light-dark(#e8553e,#ff7a66);
+  --pri:#111318;--pri-fg:#ffffff;
+  --sh:rgb(17 19 24 / .06);
+  --pelvis:#4a5ae8;--mobility:#e0961c;--strength:#e8553e;
 }
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0c0f;--surface:#16181d;--ink:#f1f2f4;--soft:#959ba6;--line:#262a31;--card:#1d2026;--blue:#8f9bff;--sil:#262a31;--hot:#ff7a66;--pri:#cdf24a;--pri-fg:#111318;--sh:rgb(0 0 0 / 0);--pelvis:#8592ff;--mobility:#f2b552;--strength:#ff7a66}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -38,8 +37,6 @@ svg{display:block}
 .brand svg{width:28px;height:16px}
 .brand rect{fill:var(--vial);stroke:var(--blue);stroke-width:1.5}
 .brand ellipse{fill:#fff;stroke:var(--blue);stroke-width:1}
-.net{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--card);color:var(--soft)}
-.net.off{background:var(--hot);color:#fff}
 .demo{font-size:13px;background:var(--card);border-radius:10px;padding:8px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .demo button{color:var(--blue);font-weight:700;min-height:32px}
 .sub{color:var(--soft);font-size:15px;margin-top:6px}
@@ -130,10 +127,6 @@ svg{display:block}
 .gw.dark span,.gw.dark b{color:#dbe4f3}
 
 /* 루틴 */
-.sumrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
-.sumrow div{background:var(--card);border-radius:14px;padding:12px}
-.sumrow b{display:block;font-size:20px;line-height:1.25}
-.sumrow span{font-size:13px;color:var(--soft)}
 .steplist{list-style:none;padding:0;margin:18px 0 0}
 .steplist li{display:grid;grid-template-columns:22px 76px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .steplist .no{font-weight:700;color:var(--blue);text-align:center}
@@ -354,9 +347,6 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .top{padding:16px 0 4px}
 .brand{color:var(--ink);font-size:20px;font-weight:800;letter-spacing:-.03em}
 .brand rect{stroke:var(--ink)}.brand ellipse{stroke:var(--ink)}
-.net{background:none;padding:0;font-weight:600;display:flex;align-items:center;gap:6px}
-.net::before{content:"";width:7px;height:7px;border-radius:50%;background:#34c27a}
-.net.off{background:none;color:var(--hot)}.net.off::before{background:var(--hot)}
 .demo{background:var(--surface);border-radius:14px;padding:10px 14px;box-shadow:0 1px 2px var(--sh)}
 .hello{margin:14px 0 16px}.hello small{display:block;color:var(--soft);font-size:14px;font-weight:600}
 .hello h1{margin-top:2px}
@@ -364,15 +354,12 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .note{line-height:1.6}
 
 /* 카드 */
-.card,.rec,.next,.nums div,.sumrow div,.lib button,.strip div,.steplist li{background:var(--surface);border:0;box-shadow:0 1px 2px var(--sh),0 8px 24px var(--sh)}
-.card{border-radius:22px;padding:18px;margin-top:14px}
+.card,.rec,.next,.nums div,.card{border-radius:22px;padding:18px;margin-top:14px}
 .card>h2:first-child{margin-top:0}
 .rec{border-radius:24px;padding:20px;margin-top:14px}
 .next{border-radius:22px;padding:16px 18px}
 .next.hot{background:var(--vial);box-shadow:none}
-.nums div,.sumrow div{border-radius:18px;padding:14px}
-.nums b,.sumrow b{font-size:24px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-
+.nums div,.nums b,
 /* 버튼 */
 .btn{background:var(--pri);color:var(--pri-fg);border-radius:999px;font-weight:700;padding:10px 20px;min-height:46px;letter-spacing:-.01em}
 .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
@@ -541,3 +528,14 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 @media (prefers-color-scheme:dark){.wdots .on i{background:var(--vial)}}
 .wdots .now{color:var(--ink);font-weight:800}
 .sheet .steplist{padding:0;margin:14px 0 0}
+
+/* v4.2.1 */
+.sheet .steplist li{display:block;padding:0;background:none;box-shadow:none}
+.sitem{display:grid;grid-template-columns:20px 72px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border-radius:18px;background:var(--surface)}
+.sitem>div{display:flex;flex-direction:column;gap:2px}.sitem>div>span{font-size:14px;color:var(--soft)}
+.sitem .no{color:var(--soft);font-weight:700;text-align:center}
+.sitem .info{color:var(--soft);display:grid;place-items:center;width:28px}
+.sitem .info svg,.sheet .back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.sheet .back{display:inline-flex;align-items:center;gap:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.sheet .back{float:none;display:flex;margin:0 0 6px -4px;min-height:40px}

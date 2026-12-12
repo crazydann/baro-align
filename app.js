@@ -122,8 +122,10 @@ function streak() {
   while (set.has(ymd(dayOff(off)))) { n++; off--; }
   return n;
 }
-const weekRounds = () => S.history.filter(h => h.date >= ago(6)).length;
-const weekMin = () => Math.round(sum(S.history.filter(h => h.date >= ago(6)).map(h => h.dur || h.min * 60)) / 60);
+// '이번 주' = 이번 주 월요일부터 오늘까지 (주간 목표 링·요일 점과 같은 기준)
+const monday = () => ago((new Date().getDay() + 6) % 7);
+const weekRounds = () => new Set(S.history.filter(h => h.date >= monday()).map(h => h.date)).size; // 운동한 날 수
+const weekMin = () => Math.round(sum(S.history.filter(h => h.date >= monday()).map(h => h.dur || h.min * 60)) / 60);
 function regionLoad(from, to) {
   const L = {};
   for (const h of S.history) if (h.date >= from && h.date <= to) for (const r in h.load) L[r] = (L[r] || 0) + h.load[r];
@@ -409,9 +411,9 @@ const weekGoal = () => Math.max(1, S.plan.days.length || 3);
 function weekCard() {
   const n = weekRounds(), g = weekGoal(), C = 2 * Math.PI * 34, pct = Math.min(1, n / g);
   const done = new Set(S.history.map(h => h.date)), mon = (new Date().getDay() + 6) % 7;
-  const dots = ['월', '화', '수', '목', '금', '토', '일'].map((d, i) => { const k = ymd(dayOff(i - mon)); return `<span class="${done.has(k) ? 'on' : ''}${i === mon ? ' now' : ''}"><i></i>${d}</span>`; }).join('');
+  const dots = ['월', '화', '수', '목', '금', '토', '일'].map((d, i) => { const k = ymd(dayOff(i - mon)), on = done.has(k); return `<span class="${on ? 'on' : ''}${i === mon ? ' now' : ''}"><i></i>${d}<em class="sr">${on ? ' 운동함' : ''}</em></span>`; }).join('');
   return `<section class="card week"><div class="wring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="bg"/><circle cx="40" cy="40" r="34" class="fg" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct)).toFixed(1)}"/></svg><b>${n}<small>/${g}</small></b></div>
-    <div class="wtxt"><small>이번 주 목표</small><b>${n >= g ? '달성했어요' : `${g - n}회 남았어요`}</b><span>${streak()}일 연속 · ${weekMin()}분</span></div>
+    <div class="wtxt"><small>이번 주 목표</small><b>${n >= g ? '달성했어요' : `${g - n}일 남았어요`}</b><span>${streak()}일 연속 · ${weekMin()}분</span></div>
     <div class="wdots">${dots}</div></section>`;
 }
 function nextCard() {
@@ -449,7 +451,7 @@ function homeView() {
   ${nextCard()}
   ${weekCard()}
   <section class="card"><h2>이번 주 단련 부위</h2>
-  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div></section>
+  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p><a class="more" href="#stats">기록 자세히</a></div></div></section>
   <p class="note">통증이 있으면 바로 멈추세요. 의료 조언이 아니에요.</p>`;
 }
 function goalWeek() {
@@ -460,15 +462,15 @@ function goalWeek() {
 
 /* ---------- 루틴 ---------- */
 // 오늘 루틴 전체 순서 (홈의 '자세히'에서 아래로부터 올라오는 시트)
-function routineSheet() {
+function routineSheet(restore) {
   const r = rec();
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
   <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
     <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
   ${mixBar(r)}
   <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  <ol class="steplist">${r.steps.map((h, i) => `<li data-ex="${h.id}" data-back="routine" role="button" tabindex="0"><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></li>`).join('')}</ol>
-  <div class="go2 stick"><button class="btn big" data-start>시작</button></div>`);
+  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
+  <div class="go2 stick"><button class="btn big" data-start>시작</button></div>`, restore ? routineTop : 0);
 }
 // 운동 도감 (기록 탭): 목적별로 걸러 보기
 let libF = 'all';
@@ -480,7 +482,7 @@ function libSection() {
 }
 function exSheet(id, back) {
   const e = EX[id];
-  openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로">‹ 루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
+  openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>
     <div class="pv">${poseSVG(id, true)}</div>
     <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
@@ -589,7 +591,8 @@ function permText() {
 }
 
 /* ---------- 시트 ---------- */
-function openSheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; }
+let routineTop = 0;
+function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; }
 function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (!P) route(); }
 
 /* ---------- 라우팅 ---------- */
@@ -906,13 +909,13 @@ function renderResult() {
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,a,li[data-ex]'); if (!t) return;
+  const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
   if (d.min) { S.min = +d.min; save(); route(); return; }
-  if ('start' in d) { realStart(); startSession(rec()); return; }
-  if ('planstart' in d) { realStart(); S.min = S.plan.min; startSession(rec()); return; }
-  if (d.ex) { exSheet(d.ex, d.back); return; }
-  if ('routine' in d) { routineSheet(); return; }
+  if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
+  if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
+  if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
+  if ('routine' in d) { routineSheet(t.classList.contains('back')); return; }
   if (d.libf) { libF = d.libf; route(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
@@ -928,7 +931,7 @@ document.addEventListener('click', async e => {
   }
   if (d.pmin || d.plead) {
     if (d.pmin) S.plan.min = +d.pmin; if (d.plead) S.plan.lead = +d.plead;
-    for (const b of t.parentElement.children) b.classList.toggle('on', b === t);
+    for (const b of t.parentElement.children) { b.classList.toggle('on', b === t); if (b.hasAttribute('aria-checked')) b.setAttribute('aria-checked', b === t); }
     S.notified = ''; save(); return;
   }
   if ('close' in d) { closeSheet(); return; }
@@ -1003,13 +1006,10 @@ async function importBackup(file, input) {
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches && e.target.matches('li[data-ex]')) { exSheet(e.target.dataset.ex, e.target.dataset.back); return; }
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   if (P && e.key === ' ' && e.target === document.body && P.phase !== 'rate' && P.phase !== 'done') { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
-window.addEventListener('online', renderTop);
-window.addEventListener('offline', renderTop);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminder(); if (P && P.phase !== 'done') wake(true); } });
 
 /* ---------- 시작 ---------- */
