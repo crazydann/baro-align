@@ -4,10 +4,10 @@ const { EX, GOALS, GOAL_DESC, MINUTES, VIEWS, REGIONS, T } = SC;
 const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 const RATE = [
-  { d: -1, name: '쉬움', label: '다음엔 시간 +10%' },
-  { d: 0, name: '적당', label: '지금 그대로' },
-  { d: 1, name: '힘듦', label: '다음엔 시간 −10%' },
-  { d: 2, name: '못 끝냄', label: '다음엔 시간 −20%' }
+  { d: -1, name: '쉬움', label: '다음엔 +10%' },
+  { d: 0, name: '적당', label: '그대로' },
+  { d: 1, name: '힘듦', label: '다음엔 −10%' },
+  { d: 2, name: '못 끝냄', label: '다음엔 −20%' }
 ];
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAYS_ICS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -179,7 +179,7 @@ function poseSVG(id, live) {
     <path class="far" d="${d.far}"/><path class="spine" d="${d.spine}"/><path class="near" d="${d.near}"/>
     <path class="club" d="${d.club}"/><circle class="head" r="9" cx="${f.H[0]}" cy="${f.H[1]}"/></svg>`;
   if (!live) return svg;
-  return `<div class="pwrap">${svg}<div class="pcap"><span class="on">① 시작 자세</span><span>② 동작</span><span class="hint">점선 = 목표 자세</span></div><p class="pcue">${ex.cues[0]}</p></div>`;
+  return `<div class="pwrap">${svg}<div class="pcap"><span class="on">① 시작 자세</span><span>② 동작</span></div><p class="pcue">${ex.cues[0]}</p></div>`;
 }
 // 위에서 본 배치도: 매트·사람·폰 위치 (어디에 폰을 둘지)
 const FLOOR = ['lie', 'side', 'prone', 'quad'];
@@ -191,7 +191,7 @@ function camGuide(id) {
   return `<svg class="cg" viewBox="0 0 120 70" aria-hidden="true"><rect class="cg-mat" x="22" y="18" width="76" height="29" rx="3"/>${body}
     <line class="cg-l" x1="${ph[0]}" y1="${ph[1]}" x2="60" y2="32"/><rect class="cg-ph" x="${ph[0] - 5}" y="${ph[1] - 7}" width="10" height="14" rx="2"/><circle class="cg-lens" cx="${ph[0]}" cy="${ph[1] - 3}" r="1.6"/></svg>`;
 }
-const camText = id => { const ex = EX[id]; return `폰을 몸 ${{ side: '옆', front: '앞', back: '뒤' }[ex.view]} 2~3m, ${FLOOR.includes(ex.pos) ? '바닥에서 30~50cm 높이' : '허리 높이'}에 세워요`; };
+const camText = id => { const ex = EX[id]; return `폰은 몸 ${{ side: '옆', front: '앞', back: '뒤' }[ex.view]} 2~3m · ${FLOOR.includes(ex.pos) ? '바닥 높이' : '허리 높이'}`; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 // 4.4초 주기: 시작 자세 멈춤 → 천천히 동작 → 동작 끝 멈춤 → 돌아오기 (끝 자세에서 쉬어 가며 이해하기 쉽게)
 const ease = x => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x)))) / 2;
@@ -387,9 +387,6 @@ async function checkOffline() {
   } catch (e) { offlineReady = 'unsupported'; }
 }
 function renderTop() {
-  const on = navigator.onLine !== false;
-  $('#net').textContent = on ? '온라인' : '오프라인';
-  $('#net').classList.toggle('off', !on);
   $('#demo').hidden = !S.demo;
 }
 
@@ -408,9 +405,9 @@ const mixBar = r => { // 목적별 실제 운동 시간 비율 (막대 안에 �
 /* ---------- 홈 ---------- */
 function nextCard() {
   const n = nextAt(S.plan, new Date()), r = reminder();
-  if (!n) return `<section class="next"><div><small>다음 운동</small><h3>아직 정하지 않았어요</h3><p>요일과 시간을 정해 두면 알림과 캘린더로 챙겨 드려요.</p></div><div class="acts"><button class="btn" data-plan>일정 정하기</button></div></section>`;
-  if (r) return `<section class="next hot"><div><small>${r.state === 'now' ? '지금 운동 시간이에요' : untilText(r.n - new Date()) + ' 시작'}</small><h3>${minLabel(S.plan.min)} 루틴이 준비됐어요</h3><p>${dayLabel(r.n)} · 매트를 깔고 카메라를 세워 주세요.</p></div><div class="acts"><button class="btn" data-planstart>바로 시작</button></div></section>`;
-  return `<section class="next"><div><small>다음 운동 · ${untilText(n - new Date())}</small><h3>${dayLabel(n)} · ${minLabel(S.plan.min)}</h3><p>${S.plan.days.map(d => DAYS[d]).join('·')} ${S.plan.time} · ${S.plan.lead}분 전 ${S.plan.notify ? '알림 켜짐' : '알림 꺼짐'}</p></div><div class="acts"><button class="btn ghost" data-plan>일정 설정</button><button class="btn ghost" id="icsBtn">캘린더에 추가</button></div></section>`;
+  if (!n) return `<section class="next"><div><small>다음 운동</small><h3>일정 없음</h3></div><div class="acts"><button class="btn" data-plan>일정 정하기</button></div></section>`;
+  if (r) return `<section class="next hot"><div><small>${r.state === 'now' ? '지금 운동 시간이에요' : untilText(r.n - new Date()) + ' 시작'}</small><h3>${minLabel(S.plan.min)} 루틴이 준비됐어요</h3><p>${dayLabel(r.n)}</p></div><div class="acts"><button class="btn" data-planstart>바로 시작</button></div></section>`;
+  return `<section class="next"><div><small>다음 운동 · ${untilText(n - new Date())}</small><h3>${dayLabel(n)} · ${minLabel(S.plan.min)}</h3><p>${S.plan.days.map(d => DAYS[d]).join('·')} ${S.plan.time}</p></div><div class="acts"><button class="btn ghost" data-plan>변경</button></div></section>`;
 }
 function homeView() {
   const c = lastCheck(), first = S.checks[0], idx = SC.alignIndex(c), sc = SC.checkScores(c);
@@ -423,18 +420,18 @@ function homeView() {
     <div class="idx"><div><small>정렬 지수</small><b>${idx ?? '–'}</b>${idx != null && d0 != null ? `<span class="${idx >= d0 ? 'up' : 'down'}">${md(first.date)}보다 ${idx >= d0 ? '+' : ''}${idx - d0}</span>` : ''}</div>
       <div class="gs">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div></div>
     ${level(c)}
-    ${checkDue() ? `<button class="checkcta" data-check>${c ? `주간 체크할 때예요 · 마지막 ${md(c.date)}` : '1분 주간 체크로 시작하기'}</button>` : `<p class="cap">${md(c.date)} 주간 체크 기준 · 다음 체크 ${md(SC.shift(c.date, 7))}</p>`}
+    ${checkDue() ? `<button class="checkcta" data-check>${c ? '주간 체크하기' : '1분 주간 체크로 시작'}</button>` : `<p class="cap">다음 체크 ${md(SC.shift(c.date, 7))}</p>`}
   </section>
   <section class="today">
     <h2>오늘 몇 분 할까요?</h2>
     ${timeSeg(S.min)}
     <div class="rec">
       <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-        <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span><span>점프 없음</span></div></div>
+        <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
       ${mixBar(r)}
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id)}<span>${i + 1}. ${EX[h.id].name}</span></div>`).join('')}</div>
       <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-      <div class="camset"><span>카메라 코치<small>켜면 자세가 인식될 때 시작해요</small></span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
+      <div class="camset"><span>카메라 코치</span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
       <div class="go2"><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
     </div>
   </section>
@@ -445,45 +442,44 @@ function homeView() {
     <div><b>${weekMin()}분</b><span>이번 주 시간</span></div>
   </div>
   <section class="card"><h2>이번 주 단련 부위</h2>
-  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<small>많이 쓴 곳</small><b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div></section>
-  <p class="note">모든 동작은 점프·착지 없이 매트 위에서 조용히 할 수 있어요. 통증이 있거나 허리·다리가 저리면 바로 멈추고 전문가와 상담하세요. 이 앱은 의료 조언이 아니에요.</p>`;
+  <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p>${goalWeek()}<a class="more" href="#stats">기록 자세히</a></div></div></section>
+  <p class="note">통증이 있으면 바로 멈추세요. 의료 조언이 아니에요.</p>`;
 }
 function goalWeek() {
   const G = goalLoad(ago(6), today()), t = sum(Object.values(G)), tg = target();
   if (!t) return '';
-  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${tg.t[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}<small>세로선 = 목표 (${GKEYS.map(g => Math.round(tg.t[g] * 100)).join(' · ')}%${tg.age != null ? ` · ${tg.age}세 추천` : ''})</small></div>`;
+  return `<div class="gw">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / t * 100}%"></em><s style="left:${tg.t[g] * 100}%"></s></i><b>${Math.round(G[g] / t * 100)}%</b></div>`).join('')}</div>`;
 }
 
 /* ---------- 루틴 ---------- */
 function routineView() {
   const r = rec();
   return `<h1>오늘의 루틴</h1>
-  <p class="sub">시간만 고르면 지난 운동 기록, 주간 체크, 체감 난이도, 카메라 자세 점수를 보고 짜 드려요.</p>
   ${timeSeg(S.min)}
   <section class="rec">
   <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-    <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span><span>점프 없음</span></div></div>
+    <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
   ${mixBar(r)}
   <details class="whyd" open><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  <div class="camset"><span>카메라 코치<small>켜면 자세가 인식될 때 시작해요</small></span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
+  <div class="camset"><span>카메라 코치</span><button class="sw" role="switch" id="camQuick" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
   <div class="go2"><button class="btn big" data-start>이 루틴 시작</button></div>
   </section>
   <h2>순서</h2>
-  <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}${vTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명">설명</button></li>`).join('')}</ol>
+  <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`).join('')}</ol>
   <h2>운동 도감 · ${LIB.length}가지</h2>
-  <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
+  <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<b>${EX[id].name}</b><span>${gTag(id)}</span></button>`).join('')}</div>`;
 }
 function exSheet(id) {
   const e = EX[id];
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>
     <div class="pv">${poseSVG(id, true)}</div>
-    <div class="cgrow">${camGuide(id)}<p><b>카메라: ${VIEWS[e.view]}</b><br>${camText(id)}</p></div>
-    <p><b>${e.reps}</b> · 카메라: ${VIEWS[e.view]}${Coach.REPS.includes(id) ? ' · 반복 자동 카운트' : ''}${S.prog[id] && S.prog[id] !== 1 ? ` · 내 시간 배율 ×${S.prog[id]}` : ''}</p>
+    <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
+    <p class="reps"><b>${e.reps}</b></p>
     <ol>${e.cues.map(x => `<li>${x}</li>`).join('')}</ol>
     <p class="note" style="margin-top:4px">${e.why}</p>
     ${e.ev ? `<p class="ev"><span class="evl ${e.ev.lv}">근거 ${e.ev.lv} · ${SC.EV_LV[e.ev.lv]}</span> ${e.ev.t}</p>` : ''}
-    <p class="note">목적: ${Object.keys(e.goals).map(g => GOALS[g]).join(', ')} · 단련 부위: ${Object.keys(e.mus).map(r => REGIONS[r]).join(', ')}</p>`);
+`);
 }
 
 /* ---------- 기록 ---------- */
@@ -530,7 +526,7 @@ function statsView() {
     <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>
   </section>
   <section class="card"><h2>자세 점수 추세</h2>
-  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div><p class="note" style="margin-top:6px">카메라 코치를 켠 운동의 평균 자세 점수 (오류 없이 유지한 시간 비율)</p>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
+  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
   </section>
   <section class="card"><h2>최근 운동</h2>
   <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${h.partial ? '중간 종료' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
@@ -544,23 +540,23 @@ function statsView() {
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   </section>
   <section class="card"><h2>설정</h2>
-  <div class="set"><span>출생 연도 <small class="st">나이에 맞춰 목표 비중을 추천해요 · ${target().why}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
+  <div class="set"><span>출생 연도<small class="st">나이에 맞춘 목표 비중</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
-  <div class="set"><span>카메라 코치 자동 켜기<small class="st">켜면 자세가 인식될 때 운동이 시작돼요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치 자동 켜기"></button></div>
-  <div class="set"><span>비프음<small class="st">남은 3초, 전환, 반복 횟수</small></span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
-  <div class="set"><span>음성 안내<small class="st">다음 운동, 자세 교정, 반복 수 · 멀리서 할 때 추천</small></span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내"></button></div>
+  <div class="set"><span>카메라 코치 자동 켜기</span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치 자동 켜기"></button></div>
+  <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
+  <div class="set"><span>음성 안내</span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내"></button></div>
   <div class="set"><span>오프라인 사용<small class="st">${{ ready: '준비 완료 · 인터넷 없이 카메라 코치까지 가능', partial: '앱은 준비됨 · 자세 인식 모델 받는 중', pending: '처음 열 때 저장 중', checking: '확인 중', unsupported: '이 화면에선 지원 안 됨 (설치한 앱에서 가능)' }[offlineReady]}</small></span></div>
-  <div class="set"><span>기록 백업<small class="st">기기 변경·브라우저 정리 대비</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   <div class="set"><span>운동 시간 배율 초기화</span><button class="btn ghost" id="resetProg">초기화</button></div>
   <div class="set"><span>모든 기록 지우기</span><button class="btn ghost" id="wipe">지우기</button></div>
   </section>
-  <p class="note">기록과 카메라 영상은 이 기기 밖으로 나가지 않아요. 자세 인식은 기기 안에서만 처리돼요.</p>`;
+  <p class="note">기록과 영상은 이 기기에만 남아요.</p>`;
 }
 let draftCheck = null;
 function checkSheet() {
   draftCheck = draftCheck || {};
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
-    <h2 style="margin:0 0 4px">주간 체크</h2><p class="sub">1분이면 돼요. 세 가지 결과로 정렬 지수와 다음 추천이 바뀌어요.</p>
+    <h2 style="margin:0 0 4px">주간 체크</h2>
     ${CHECKQ.map((q, i) => `<fieldset class="q"><legend><span class="gt ${q.goal}">${GOALS[q.goal]}</span> ${i + 1}. ${q.q}</legend><p>${q.how}</p>
       <div class="opts">${q.opts.map((o, j) => `<button class="opt${draftCheck[q.k] === j + 1 ? ' on' : ''}" data-ck="${q.k}" data-cv="${j + 1}" aria-pressed="${draftCheck[q.k] === j + 1}">${o}</button>`).join('')}</div></fieldset>`).join('')}
     <div class="go"><button class="btn big" id="saveCheck">저장</button></div>`);
@@ -569,13 +565,12 @@ function planSheet() {
   const p = S.plan;
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
     <h2 style="margin:0 0 6px">다음 운동 정해 두기</h2>
-    <p class="sub">시간만 정하면 돼요. 그날의 루틴은 그때까지의 기록을 보고 앱이 짜 둬요.</p>
     <h3 class="lbl">요일</h3><div class="days">${DAYS.map((d, i) => `<button class="day${p.days.includes(i) ? ' on' : ''}" data-day="${i}" aria-pressed="${p.days.includes(i)}">${d}</button>`).join('')}</div>
     <h3 class="lbl">시간</h3><input type="time" id="planTime" value="${p.time}">
     <h3 class="lbl">운동 길이</h3>${timeSeg(p.min, 'pmin')}
     <h3 class="lbl">미리 알림</h3><div class="seg">${[5, 10, 30].map(m => `<button class="${m === p.lead ? 'on' : ''}" data-plead="${m}">${m}분 전</button>`).join('')}</div>
     <div class="set"><span>알림 받기 <small class="st" id="permTxt">${permText()}</small></span><button class="sw" role="switch" id="swNotify" aria-checked="${p.notify}" aria-label="알림 받기"></button></div>
-    <p class="note">앱이 꺼져 있을 때도 확실히 받으려면 휴대폰 캘린더에 추가하세요 (매주 반복 + 미리 알림 포함).</p>
+    <p class="note">앱이 꺼져 있어도 받으려면 캘린더에 추가하세요.</p>
     <div class="go"><button class="btn ghost" id="icsBtn">캘린더에 추가</button><button class="btn big" data-close>저장</button></div>`);
 }
 function permText() {
@@ -591,7 +586,12 @@ function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = '
 const ROUTES = { home: homeView, routine: routineView, stats: statsView };
 function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
-  $('#view').innerHTML = ROUTES[r]();
+  const v = $('#view');
+  v.innerHTML = ROUTES[r]();
+  if (v.dataset.r !== r) { // 탭을 바꿀 때만 부드럽게 올라오며 나타남 (같은 화면을 다시 그릴 땐 그대로)
+    v.dataset.r = r; v.classList.add('enter'); clearTimeout(v._t); v._t = setTimeout(() => v.classList.remove('enter'), 700);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.r === r);
   renderTop();
 }
@@ -627,7 +627,7 @@ function tick() {
   if (P.phase === 'rate') { // 멀리 있어도 되게: 고르지 않으면 8초 뒤 '적당'으로 기록하고 넘어감
     if (P.rateHold) return;
     P.rateLeft--;
-    const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 '적당'으로 기록하고 다음으로 넘어가요 `;
+    const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 자동으로 넘어가요 `;
     if (P.rateLeft <= 0) rate(0);
     return;
   }
@@ -722,7 +722,7 @@ function buildPlay() {
       <div class="ctrl"><button id="skip" aria-label="건너뛰기"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM16 5h3v14h-3z"/></svg><span class="lb">건너뛰기</span></button><button class="main" id="pause"></button><button id="next"></button></div>
       <div class="nextup" id="pNext"></div>
       <ol class="cues" id="pCues"></ol>
-      <p class="pwhy" id="pWhy"></p>
+      <p class="pwhy" id="pWhy" hidden></p>
     </div>
     <div id="pRate" class="rate" hidden></div>
   </div>`;
@@ -738,7 +738,7 @@ function updPlay() {
   $('#pSub').textContent = `${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}`;
   $('#pName').textContent = ex.name;
   if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseSVG(h.id, true); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
-  $('#pView').innerHTML = `${camGuide(h.id)}<span><b>카메라: ${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
+  $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   $('#pSide').textContent = ex.sides ? (P.side === 0 ? '오른쪽' : '왼쪽') : '';
   $('#pSide').hidden = !ex.sides;
   $('#pPhase').textContent = P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? '자리 잡으면 시작' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
@@ -767,10 +767,10 @@ function updNext() {
 }
 function renderRate() {
   const h = cur(), ex = EX[h.id], r = P.cres || { form: null, reps: null }, n = nextStep();
-  $('#pRate').innerHTML = `<h2>${ex.name} 끝</h2><p>얼마나 힘들었나요? 다음 추천 시간에 반영돼요.</p>
+  $('#pRate').innerHTML = `<h2>얼마나 힘들었나요?</h2><p>${ex.name}</p>
     ${r.form != null || r.reps ? `<div class="tiles"><div><b>${r.form ?? '–'}${r.form != null ? '점' : ''}</b>자세 점수</div>${Coach.REPS.includes(h.id) ? `<div><b>${r.reps}회</b>반복 (자동)</div>` : ''}</div>` : ''}
     <div class="rgrid">${RATE.map(x => `<button data-rate="${x.d}"${x.d === 0 ? ' class="def"' : ''}><b>${x.name}</b><span>${x.label}</span></button>`).join('')}</div>
-    <p class="rauto" id="rAuto">${P.rateHold ? '자동 넘김을 멈췄어요. 직접 골라 주세요 ' : `${P.rateLeft}초 뒤 '적당'으로 기록하고 다음으로 넘어가요 `}${P.rateHold ? '' : '<button class="lnk" id="rateHold">멈추기</button>'}</p>
+    <p class="rauto" id="rAuto">${P.rateHold ? '직접 골라 주세요 ' : `${P.rateLeft}초 뒤 자동으로 넘어가요 `}${P.rateHold ? '' : '<button class="lnk" id="rateHold">멈추기</button>'}</p>
     ${n ? `<div class="nextup soon" style="margin-top:16px">${poseSVG(n.id)}<div><small>다음 · ${P.i + 2}번째</small><b>${EX[n.id].name}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
 }
 

@@ -481,3 +481,31 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .nextplan .btn,.next.hot .btn{background:#111318;color:#fff}
 .play .btn{background:var(--vial);color:#111318}
 .play .lnk{color:var(--vial)}
+
+/* v4.1 더 간결하게·부드럽게 */
+.top{padding:18px 0 2px}
+.demo{font-weight:600;color:var(--soft)}
+.steplist .info{min-width:44px;display:grid;place-items:center;color:var(--soft)}
+.steplist .info svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lib button{gap:6px}.lib b{font-size:14px;font-weight:700}
+.sheet .reps{margin:10px 0 2px;font-size:17px}
+.sheet ol{color:var(--ink);line-height:1.6}
+.cgrow p{color:var(--soft)}
+.rate h2{font-size:26px;font-weight:800}
+.next p{margin-top:2px}
+@media (prefers-reduced-motion:no-preference){
+  #view.enter>*{animation:rise .5s cubic-bezier(.2,.75,.2,1) both}
+  #view.enter>*:nth-child(2){animation-delay:.04s}#view.enter>*:nth-child(3){animation-delay:.08s}
+  #view.enter>*:nth-child(4){animation-delay:.12s}#view.enter>*:nth-child(5){animation-delay:.16s}
+  #view.enter>*:nth-child(n+6){animation-delay:.2s}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}}
+  .sheet-bg:not([hidden]){animation:fade .22s ease both}
+  .sheet-bg:not([hidden]) .sheet{animation:sheetup .38s cubic-bezier(.2,.85,.2,1) both}
+  @keyframes sheetup{from{transform:translateY(48px);opacity:.4}}
+  @keyframes fade{from{opacity:0}}
+  .play:not([hidden]){animation:fade .25s ease both}
+  .btn,.seg button,.ctrl button,.rgrid button,.lib button,.steplist li,.opt,.day,.checkcta,.sw{transition:transform .16s ease,background-color .25s ease,color .25s ease,box-shadow .25s ease}
+  .btn:active,.ctrl button:active,.rgrid button:active,.lib button:active,.opt:active,.day:active,.checkcta:active,.seg button:active{transform:scale(.965)}
+  .whyd[open] .why{animation:fade .3s ease}
+  .ring .fg{transition:stroke-dashoffset .95s linear,stroke .3s}
+}
