@@ -422,7 +422,7 @@ function homeView() {
       ${mixBar(r.mix)}
       <ul class="why">${r.reasons.slice(0, 3).map(x => `<li>${x}</li>`).join('')}</ul>
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id)}<span>${i + 1}. ${EX[h.id].name}</span></div>`).join('')}</div>
-      <div class="go"><button class="btn ghost" data-shuffle>다른 구성</button><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
+      <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><button class="btn ghost" data-shuffle>다른 구성</button><a class="btn ghost" href="#routine">자세히</a><button class="btn big" data-start>시작</button></div>
     </div>
   </section>
   ${nextCard()}
@@ -451,7 +451,7 @@ function routineView() {
   ${mixBar(r.mix)}
   <h3 class="lbl">이렇게 짠 이유</h3>
   <ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul>
-  <div class="go"><button class="btn ghost" data-shuffle>다른 구성</button><button class="btn big" data-start>이 루틴 시작</button></div>
+  <div class="go"><button class="chip${S.cam ? ' on' : ''}" id="camQuick" aria-pressed="${S.cam}" title="켜면 자세가 인식될 때 운동이 시작돼요">카메라 코치 ${S.cam ? '켬' : '끔'}</button><button class="btn ghost" data-shuffle>다른 구성</button><button class="btn big" data-start>이 루틴 시작</button></div>
   <ol class="steplist">${r.steps.map((h, i) => `<li><span class="no">${i + 1}</span>${poseSVG(h.id)}<div><b>${EX[h.id].name}</b><span>${stepInfo(h)}</span><span>${gTag(h.id)}${vTag(h.id)}</span></div><button class="info" data-ex="${h.id}" aria-label="${EX[h.id].name} 설명">설명</button></li>`).join('')}</ol>
   <h2>운동 도감 · ${LIB.length}가지</h2>
   <div class="lib">${LIB.map(id => `<button data-ex="${id}">${poseSVG(id)}<span>${gTag(id)}${vTag(id)}</span><b>${EX[id].name}</b></button>`).join('')}</div>`;
@@ -593,7 +593,14 @@ function startSession(r) {
 const camGate = () => !!P && (P.camState === 'on' || P.camState === 'loading');
 const waiting = () => camGate() && (P.phase === 'prep' || P.phase === 'switch') && !P.ready;
 function tick() {
-  if (!P || P.paused || P.phase === 'rate' || P.phase === 'done') return;
+  if (!P || P.paused || P.phase === 'done') return;
+  if (P.phase === 'rate') { // 멀리 있어도 되게: 고르지 않으면 8초 뒤 '적당'으로 기록하고 넘어감
+    if (P.rateHold) return;
+    P.rateLeft--;
+    const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 '적당'으로 기록하고 다음으로 넘어가요 `;
+    if (P.rateLeft <= 0) rate(0);
+    return;
+  }
   if (waiting()) { if (P.left !== T.PREP) { P.left = P.total = T.PREP; } $('#pPhase').textContent = '자리 잡으면 시작'; updTimer(); return; }
   P.left--;
   if (P.left > 0 && P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
@@ -611,7 +618,7 @@ function advance() {
   if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') { P.phase = 'work'; P.left = P.total = h.sec; beep(1040, 0.2); }
   else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = T.REST; say(`휴식. 다음 ${P.set}세트`); beep(520, 0.2); }
-  else { P.phase = 'rate'; P.cres = P.cam ? P.cam.result() : { form: null, reps: null }; beep(880, 0.25); }
+  else { P.phase = 'rate'; P.rateLeft = T.RATE; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = P.cam ? P.cam.result() : { form: null, reps: null }; beep(880, 0.25); say(`수고했어요. 힘들었으면 화면에서 골라 주세요. ${T.RATE}초 뒤 다음으로 넘어가요`); }
   updPlay();
 }
 function rate(d, skip) {
@@ -669,7 +676,7 @@ function buildPlay() {
         <div class="cam" id="camBox" hidden><video id="cv" playsinline muted></video><canvas id="cc"></canvas></div>
         <div id="pPose"></div>
         <span class="chipv" id="pView"></span><span class="side" id="pSide"></span>
-        <div class="sig" id="pSig" hidden></div><div class="big" id="pBig" hidden></div>
+        <div class="sig" id="pSig" hidden></div><div class="bignum" id="pBig" hidden></div>
         <div class="fb" id="pFb" hidden></div>
         <div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 분석<input type="file" id="camFile" accept="video/*" hidden></label></div>
       </div>
@@ -699,6 +706,7 @@ function updPlay() {
   $('#pSide').hidden = !ex.sides;
   $('#pPhase').textContent = P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? '자리 잡으면 시작' : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase];
   $('#ring').classList.toggle('prep', P.phase !== 'work');
+  $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
   $('#pause').textContent = P.paused ? '계속' : '일시정지';
   $('#next').textContent = P.phase === 'work' ? '완료' : '바로 시작';
   if (P.cam) P.cam.setActive(P.phase === 'work' && !P.paused);
@@ -721,7 +729,8 @@ function renderRate() {
   const h = cur(), ex = EX[h.id], r = P.cres || { form: null, reps: null }, n = nextStep();
   $('#pRate').innerHTML = `<h2>${ex.name} 끝</h2><p>얼마나 힘들었나요? 다음 추천 시간에 반영돼요.</p>
     ${r.form != null || r.reps ? `<div class="tiles"><div><b>${r.form ?? '–'}${r.form != null ? '점' : ''}</b>자세 점수</div>${Coach.REPS.includes(h.id) ? `<div><b>${r.reps}회</b>반복 (자동)</div>` : ''}</div>` : ''}
-    <div class="rgrid">${RATE.map(x => `<button data-rate="${x.d}"><b>${x.name}</b><span>${x.label}</span></button>`).join('')}</div>
+    <div class="rgrid">${RATE.map(x => `<button data-rate="${x.d}"${x.d === 0 ? ' class="def"' : ''}><b>${x.name}</b><span>${x.label}</span></button>`).join('')}</div>
+    <p class="rauto" id="rAuto">${P.rateHold ? '자동 넘김을 멈췄어요. 직접 골라 주세요 ' : `${P.rateLeft}초 뒤 '적당'으로 기록하고 다음으로 넘어가요 `}${P.rateHold ? '' : '<button class="lnk" id="rateHold">멈추기</button>'}</p>
     ${n ? `<div class="nextup soon" style="margin-top:16px">${poseSVG(n.id)}<div><small>다음 · ${P.i + 2}번째</small><b>${EX[n.id].name}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
 }
 
@@ -750,7 +759,7 @@ function renderCam() {
   $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
   $('#voiceBtn').hidden = !on;
   if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; if (P.autoPaused) { P.paused = false; P.autoPaused = false; } }
-  $('#camFileLbl').hidden = !(st === 'denied' || st === 'error' || st === 'off');
+  $('#camFileLbl').hidden = !(st === 'denied' || st === 'error'); // 카메라가 안 될 때만 영상 파일 대안
   if (st === 'loading') P.fb = { msg: '자세 인식 준비 중 (처음 한 번은 몇 초 걸려요)' + (S.voice ? '' : ' · 멀리서 할 땐 음성 안내를 켜면 반복 수를 불러 줘요'), errs: [], ok: true, wait: true };
   if (st === 'denied') P.fb = { msg: '카메라를 쓸 수 없어요. 브라우저에서 카메라를 허용하거나 영상 파일로 시험해 보세요.', errs: ['x'], ok: false };
   if (st === 'error') P.fb = { msg: '자세 인식을 시작하지 못했어요. 설치한 앱이나 다른 브라우저에서 다시 시도해 보세요.', errs: ['x'], ok: false };
@@ -882,6 +891,8 @@ document.addEventListener('click', async e => {
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': P.left = 0; advance(); break;
     case 'home': exitPlay(); location.hash = '#home'; break;
+    case 'rateHold': P.rateHold = true; renderRate(); break;
+    case 'camQuick': S.cam = !S.cam; save(); route(); break;
     case 'voiceBtn': S.voice = !S.voice; save(); renderCam(); if (S.voice) say('음성 안내를 켰어요'); break;
     case 'camBtn': if (P.camState === 'on' || P.camState === 'loading') { camStop(); renderCam(); } else camStart(); break;
     case 'icsBtn': {
