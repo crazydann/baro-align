@@ -1281,7 +1281,7 @@ window.PoseArt = (() => {
 
   /* ================================================================
      장면: live = 차분한 손그림풍 방(벽·바닥·운동 매트). 한 번 그려 두고 붙이기만 한다
-           thumb = 투명 배경에 매트 줄과 그림자만(밝은 카드·어두운 카드 어디에나 놓인다)
+           thumb = 투명 배경에 매트 줄과 그림자만(밝은 카드·어두운 카드 어디에나 놓인다). 어두운 카드에서는 몸 둘레에 옅은 테를 두른다
      V = 틀 좌표를 화면에 놓는 법: 화면 x = ox + 틀 x × s, y = oy + 틀 y × s. d0·d1 = 바닥이 위아래로 펼쳐진 만큼(앞·뒷모습)
      ================================================================ */
   const ROOM = {
@@ -1311,7 +1311,14 @@ window.PoseArt = (() => {
     c.beginPath(); c.moveTo(x0 + sk * 0.2, t0); c.lineTo(x1 - sk * 0.2, t0); c.lineTo(x1 + sk, t1); c.lineTo(x0 - sk, t1); c.closePath(); c.fill();
     c.strokeStyle = dark ? 'rgba(255,255,255,.1)' : 'rgba(255,255,255,.6)'; c.lineWidth = Math.max(0.6, 0.35 * s); c.beginPath(); c.moveTo(x0 - sk * 0.9, t1 - 0.2 * s); c.lineTo(x1 + sk * 0.9, t1 - 0.2 * s); c.stroke();
   }
-  let rooms = [], ghosts = [];
+  let rooms = [], ghosts = [], rim = null;
+  // 테를 그릴 때 쓰는 작업용 캔버스 한 장(작은 그림 크기). 크기가 바뀔 때만 다시 잡는다
+  const RIM = '#8d94c6';
+  function rimFor(pw, ph) {
+    if (!rim) { if (typeof document === 'undefined' || !document.createElement) return null; rim = document.createElement('canvas'); }
+    if (rim.width !== pw) rim.width = pw; if (rim.height !== ph) rim.height = ph;
+    return rim;
+  }
   function roomFor(W, H, dpr, V, dark) {
     const key = [W, H, dpr, dark ? 1 : 0, V.s.toFixed(3), V.ox.toFixed(1), V.oy.toFixed(1), V.m0.toFixed(1), V.m1.toFixed(1), V.d0.toFixed(1), V.d1.toFixed(1)].join('|');
     let r = rooms.find(x => x.key === key); if (r) return r.cv;
@@ -1516,6 +1523,18 @@ window.PoseArt = (() => {
       if (M.P.props) propsUnder(c, M, J0, lw, dark, !live);
       if (spec.ghost && !M.bad) { const gh = ghostFor(M, W, H, dpr, V, flip, swap, dark, lw); if (gh) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(gh, 0, 0); frame(); } }
       contactShadow(c, J, live ? ROOM[dark ? 1 : 0].shadow : 'rgba(30,26,60,.2)');
+      if (!live && dark) { // 어두운 카드 위의 작은 그림: 짙은 선과 남색 바지가 묻히지 않게 몸 둘레에 옅은 테를 두른다(몸 색은 그대로)
+        const rm = rimFor(pw, ph), g = rm && rm.getContext('2d');
+        if (g) {
+          g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, pw, ph);
+          if (flip) g.setTransform(-dpr * s, 0, 0, dpr * s, dpr * (W - V.ox), dpr * V.oy); else g.setTransform(dpr * s, 0, 0, dpr * s, dpr * V.ox, dpr * V.oy);
+          drawFigure(g, J, M, lw, 0);
+          g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = RIM; g.fillRect(0, 0, pw, ph);
+          const d = Math.max(1, Math.round(0.9 * dpr)); c.setTransform(1, 0, 0, 1, 0, 0);
+          for (let i = 0; i < 8; i++) c.drawImage(rm, Math.round(Math.cos(i * 0.7854) * d), Math.round(Math.sin(i * 0.7854) * d));
+          frame();
+        }
+      }
       const hands = drawFigure(c, J, M, lw, lod);
       if (M.P.props) propsOver(c, M, J, lw, hands);
       if (live && !M.bad && (spec.marks == null || spec.marks)) { // 표시: 빛 → 수평선 → 화살표
@@ -1549,7 +1568,7 @@ window.PoseArt = (() => {
       return { steps: T ? stepsOf(P, id, lv).map(x => ({ t: clamp(+x[0] || 0, 0, 1), cue: x[1] })) : [], bad: (P.bad || []).filter(x => x && x.pose).slice(0, 2).map(x => ({ key: x.key, text: x.text, fix: x.fix })) };
     } catch (e) { dbg(e); return { steps: [], bad: [] }; }
   }
-  function free() { moves = {}; fits = {}; rooms = []; ghosts = []; }
+  function free() { moves = {}; fits = {}; rooms = []; ghosts = []; rim = null; }
   const api = { v: 1, has, aspect, paint, guide, free };
   // 시험·실험실용(밖에서 쓰는 약속이 아니다): 자세 표와 풀이를 들여다본다
   Object.defineProperty(api, '_', { value: { POSES, RIG, BONE, moveOf, vecAt, solve, viewOf, fitOf, at, arrowsOf, glows, NV, FLOOR, PTS }, enumerable: false });

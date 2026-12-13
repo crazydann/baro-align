@@ -551,6 +551,11 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     const T = id => { const cv = fakeCanvas(86, 56); PA.paint(cv, { id, kind: 'thumb' }, 1); return cv.ctx.__calls; }, a = T('bridge'), b = T('openBook'), c2 = T('hip9090');
     ok(!a.arcTo && a.roundRect >= 1 && b.arcTo === 4 && c2.arcTo === 4, '작은 그림의 매트: 옆모습은 얇은 줄, 바닥이 위아래로 펼쳐진 앞모습은 사다리꼴');
   }
+  { // 어두운 카드 위의 작은 그림: 몸 둘레의 옅은 테(따로 그린 한 장을 여덟 방향으로 붙임). 밝은 카드와 큰 그림에는 없음. 작업용 캔버스는 한 장을 다시 씀
+    PA.free(); const m0 = made.length, T = (id, kind, dark, g) => { const cv = fakeCanvas(86, 56); const r = PA.paint(cv, { id, kind, dark, gender: g }, 1); return Object.assign({ r }, cv.ctx.__calls); };
+    const d1 = T('hinge', 'thumb', true, 'm'), d2 = T('openBook', 'thumb', true, 'f'), l1 = T('hinge', 'thumb', false, 'm'), m1 = made.length, big = T('hinge', 'live', true, 'm'), plain = T('hinge', 'live', false, 'm');
+    ok(d1.r === true && d2.r === true && d1.drawImage === 8 && d2.drawImage === 8 && !l1.drawImage && m1 - m0 === 1 && big.drawImage === plain.drawImage && !d1.__nan && !d2.__nan, '어두운 카드의 작은 그림에만 몸 둘레의 테(8번 붙임), 작업용 캔버스는 한 장');
+  }
 }
 
 // 10) 비율·안내 자료·캐시 비우기
