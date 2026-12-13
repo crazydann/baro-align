@@ -486,7 +486,6 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 }
 
 /* v4.2 루틴 시트·도감·주간 목표 */
-.sheet .rh{margin-top:4px}
 .sheet .back{float:left;min-height:44px;color:var(--soft);font-weight:700;margin-right:8px}
 .sheet .steplist li{cursor:pointer;box-shadow:none;background:var(--surface)}
 .go2.stick{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom,0px));padding:12px 0 calc(24px + env(safe-area-inset-bottom,0px));margin-bottom:calc(-24px - env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,var(--bg) 22%)} /* 시트의 아래 여백까지 덮는다: 여백 사이로 밑의 글이 비쳐 보이지 않게 */
@@ -637,6 +636,128 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .lib button>.bt{position:absolute;left:18px;top:16px}
 .libn{font-size:13px;color:var(--soft);margin:-4px 2px 12px}
 .libn .bt{margin-right:6px}
+
+/* ================= v7.2 화면 간결화 ================= */
+/* 홈: 인사 한 줄 → 수평계 한 줄 → 시간 · 난이도 → 루틴 카드. 쓰던 사람은 '시작'까지 첫 화면(390×763: 홈 화면에 설치한 아이폰의 보이는 높이)에 들어온다 */
+.top{padding-top:12px}
+.hello{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:4px 0 8px}
+.hello small{order:2;flex:none}
+.hello h1{font-size:24px;margin:0}
+/* 수평계 한 줄: 정렬 지수(왼쪽) · 수평계(오른쪽). 줄 전체가 버튼(주간 체크) 또는 링크(기록 탭) */
+.lvrow{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;padding:9px 10px 9px 18px;border-radius:22px;text-align:left;text-decoration:none;box-shadow:0 6px 18px rgb(17 19 24/.14)}
+@media (prefers-color-scheme:dark){.lvrow{box-shadow:inset 0 0 0 1px #262a31}}
+.lvn{flex:none;display:flex;flex-direction:column;gap:1px}
+.lvn small{font-size:12px;font-weight:600;opacity:.6;letter-spacing:.02em}
+.lvn>span{display:flex;align-items:center;gap:8px}
+.lvn b{font-size:36px;font-weight:800;line-height:1.05;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.lvn i{font-style:normal;font-size:12px;font-weight:700;line-height:1.5;color:#cdf24a;background:#ffffff14;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.lvn i.down{color:#ff9d8c}
+.lvn b.none{opacity:.4}
+.lvg{flex:1;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.lvrow .level{margin:0;width:100%;max-width:176px}
+.lvg em{font-style:normal;font-size:13px;font-weight:700;line-height:1.3;color:#cdf24a;white-space:nowrap}
+.lvrow .go{flex:none;width:18px;height:18px;fill:none;stroke:#ffffff73;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+/* 시간 · 난이도 칸과 루틴 카드: 사이를 조금씩 좁힌다 */
+.today h2{margin:16px 0 8px}
+.today .seg.lv{margin-top:6px}
+.today .lvd{margin-top:5px}
+.today .tipn{margin:12px 0 0}
+.today .rec{padding:16px;margin-top:12px}
+.rec .rh{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px}
+.rec .rh small{grid-column:1/-1}
+.rec .rh h3{font-size:22px;margin:2px 0 0}
+.rec .strip{margin:12px -16px 0;padding:2px 16px 6px}
+.rec .strip div{width:96px;padding:6px 6px 8px}
+.rec .strip span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rec button.xtra{margin-top:8px}
+.rec .camset{margin-top:10px;padding-top:10px}
+.rec .go2{margin-top:12px}
+.rec .go2 .btn{min-height:52px}
+.more{display:inline-flex;align-items:center;min-height:44px;margin-top:4px} /* 누르는 자리 44px */
+/* 루틴 시트: 제목 한 줄(닫기 버튼과 같은 줄) → 미리 익히기 한 줄 → 목록 → 접힌 두 줄 */
+.rtitle{display:flex;align-items:center;min-height:44px;margin:0;font-size:19px}
+.sheet button.xtra{background:var(--surface);margin-top:8px}
+.sheet .rtitle~.steplist{margin-top:10px}
+.shd{margin-top:12px;border-top:1px solid var(--line)}
+.shd+.shd{margin-top:0}
+.shd summary{min-height:48px;padding:0;color:var(--ink);font-size:15px;justify-content:space-between}
+.shd summary::after{margin-right:6px}
+.shd .camset{border-top:0;margin-top:2px}
+.shd .mix{margin-top:4px}
+.shd>:last-child{margin-bottom:12px}
+/* 결과: 첫 화면에 타일 · 바로 투어 두 줄 · 홈으로. 나머지는 접힌 '오늘 운동 자세히' */
+.tiles.t4{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.tiles.t4 div{padding:10px 8px;font-size:12px}
+.tiles.t4 b{font-size:19px}
+.res .golfcta{margin-top:14px;padding:14px 16px}
+.res .golfcta b{font-size:18px}
+.res .golfcta em{opacity:.8;margin-top:2px;line-height:1.45}
+.adj{font-size:14px;line-height:1.45;margin-top:12px}
+.res .nextplan{margin-top:14px}
+.res .ctrl{margin-top:18px}
+.resd{margin-top:22px;background:#ffffff0d;border-radius:18px}
+.resd summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:0 18px;border-radius:18px;font-size:16px;font-weight:700}
+.resd summary::-webkit-details-marker{display:none}
+.resd summary::after{content:"";flex:none;width:8px;height:8px;border-right:2.5px solid #9aa1ad;border-bottom:2.5px solid #9aa1ad;transform:rotate(45deg);margin:-4px 4px 0 0;transition:transform .2s}
+.resd[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.resd[open]{padding-bottom:16px}
+.resd>:not(summary){margin-left:18px;margin-right:18px}
+.resd .gw{margin-top:2px}
+.resd .bm{margin-top:12px}
+.resd .bm .dim{font-size:13px}
+@media (prefers-reduced-motion:reduce){.resd summary::after,.whyd summary::after{transition:none}}
+/* 기록 탭(v7.2): 펼쳐진 카드는 정렬 지수 추세 · 바로 투어 · 숫자 셋 · 최근 운동 · 최근 4주. 나머지는 접힌 '자세한 기록'과 설정의 접힌 '기록 관리'에 */
+/* 정렬 지수 카드: 가장 최근 체크의 세 가지 점수(홈의 큰 카드에 있던 것)와 다음 체크 날짜 */
+.sub3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:15px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.sub3 small{font-size:13px;font-weight:600;color:var(--soft);white-space:nowrap}
+.gw.sco{margin-top:6px}
+.gw.sco b{font-size:14px;font-variant-numeric:tabular-nums}
+.ckrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:14px}
+.ckrow span{font-size:13px;color:var(--soft)}
+.how{margin-top:4px}
+.how summary{min-height:0;padding:12px 0} /* 누르는 자리 44px */
+/* 카드 안의 접힌 줄: 최근 운동의 '더 보기' · 설정의 '기록 관리 · 백업 · 지우기' */
+.fold2{border-top:1px solid var(--line)}
+.fold2 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-size:15px;font-weight:700}
+.fold2 summary::-webkit-details-marker{display:none}
+.fold2 summary::after{content:"";flex:none;width:8px;height:8px;border-right:2.5px solid var(--soft);border-bottom:2.5px solid var(--soft);transform:rotate(45deg);margin:-4px 5px 0 0;transition:transform .2s}
+.fold2[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.fold2 .o,.fold2[open] .c{display:none}
+.fold2[open] .o{display:inline}
+.card>.fold2:last-child{margin-bottom:-10px} /* 접힌 줄이 카드의 마지막이면 아래 여백을 줄인다 (줄 높이 48px이 여백 노릇을 한다) */
+.card>.fold2[open]:last-child{margin-bottom:0}
+.rounds+.fold2{margin-top:0}
+/* 접힌 '자세한 기록': 도감과 같은 한 줄(.libd). 펼치면 목적별 비중 · 단련 부위 · 자세 점수 추세 · 동작별 기록이 차례로 */
+.std[open] .stb{padding:0 18px 18px}
+.stb section+section{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.stb h3{font-size:16px;margin-bottom:10px}
+.stb .note{margin-top:0}
+.stb .gw{margin-top:0}
+.stb .bmb{grid-template-columns:minmax(0,1fr);gap:12px} /* 몸 지도 아래에 막대: 나란히 두면 막대 칸이 30px쯤밖에 안 남는다 */
+.stb .bmb .body{max-width:170px;margin:0 auto}
+.set>.btn,.set .acts .btn{flex:none;white-space:nowrap} /* 좁은 화면에서 '되돌리기' · '지우기'가 두 줄로 갈리지 않게 (글 쪽이 줄을 바꾼다) */
+/* 결과 화면의 조용한 한 줄: 백업한 지 오래됐을 때. 줄 전체가 버튼(누르는 자리 44px) */
+.bkn{display:block;width:100%;min-height:44px;margin-top:10px;padding:8px 0;font-size:14px;line-height:1.45;color:#a9b6cf;text-align:left}
+.bkn u{color:var(--vial);font-weight:700;text-underline-offset:3px}
+.bkn:disabled{cursor:default}
+@media (prefers-reduced-motion:reduce){.fold2 summary::after{transition:none}}
+/* v7.2 검토 반영 */
+/* 새 동작이 있는 날의 홈 카드(.rec.lrn): 미리 익히기 줄이 하나 더 있어 시작이 탭 바에 가렸다 → 그날만 카메라 코치의 작은 설명을 빼고(스위치의 설명으로는 읽힌다) 사이를 조금씩 좁힌다 */
+.today .rec.lrn{padding-top:12px}
+.rec.lrn .camset small{display:none}
+.rec.lrn .strip{margin-top:8px;padding-bottom:2px}
+.rec.lrn button.xtra{margin-top:6px;min-height:44px}
+.rec.lrn .camset{margin-top:6px;padding-top:8px}
+.rec.lrn .go2{margin-top:10px}
+/* 좁은 화면(350px 아래): 변화 칩을 숫자 아래 줄로. 옆에 두면 수평계가 75px까지 줄어 눈금이 안 보인다 */
+@media (max-width:350px){.lvn>span{flex-direction:column;align-items:flex-start;gap:2px}.lvn b{line-height:1}}
+/* 루틴 시트: 접힌 줄을 펼칠 때 안쪽을 보여 줄 자리는 붙어 있는 시작 버튼(위 12 + 버튼 56 + 아래 24px, 여유 4px)을 뺀 곳이다 */
+.sheet{scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+/* 기록 탭 정렬 지수 카드: 수평계의 뜻 한 줄 (작은 수평계 + 방울의 자리가 뜻하는 것) */
+.tilt{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px;line-height:1.4;color:var(--soft)}
+.tilt .level{flex:none;width:104px;margin:0}
+.tilt span{min-width:0;word-break:keep-all}
+.tilt b{display:block;font-size:14px;color:var(--ink)}
 /* v7 캐릭터 그림: 막대 그림(svg.pose)이 있던 자리에 놓이는 캔버스. 상자 크기는 여기서 정하고, 그림 쪽이 그 크기에 맞춰 그린다
    작은 그림은 막대 그림과 같은 200:130. 큰 그림은 그 운동에 맞는 비율(--ar)로, 운동 안내에서는 화면 높이의 44%까지 */
 canvas.pose{display:block;aspect-ratio:200/130}
@@ -647,7 +768,7 @@ canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--a
 /* '새 동작' 표시: 끝까지 한 적이 2번 미만인 동작 (루틴 시트 · 운동 안내 · 운동 화면 공통, 밝은·어두운 바탕 모두에서 읽히는 라임) */
 .nt{display:inline-block;font-style:normal;font-size:12px;font-weight:700;line-height:1.5;border-radius:6px;padding:1px 7px;margin-left:2px;background:var(--vial);color:#1a2600;white-space:nowrap}
 .xtra{font-size:13px;color:var(--soft);margin-top:6px}
-/* 홈 카드에서는 '새 동작 미리 익히기'로 가는 버튼 */
+/* '새 동작 미리 익히기'로 가는 한 줄 버튼 (홈 카드 · 루틴 시트) */
 button.xtra{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;margin-top:10px;padding:8px 10px 8px 14px;border-radius:14px;background:var(--card);text-align:left;line-height:1.35}
 button.xtra b{flex:none;font-size:14px;color:var(--ink)}
 button.xtra span{flex:1;min-width:0;font-size:12px}
@@ -656,11 +777,6 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 /* '달라진 점': 아는 동작인데 이 난이도에서 하는 법이 달라졌다 (새 동작보다 옅게) */
 .nt.ch{background:none;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--soft)}
 .play .nt.ch{box-shadow:inset 0 0 0 1.5px #ffffff59;color:#e6ecf7}
-/* 루틴 시트의 '미리 익히기' 칸 */
-.lrnc{display:flex;flex-direction:column;gap:10px;background:var(--card);border-radius:18px;padding:14px;margin-top:10px}
-.lrnc p{font-size:14px;line-height:1.5;color:var(--soft)}
-.lrnc b{display:block;font-size:15px;color:var(--ink)}
-.lrnc .btn{width:100%}
 /* 단계별 보기: 그림 → 단계 ①②③ · 움직여 보기 → 천천히 → 설명 줄 → 이러면 안 돼요 */
 .lrn{margin-top:12px;clear:both}
 .sheet .lrn .pv{margin:0 0 10px;padding:6px 10px}
