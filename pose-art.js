@@ -76,6 +76,7 @@ window.PoseArt = (() => {
                                                   //   돌아오는 것을 말하는 셋째 줄('천천히 내려오기' · '일어서기')도 t 1(돌아오기 시작하는 자리)에 적는다. 그러면 돌아오는 동안에도 그 줄이 떠 있다
          bad: [{ key, text, fix, pose: { … }, from: 1, red: 부위, x: 부위 }, …],   // 흔한 실수(2개까지). pose = 끝 자세(from: 0이면 시작 자세)에 덮어쓸 것
          normal: { … }, hard: { … }               // data.js에서 그 난이도가 '변형 동작'일 때만. 위와 같은 키를 적으면 기본 칸에 덮어쓴다(A·B는 합쳐진다)
+                                                  //   own: 1을 적으면 변형 동작이 아니어도(이름은 같아도) 그 난이도에서 덮어쓴다: 같은 동작인데 자세의 깊이가 달라질 때(벽 앉기 하드 = 허벅지 수평까지)
        }
 
      ■ 옆모습 자세 (view 없음)  오른쪽을 바라보는 옆모습이 기준
@@ -224,17 +225,18 @@ window.PoseArt = (() => {
       steps: [[0, 0, ['w', -2, 12]], [1, 1, ['k', 0, -11]], [1, 2, ['w+r', 0, -14]]],
       bad: [{ key: 'arch', text: '허리가 떴어요', fix: '덜 뻗고 허리를 바닥에 눌러요', pose: { sp: [166, 177, 194.5, 150, 175], lN: [-2, -3, 80] }, red: 'w', x: ['w', 0, -14] }]
     },
-    // 누워서 고관절 내회전(와이퍼): 무릎을 세우고 발을 넓게 디딘 채, 가까운 무릎을 안쪽(카메라 반대쪽 = 반대쪽 발 쪽)으로 넘긴다. 발과 골반은 제자리
-    // 똑바로 옆에서 보면 무릎이 낮아지기만 해서 안으로 넘기는지 밖으로 벌리는지 알 수 없다. 그래서 두 발에 깊이를 주고(가까운 발 +13, 먼 발 -13) 비스듬히 본 그림으로(skew):
-    // 먼 발이 오른쪽·위(매트 안쪽)에 놓이고, 넘어가는 무릎은 그 발을 향해 간다(roll = 넘어간 각도). 넘어간 다리는 카메라를 등지므로 조금 어둡게.
-    // 좌우를 번갈아 하는 운동이지만 그림은 늘 가까운 무릎만 보여 준다(먼 무릎은 가까운 다리에 가려 절반도 안 보인다)
+    // 누워서 고관절 내회전(와이퍼): 무릎을 세우고 발을 넓게 디딘 채, 한쪽 무릎을 안쪽(반대쪽 발 쪽)으로 넘긴다. 발과 골반은 제자리. 좌우를 번갈아 한다(alt: 홀수 번에는 먼 무릎)
+    // 똑바로 옆에서 보면 무릎이 낮아지기만 해서 안으로 넘기는지 밖으로 벌리는지 알 수 없다. 그래서 두 발에 깊이를 주고(가까운 발 +15, 먼 발 -15) 위에서 비스듬히 내려다본 그림으로(skew):
+    // 두 발이 매트 위에 앞뒤로 뚜렷이 떨어져 놓이고(먼 발이 오른쪽·위), 넘어가는 무릎은 두 발 사이를 건너 반대쪽 발을 향해 눕는다(roll = 넘어간 각도). 카메라를 등진 다리는 조금 어둡게.
+    // 살짝만 비스듬히 보면(예전 값 [0.42, 0.27]) 넘어가는 무릎이 '발 쪽으로 낮아지는 것'으로만 보이고 먼 무릎은 가까운 다리에 가린다. 높이 올려다 놓은 카메라에서는
+    // 먼 다리가 가까운 다리 위쪽으로 드러나, 먼 무릎이 카메라 쪽(가까운 발 쪽)으로 넘어오는 홀수 번도 보인다 → 그림도 설명('좌우 번갈아')처럼 번갈아 한다
     hipIR: {
-      skew: [0.42, 0.27],
-      A: { pin: ['hip', 102, 'hip'], sp: [188.5, 182.5, 178.4, 150, 175], aN: [-13.6, -1.3, 0], lN: { to: [131, 'ank', 13], foot: 0, roll: 0 }, lF: { to: [131, 'ank', -13], foot: 0, roll: 0 } },
+      alt: 1, skew: [0.55, 0.7],
+      A: { pin: ['hip', 102, 'hip'], sp: [188.5, 182.5, 178.4, 150, 175], aN: [-13.6, -1.3, 0], lN: { to: [131, 'ank', 15], foot: 0, roll: 0 }, lF: { to: [131, 'ank', -15], foot: 0, roll: 0 } },
       B: { lN: { roll: 62 } },
-      marks: { arrow: { j: 'k', off: 6, ahead: 3 }, glow: { glute: ['hip', 0, -1.5], hipflex: 0 } },
+      marks: { arrow: { j: 'k', off: 12, ahead: 2 }, glow: { glute: ['hip', 0, -1.5], hipflex: 0 } }, // 화살표는 먼 무릎 위의 빈 곳으로 띄운다(짙은 바지 위에 겹치지 않게)
       steps: [[0, 0, ['an', -9, -7]], [1, 1, ['k', -4, -11]], [1, 2, ['hip', -4, -13]]],
-      bad: [{ key: 'rotate', text: '골반이 따라 돌아가요', fix: '골반은 바닥에 붙이고 무릎만 넘겨요', pose: { pin: ['hip', 102, 'hip+3.5'], sp: [196, 190, 185.8, 150, 175], lN: { roll: 80 } }, red: 'hip', x: ['hip', -2, -13] }]
+      bad: [{ key: 'rotate', text: '골반이 따라 돌아가요', fix: '골반은 바닥에 붙이고 무릎만 넘겨요', pose: { pin: ['hip', 102, 'hip+7'], sp: [204, 196, 188, 150, 175], lN: { roll: 84 } }, red: 'hip', x: ['hip', -2, -14] }]
     }
   };
   /* ## SUPINE 끝 ##################################################### */
@@ -254,7 +256,7 @@ window.PoseArt = (() => {
       A: { pin: ['k', 97.8, 'knee'], sp: [62, 32, -11, -24, -36], aN: { to: [119.5, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [270, 181.5, 180] },
       B: { sp: [-7, 4, 29, 42, 60] },
       marks: { arrow: { j: 'r', off: 0, ahead: -10 } },
-      steps: [[0, 0, ['e', 10, 2]], [1, 1, ['c', 8, 9]], [1, 2, ['r', -2, -11]]], // 첫 줄은 네발 자세(손은 어깨 아래): 번호 점은 짚은 팔에
+      steps: [[0, 0, ['r', 3, -12]], [1, 1, ['c', 8, 9]], [1, 2, ['r', -2, -11]]], // 첫 줄은 '네발 자세에서 내쉬며 등을 둥글게 말기' = 시작 자세(A): 번호 점은 둥글게 만 등 위에
       bad: [{ key: 'arch', text: '허리만 꺾였어요', fix: '가슴까지 등 전체를 고르게 움직여요', pose: { sp: [-20, -4, 52, 30, 52] }, red: 'w', x: ['w', 0, -11] }]
     },
     // 플랭크(골반 말기): A = 허리가 살짝 꺾인 보통 플랭크, B = 엉덩이를 조여 골반을 만 플랭크. 발끝은 제자리, 팔꿈치는 어깨 아래
@@ -392,10 +394,13 @@ window.PoseArt = (() => {
         { key: 'arch', text: '허리가 꺾였어요', fix: '골반을 살짝 말고 갈비뼈를 내려요', pose: { sp: [62, 100, 106, 92, 96] }, red: 'w', x: ['w', -12, -2] }
       ]
     },
-    // 벽 기대 앉기: 등과 뒤통수를 벽에 대고 미끄러져 내려가 무릎 90도. 발은 제자리(IK), 정강이는 수직. 내려가며 골반을 말아 허리의 빈틈이 없어진다
+    // 벽 기대 앉기: 등과 뒤통수를 벽에 대고 미끄러져 내려가 앉는다. 발은 제자리(IK). 내려가며 골반을 말아 허리의 빈틈이 없어진다
+    // 이지·보통은 설명대로 '처음엔 높게': 의자보다 조금 높은 자리(무릎 107도쯤, 허벅지가 앞으로 비스듬히 내려간다). 그림을 그대로 따라 하는 첫날에 가장 깊은 자세가 되지 않게.
+    // 카메라 코치가 '앉았다'고 보는 범위(무릎 125도 아래: coach.js의 sitLower) 안에 넉넉히 든다: 그림만큼 앉으면 '더 내려가요'를 듣지 않는다. 하드는 data.js의 요령대로 허벅지가 바닥과 나란할 때까지(무릎 90도, 정강이는 수직): hard 칸
     wallSit: {
       A: { hip: [79.6, 74.5], sp: [84, 94, 93, 70, 90], aN: [273, 278], lN: { to: [104.8, 'ank'], foot: 0 }, lF: { to: [107, 'ank'], foot: 0 } },
-      B: { hip: [79.6, 89.9], sp: [100, 90, 87, 70, 90] },
+      B: { hip: [79.6, 85], sp: [100, 90, 87, 70, 90] },
+      hard: { own: 1, B: { hip: [79.6, 89.9] } },
       props: [['wall', { x: 72, side: -1 }]],
       marks: { arrow: { j: 'c', off: 14, side: -1 }, glow: { quad: 'N' } },
       steps: [[0, 0, ['an', 9, -8]], [1, 1, ['k', 9, -9]], [1, 2, ['w', 13, -4]]],
@@ -767,9 +772,9 @@ window.PoseArt = (() => {
   const lvOf = l => (l === 'normal' || l === 'hard' ? l : 'easy');
   function tableOf(id, lv) {
     const P = typeof id === 'string' && Object.prototype.hasOwnProperty.call(POSES, id) ? POSES[id] : null; if (!P) return null;
-    const key = lvOf(lv), SC = window.SC, x = SC && SC.exAt && SC.EX && SC.EX[id] ? SC.exAt(id, key) : null;
-    if (!x || !x.variant) return { P, key: 'easy' };
-    const V = P[key]; if (!V) return null;
+    const key = lvOf(lv), SC = window.SC, x = SC && SC.exAt && SC.EX && SC.EX[id] ? SC.exAt(id, key) : null, V = P[key];
+    if ((!x || !x.variant) && !(V && V.own)) return { P, key: 'easy' }; // own = 이름은 같지만 그 난이도에서 자세가 달라지는 것
+    if (!V) return null;
     return { P: Object.assign({}, P, V, { A: Object.assign({}, P.A, V.A), B: Object.assign({}, P.B, V.B) }), key };
   }
   let moves = {}, fits = {};
@@ -1607,7 +1612,7 @@ window.PoseArt = (() => {
          캔버스를 새로 잡은 것(canvas.width를 다시 넣음, 문맥을 잃었다 되찾음)은 알아채고 다시 그린다
        · 큰 그림(live)은 화소 비율 2까지, 작은 그림(thumb)은 3까지. 안쪽 크기는 긴 변 4096 · 420만 화소를 넘지 않는다
        · 캔버스의 padding은 빼고 잰다. 멈춘 작은 그림(t = 0·1)은 그림째 기억해 두므로 목록을 다시 만들어도 값싸다
-       · spec.bad가 guide().bad에 없는 번호면 false (올바른 자세로 대신 그리지 않는다)
+       · spec.bad가 guide().bad에 없는 번호면 false (올바른 자세로 대신 그리지 않는다). 골반 수평을 보는 앞·뒷모습 운동의 실수 그림에는 수평선도 그린다
        · spec.marks: thumb에서도 true를 주면 화살표·빛을 그린다(기본은 live만)
        · spec.still: true = 멈춘 그림 한 장(줄어든 움직임). 화살표를 옅게 하지 않고, 지금 자세의 반대쪽 끝(t ≥ 0.5면 시작 자세)을 윤곽으로 겹친다
        · 골반이 목적인 운동은 단계별 보기(step)에서 marks를 꺼도 골반 수평선을 그린다
@@ -1704,13 +1709,17 @@ window.PoseArt = (() => {
       }
       const hands = drawFigure(c, J, M, lw, lod);
       if (M.P.props) propsOver(c, M, J, lw, hands);
-      const mk = M.P.marks || {}, ex = window.SC && window.SC.EX && window.SC.EX[M.id], level = !M.bad && (mk.level == null ? !!ex && ex.goal === 'pelvis' : !!mk.level);
+      const mk = M.P.marks || {}, ex = window.SC && window.SC.EX && window.SC.EX[M.id], lvOn = mk.level == null ? !!ex && ex.goal === 'pelvis' : !!mk.level, level = !M.bad && lvOn;
       if (marks) { // 표시: 빛 → 수평선 → 화살표. thumb은 marks: true를 주었을 때만
         for (const gl of glows(M, J)) drawGlow(c, gl, C, t);
         if (level) drawLevel(c, J, J0, C);
         c.globalAlpha = still ? 1 : 1 - 0.62 * t * t; for (const a of arrowsOf(M, swap)) drawArrow(c, a, C, clamp(3.4 / s, 1.15, 2.2)); c.globalAlpha = 1; // 끝 자세에 다가갈수록 옅어진다(이미 간 길). 멈춘 그림 한 장(still)에서는 진한 채로
       } else if (step >= 0 && level) drawLevel(c, J, J0, C); // 단계별 보기: 표시를 꺼도 골반 수평선만은 남긴다(골반 운동은 단계 사이의 차이가 골반 기울기뿐이다)
-      if (M.bad) drawBad(c, M, J, clamp(4 * s, live ? 8 : 4.5, 11.5) / (4 * s));
+      if (M.bad) {
+        // 앞·뒷모습에서 골반 수평을 보는 운동(한발 밸런스)의 실수 그림에도 수평선을 긋는다: 기운 골반(라임 줄)과 바른 수평(점선 = 올바른 동작의 시작 자세)이 나란히 보여, 작은 그림에서도 무엇이 틀렸는지 읽힌다
+        if (lvOn && fr && M.base) drawLevel(c, J, M.base._j00 || (M.base._j00 = solve(M.base, vecAt(M.base.keys, 0, new Array(NV)), false)), C);
+        drawBad(c, M, J, clamp(4 * s, live ? 8 : 4.5, 11.5) / (4 * s));
+      }
       const st = step >= 0 ? stepsOf(M.P, M.id, spec.lv)[step] : null, sp = st && at(J, st[2]);
       if (sp) { // 번호 점: 글자가 뒤집히지 않게 화면 좌표에서 그린다. 몸에서 띄워 찍었으면 그 부위까지 짧은 줄
         const X = p => [flip ? W - V.ox - p[0] * s : V.ox + p[0] * s, V.oy + p[1] * s], a = X(sp), b0 = Array.isArray(st[2]) ? at(J, st[2][0]) : null, b = b0 && X(b0), r = clamp(4.2 * s, 9, 13);

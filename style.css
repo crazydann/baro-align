@@ -179,6 +179,7 @@ svg{display:block}
 .bars div{display:grid;grid-template-columns:7em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px;margin-bottom:8px}
 .bars em{font-style:normal;text-align:right;color:var(--soft);white-space:nowrap}
 .bars.rg div{grid-template-columns:5.6em minmax(0,1fr) 2.8em;margin-bottom:6px}
+@media (max-width:359px){.bmb{grid-template-columns:minmax(0,1fr)}.bmb .body{max-width:180px;margin:0 auto}} /* 좁은 화면(글자를 키운 화면): 몸 지도 아래에 막대를 둔다. 나란히 두면 막대 줄이 화면 밖으로 밀린다 */
 .pair{display:flex;flex-direction:column;gap:2px}
 .pair i{display:block;height:8px;border-radius:4px;background:var(--hot)}
 .pair i.prev{background:var(--line)}
@@ -664,7 +665,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .lrn{margin-top:12px;clear:both}
 .sheet .lrn .pv{margin:0 0 10px;padding:6px 10px}
 .seg.lsteps{grid-template-columns:repeat(var(--n,3),minmax(0,1fr)) minmax(0,1.5fr)}
-.seg.lsteps button{font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 2px}
+.seg.lsteps button{font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 2px;white-space:nowrap}
 .lsteps i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--ink);font-style:normal;font-size:12px;font-weight:800;transition:background .2s,box-shadow .2s}
 .lsteps .on i{background:var(--vial);color:#1a2600}
 .lsteps .now i{box-shadow:0 0 0 2.5px var(--vial)} /* 움직이는 동안: 지금 지나는 단계 */
@@ -676,10 +677,17 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .lslow .sw::before{content:none}
 /* 그림 바로 아래: 지금 보는 단계의 설명 한 줄 (두 줄 자리를 늘 잡아 둔다: 글이 바뀌어도 아래가 밀리지 않게) */
 .lnow{font-size:15px;font-weight:700;line-height:1.35;min-height:2.7em;margin:6px 2px 0;display:flex;align-items:center;justify-content:center;text-align:center;word-break:keep-all}
-/* 절반 속도로 움직이는 동안의 템포 표시: 초를 감추고 '절반 속도' */
-.pcap .hs{display:none;font-style:normal;font-size:12px;font-weight:700;color:var(--soft);align-self:center}
-.pcap.half .hs{display:inline}
-.pcap.half span b{display:none}
+/* 절반 속도로 움직이는 동안(.half)의 템포 표시: 초를 감추고 '천천히'. 그때도 칸의 폭은 그대로다 → 새 동작의 준비에서 운동으로 넘어갈 때 줄이 바뀌어 화면이 밀리지 않는다
+   칸마다 초까지 적은 글(i)과 이름만 적은 글(u)을 한 자리에 겹쳐 두고 하나만 보인다. '1/6'(지금 몇 번째)과 '천천히'도 한 자리(.rs)에 겹친다 */
+.pcap.tp span{display:inline-grid;justify-items:center}
+.pcap.tp span>i,.pcap.tp span>u{grid-area:1/1;font-style:normal;text-decoration:none;white-space:nowrap}
+.pcap.tp span>u,.pcap.half span>i{visibility:hidden}
+.pcap.half span>u{visibility:visible}
+.pcap .rs{display:none;align-items:center;justify-items:end;font-style:normal}
+.pcap .rs>*{grid-area:1/1}
+.pcap.half .rs{display:inline-grid}
+.pcap .hs{font-style:normal;font-size:12px;font-weight:700;color:var(--soft);white-space:nowrap;visibility:hidden}
+.pcap.half .hs{visibility:visible}
 .play .pcap .hs{color:#c9d4ea}
 /* 키 작은 화면(아이폰 SE 등): 그림을 조금 줄여 그림 · 설명 한 줄 · 단계 칸이 버튼 줄에 가리지 않고 한 화면에 들어오게 */
 @media (max-height:700px){.lrn canvas.pose.live{width:min(100%,calc(32vh*var(--ar,1.54)))}.lrn svg.pose.live{max-height:32vh}.sheet .lname{font-size:19px;margin-bottom:4px}
@@ -694,9 +702,9 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .lcues .lvb{margin-right:6px}
 .lbad{margin-top:12px;background:var(--surface);border-radius:16px;padding:12px 14px}
 .lbad h3{font-size:15px;color:var(--hot);margin-bottom:10px}
-.lbi{display:flex;gap:12px;align-items:center}
-.lbi+.lbi{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.lbi canvas{flex:none;width:min(148px,44%);background:var(--card);border-radius:12px} /* 틀린 곳이 보일 만큼 크게 */
+.lbi{display:flex;flex-direction:column;gap:8px}
+.lbi+.lbi{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.lbi canvas{align-self:center;width:min(100%,280px);background:var(--card);border-radius:12px} /* 그림을 위에 크게, 글은 그 아래에: 옆에 작게(140px쯤) 두면 선 자세의 틀린 곳(기운 골반 · 돌아간 몸통)이 올바른 자세와 구별되지 않는다 */
 .lbi p{display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.45}
 .lbi b::before{content:"✕";color:var(--hot);margin-right:6px}
 .lbi span{color:var(--soft)}
@@ -736,8 +744,10 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .stage .figb .pose.live{position:absolute;left:0;top:0;width:100%;height:100%;max-height:none;aspect-ratio:auto;margin:0;border-radius:0}
 .pmeta{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 8px;margin-top:6px}
 .pmeta .pcap{flex:1 1 auto;margin-top:0}
+.play .pcap .rs{display:inline-grid} /* 운동 화면에서는 '1/6' · '천천히' 자리를 늘 잡아 둔다 */
 .play .pcap .rn{min-width:2.8em;text-align:right}
 .play .pcap .rn[hidden]{display:block!important;visibility:hidden} /* 준비 동안에도 '1/6' 자리를 비워 둔다: 운동이 시작될 때 줄이 바뀌어 그림이 줄지 않게 */
+.play .pcap.tp{gap:4px}.play .pcap.tp span{padding:3px 8px} /* 칸 셋과 '단계별 보기'가 폭 390px에서 한 줄에 들어오게 조금 촘촘히 */
 .figh{flex:none;margin-left:auto;position:relative;display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 5px 0 11px;border-radius:999px;background:#ffffff14;color:#e6ecf7;font-size:12px;font-weight:700;line-height:1}
 .figh svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .figh::after{content:"";position:absolute;inset:-9px -4px} /* 누를 자리는 44px */
@@ -754,6 +764,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .phase .chipv b{font-size:13px;line-height:1.35}
 .phase .chipv{display:flex;gap:8px;align-items:center;min-height:44px;border-radius:12px;margin-bottom:4px;background:#ffffff0d;padding:4px 10px 4px 6px;font-size:12px;font-weight:700;line-height:1.35;color:#fff}
 .chipv small{display:block;font-weight:400;color:#c9d4ea;font-size:12px}.chipv .cg{width:46px;flex:none}.chipv .cg-ph{fill:#0d1426}
+@media (max-width:339px){.chipv small{display:none}} /* 좁은 화면(글자를 키운 화면): 폰 위치 안내는 제목만. 세 줄로 접히면 준비 동안에만 그림이 줄어든다 */
 .stage.inwork~.timer .chipv,.stage.camon~.timer .chipv,.stage.camon~.timer .tempo,.stage:not(.camon) .camz .tempo{display:none}
 .ctrl{margin-top:16px}
 .nextup{margin-top:12px}
@@ -765,11 +776,18 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .camz .fb{left:-4px;right:-4px}
 .stage.nocam .camz .fb{bottom:4px} /* 카메라 없이 시작한 운동: 잠깐 띄우는 알림은 그림이 아니라 그 아래 글 줄 위에 */
 .stage.camon .pmeta,.stage.camon .pcue{display:none}
-/* 카메라가 켜져 있을 때의 그림: 키 큰 화면(780px 이상)에서는 카메라 아래에 남는 높이만큼 크게 */
+/* 카메라가 켜져 있을 때의 그림: 카메라 아래에 110px쯤 남는 화면에서는 그 남는 높이만큼 크게.
+   남는 높이 = 화면 높이 − 카메라 화면(폭의 3/4) − 나머지 줄들(이름 · 카메라 버튼 · 남은 시간 · 버튼 줄). 그래서 화면 폭에 따라 문턱이 다르다:
+   폭 380px까지는 높이 765px부터, 399px까지는 780px부터, 그보다 넓으면 807px부터 (홈 화면에 추가한 아이폰: 375×768 · 390×797 · 393×793 · 430×873이 모두 든다)
+   높이 830px 아래에서는 이름 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
 .stage.camon .figb{margin-top:2px;min-height:64px}
+@media (max-height:829px){
+  .fold.oncam .phead{margin-top:4px}.fold.oncam .phead h1{font-size:22px}
+  .fold.oncam .ctrl .main{width:72px;height:72px}
+}
 /* 그보다 작은 화면에서는 카메라 화면의 왼쪽 위 구석에 작은 칸으로: 인식 표시(가운데 위) · 템포 칩(왼쪽 가운데) · 큰 숫자(오른쪽) · 안내 줄(아래) 어느 것에도 가리지 않는 자리.
    높이는 42px부터 52px(인식 표시에 닿지 않는 높이)까지. 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 42px쯤이라서: 넓히면 46px 이상) */
-@media (max-height:779px){
+@media (max-height:764px),(min-width:381px) and (max-height:779px),(min-width:400px) and (max-height:806px){
   .stage.camon #pPose{display:block;position:absolute;left:26px;top:10px;width:30%;max-width:150px;z-index:2}
   .stage.camon #pPose>.pwrap{display:block;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content;background:#0d1426cc;border-radius:10px;padding:2px;text-align:left}
   .stage.camon .figb{width:auto;height:auto;min-height:0;margin:0;border-radius:8px;overflow:visible}
@@ -784,4 +802,14 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .play .pcue{font-size:15px;margin:4px 0 0}
   .ctrl{margin-top:12px}.ctrl .main{width:72px;height:72px}
   .fold{padding-bottom:24px}
+}
+/* 아주 낮은 화면(가로로 돌린 폰 · 높이 560px 아래): 첫 화면에 다 넣을 수 없다. 가두면 그림 위로 남은 시간과 버튼이 겹치므로
+   화면 높이에 맞추지 않고 차례로 쌓아 스크롤한다(그림은 화면 높이의 56%까지) */
+@media (max-height:559px){
+  .fold{max-height:none}
+  .fold>.stage{flex:none}
+  .stage .figb{flex:none;height:min(calc(var(--pw)/var(--ar,1.54)),56vh)}
+  /* 카메라 화면은 그 위에 얹는 것들(인식 표시 · 템포 칩 · 큰 숫자 · 안내 줄)이 서로 겹치지 않는 높이로: 세로 화면의 가장 작은 폰과 같은 250px, 큰 숫자도 그 크기로 */
+  .cam{max-height:250px}
+  #pBig b{font-size:56px}
 }

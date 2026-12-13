@@ -682,6 +682,19 @@
     if (sg === 1) { const m = mids.filter(i => i < top); return m.length ? m[0] : his.length > 1 ? his[0] : -1; }
     return sg === 3 ? last(mids.filter(i => i > top).length ? mids.filter(i => i > top) : mids) : -1;
   }
+  /* 안내 그림의 박자 (그리기는 app.js의 animate · cycle). 박자 = [시작 → 끝, 끝에서 멈춤, 끝 → 시작, 시작에서 숨 고르기](초)
+   * 반복 운동은 그 난이도의 템포(exAt.tp) 그대로다. 템포가 없는 운동(버티기 · 스트레칭)은 둘로 나뉜다:
+   *   가만히 버티는 동작(figStays) — 기본 박자(TP0)로 시작 → 끝 자세를 보여 준다. 운동 중에는 세트가 시작될 때 한 번만 가서 끝 자세에 머문다:
+   *     '45초 유지'라고 적어 놓고 그림이 4.4초마다 자세를 풀었다 잡으면, 그림을 따라 하는 사람은 버티지 않고 오르내린다.
+   *     준비 시간 · 세트 사이 · 운동 안내 · 단계별 보기에서는 어떻게 그 자세에 들어가는지 지금처럼 되풀이해 보여 준다
+   *   움직이며 버티는 변형(HOLD_MOVE) — 버티는 동안 팔다리를 움직이는 동작이라 운동 중에도 되풀이한다. 그 박자를 여기에 적는다: 설명 글의 초와 그림이 같게
+   *     ('한 손씩 3초 떼기'면 그림도 손을 3초 떼고 있는다 · '천천히 돌리기'면 3초에 돌린다). 횟수를 세지 않고 템포 표시도 없다:
+   *     시간으로 하는 운동 그대로이고, 추천(시간 배분)과 카메라 인정은 이 값을 보지 않는다 */
+  const HOLD_MOVE = { 'bear@hard': [1, 3, 1, 0.5], 'singleLeg@hard': [3, 1, 2, 0.5] };
+  const figTp = (id, lv) => exAt(id, lv).tp || HOLD_MOVE[moveKey(id, lv)] || SC.TP0;
+  const figStays = (id, lv) => !exAt(id, lv).tp && !HOLD_MOVE[moveKey(id, lv)];
+  // 가만히 버티는 동작의 운동 중: 세트가 시작되고 ms가 지났을 때 그림이 끝 자세에 닿아 머무는 중인가 (시작 자세에서 d × 0.75초 숨을 고르고 a초에 간 뒤부터)
+  const holdAt = (ms, tp) => ms >= (tp[3] * 0.75 + tp[0]) * 1000;
   // 운동을 소개하는 음성. 해 본 동작: 이름 · (보통·하드) 그 난이도의 반복·템포.
   // 새 동작(fresh): 반복·템포 대신 설명의 앞 두 줄(시작 자세 · 움직임)을 읽어 준다 → 긴 준비 시간에 그림을 보며 들을 수 있는 길이
   // 달라진 점(changed): 아는 동작인데 이 난이도에서 하는 법이 달라졌으면 반복·템포 대신 그 요령 한 줄
@@ -868,7 +881,7 @@
   }
 
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
-    NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, introText, isLearning, isWaiting,
+    NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, introText, isLearning, isWaiting,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okProfile, bornAt, setBirth, okGender, okLevel, okMode });
 })();

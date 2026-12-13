@@ -151,7 +151,8 @@ for (const lv of LV) {
   let miss = [], slow = [], pose = [], text = [];
   for (const id of live) for (const lv of ['normal', 'hard']) {
     const x = SC.exAt(id, lv), sec = SC.holdSec(id, lv), t = SC.repText(id, lv, sec);
-    if (!x.cue || x.reps === EX[id].reps || x.cues.length !== 4 || x.cues[3] !== x.cue) miss.push(id + '/' + lv);
+    // 반복 안내는 이지와 달라야 한다(무엇이 달라졌는지 보이게). 문구의 틀이 같아도({s}초 유지) 그 난이도의 시간으로 채운 글이 다르면 된다. 이름이 바뀌는 변형은 이름이 다르다
+    if (!x.cue || (!x.variant && t === SC.repText(id, 'easy', SC.holdSec(id, 'easy'))) || x.cues.length !== 4 || x.cues[3] !== x.cue) miss.push(id + '/' + lv);
     if (x.tp && (x.tp.length !== 4 || !x.mv || x.tp.reduce((a, b) => a + b, 0) / x.per > (x.mv[0] === '내쉬기' ? 16 : 12))) slow.push(id + '/' + lv); // 호흡은 한 번이 길어도 됨
     if (!JOINTS.every(k => Array.isArray(x.A[k]) && Array.isArray(x.B[k])) || (x.variant && x.name === EX[id].name)) pose.push(id + '/' + lv);
     if (/[{}]|null|undefined|NaN/.test(t) || (x.tp ? !/\d+회/.test(t) : !t.includes(sec + '초'))) text.push(id + '/' + lv + ' ' + t);
@@ -159,7 +160,12 @@ for (const lv of LV) {
   ok(!miss.length, '보통·하드 문구·요령 (빠진 것: ' + miss.join(',') + ')');
   ok(!slow.length, '템포 4구간·한 번에 12초 이하 (어긋난 것: ' + slow.join(',') + ')');
   ok(!pose.length, '변형 자세 관절·이름 (어긋난 것: ' + pose.join(',') + ')');
-  ok(!text.length, '반복 안내 문구가 채워짐 (어긋난 것: ' + text.join(' | ') + ')');
+  // 이지도 그 세트의 값으로 채운다: 세트 시간이 체감 배율·단순 구성에 따라 달라지므로 '12회' · '40초'처럼 못 박은 숫자는 그림·타이머와 어긋난다
+  for (const id of live) for (const sec of [SC.holdSec(id, 'easy'), 60]) {
+    const x = SC.exAt(id, 'easy'), t = SC.repText(id, 'easy', sec);
+    if (/[{}]|null|undefined|NaN/.test(t) || (x.tp ? !t.includes(SC.repsIn(id, 'easy', sec) + '회') : !t.includes(sec + '초'))) text.push(id + '/easy ' + t);
+  }
+  ok(!text.length, '반복 안내 문구가 채워짐: 이지도 그 세트의 횟수·초로 (어긋난 것: ' + text.join(' | ') + ')');
   // 이지는 기본 운동 그대로, 안내 그림도 기존 속도(4.4초)가 기본
   ok(live.every(id => { const x = SC.exAt(id, 'easy'); return x.name === EX[id].name && x.reps === EX[id].reps && x.cues.join() === EX[id].cues.join() && !x.variant && !x.cue && x.A === EX[id].A && x.B === EX[id].B; }), '이지 = 기본 운동 그대로');
   ok(SC.exAt('bridge', 'easy').tp === SC.TP0 && SC.TP0.reduce((a, b) => a + b, 0).toFixed(1) === '4.4' && SC.exAt('plank', 'hard').tp === null, '이지 템포 = 기존 4.4초, 버티기는 템포 없음');
@@ -170,7 +176,7 @@ for (const lv of LV) {
   ok(SC.holdSec('hipFlexor', 'hard') === 60 && SC.holdSec('hipFlexor', 'hard', 0.81) < 60, '고관절 스트레치 하드 60초, 체감 배율도 함께 적용');
   // 반복 수 = 세트 시간 ÷ 템포
   ok(SC.repsIn('bridge', 'normal', 45) === 6 && SC.repsIn('hip9090', 'normal', 50) === 10 && SC.repsIn('plank', 'normal', 45) === null, '반복 수 계산 (브릿지 45초 6회, 90/90 전환 50초 10회)');
-  ok(SC.repText('bridge', 'hard', 50) === '좌우 번갈아 5회 · 위에서 2초, 4초에 내리기' && SC.repText('plank', 'normal', 45) === '45초 유지' && SC.repText('bridge', 'easy', 40) === EX.bridge.reps, '반복 안내 문구');
+  ok(SC.repText('bridge', 'hard', 50) === '좌우 번갈아 5회 · 위에서 2초, 4초에 내리기' && SC.repText('plank', 'normal', 45) === '45초 유지' && SC.repText('bridge', 'easy', 40) === '9회 · 정점에서 1초' && SC.repText('bridge', 'easy', 60) === '13회 · 정점에서 1초' && SC.repText('wallSit', 'easy', 50) === '50초 유지, 숨은 계속' && SC.repText('hip9090', 'easy', 45) === '좌우 번갈아 20회', '반복 안내 문구 (이지의 횟수 = 안내 그림이 그 시간에 하는 횟수)');
 }
 // 17) 시간 배분(v6.1): 추천대로 계속 하면 목적별 실제 시간 비중이 목표 비중 가까이로 간다.
 //     고치기 전에는 30분 보통 주 4회(76년생)가 31/48/21 (목표 35/35/30), 매일 60분이 28/38/35 (목표 40/35/25)였고
@@ -242,7 +248,7 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   ok(Object.keys(SC.GOALS).every(g => prim(g) >= 3), '세 목적이 주목적인 동작이 각각 3가지 이상: ' + Object.keys(SC.GOALS).map(g => SC.GOALS[g] + ' ' + prim(g)).join(' · '));
   const role = r => POOL.filter(id => (EX[id].role || []).includes(r));
   ok(role('warm').length >= 2 && role('cool').length >= 2 && new Set(role('warm').concat(role('cool'))).size >= 3, `준비 ${role('warm').join('·')} / 마무리 ${role('cool').join('·')}`);
-  ok(POOL.every(id => ['normal', 'hard'].every(l => { const x = SC.exAt(id, l), e = SC.exAt(id, 'easy'); return x.cue && x.reps !== e.reps && (x.variant || (x.tp && x.tp.join() !== (e.tp || []).join()) || SC.holdSec(id, l) > SC.holdSec(id, 'easy')); })), '모든 기본 동작이 보통·하드에서 템포·유지 시간·변형으로 달라짐');
+  ok(POOL.every(id => ['normal', 'hard'].every(l => { const x = SC.exAt(id, l), e = SC.exAt(id, 'easy'); return x.cue && (x.variant || SC.repText(id, l, SC.holdSec(id, l)) !== SC.repText(id, 'easy', SC.holdSec(id, 'easy'))) && (x.variant || (x.tp && x.tp.join() !== (e.tp || []).join()) || SC.holdSec(id, l) > SC.holdSec(id, 'easy')); })), '모든 기본 동작이 보통·하드에서 템포·유지 시간·변형으로 달라짐');
   ok(POOL.filter(id => 'AB'.includes(EX[id].ev.lv)).length >= POOL.length / 2, '근거 등급 A·B가 절반 이상: ' + POOL.map(id => EX[id].ev.lv).join(''));
   ok(SC.MINUTES.every(m => NS[m] < SC.STEPS[m] && NS[m] >= 2) && [2, 3, 5, 10].join() === SC.MINUTES.map(m => NS[m]).join() && NS[60] === POOL.length, '가짓수 5분 2 · 10분 3 · 30분 5 · 60분 10 = 기본 동작 모두 (일반 3 · 6 · 9 · 18)');
   // 뼈대(빠지지 않는 동작)와 세트 상한의 자료: 모두 기본 동작이고, 처음 묶음이 뼈대를 갖췄다
@@ -446,6 +452,46 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   const sv = app.slice(app.indexOf('function statsView()'), app.indexOf('let draftCheck'));
   ok(sv.indexOf('<h2>설정</h2>') > 0 && sv.indexOf('<h2>설정</h2>') < sv.indexOf('기록과 영상은 이 기기에만 남아요') && sv.indexOf('기록과 영상은 이 기기에만 남아요') < sv.indexOf('${libSection()}') && /\$\{libSection\(\)\}`;\s*\}\s*$/.test(sv.trim()), '도감은 기록 탭의 맨 끝: 설정 → 맺음말 → 도감');
   ok(/<details class="card libd" id="libD"\$\{libOpen \? ' open' : ''\}><summary>/.test(app) && /\$\{libOpen \? libBody\(\) : ''\}/.test(app) && /if \(v\.dataset\.r !== r\) libOpen = false/.test(app), '도감은 details/summary: 접혀 있으면 안쪽을 만들지 않고, 탭을 새로 열면 접힌다');
+  /* 그림을 그리는 길의 줄들 (통합 검토에서 하나씩 망가뜨려도 시험이 모르고 지나간 것들). 브라우저 없이 글자만 보므로 '그 줄이 그 자리에 있는가'까지만 지킨다 */
+  // 그리지 못하면(false · 오류) 그 자리에서 막대 그림으로: 작은 그림과 큰 그림 모두
+  ok(/if \(!ok\) figFail\(cv\);/.test(fn('function figPaint(')) && /if \(!ok\) figFail\(cv\);/.test(fn('function figLive(')) && /artBad\.add\(artKey\(id, lv\)\); cv\.outerHTML = poseSVG\(/.test(fn('function figFail(')), '그리지 못한 그림은 작은 그림 · 큰 그림 모두 figFail로 (막대 그림으로 바꾸고 그 운동은 다시 청하지 않음)');
+  // 작은 그림은 화면에 올린 뒤 figScan이 맡아 보일 때 그린다(끝 자세 t = 1). 흔한 실수 그림은 data-bad의 번호로
+  ok(/if \(!cv\.classList\.contains\('live'\)\) figWatch\(cv\);/.test(fn('function figScan(')) && /if \(within\(0\)\) return figPaint\(cv\);/.test(fn('function figWatch(')) && /kind: 'thumb', dark: figDark\(cv\), bad \}, 1\);/.test(fn('function figPaint(')), '작은 그림: figScan → figWatch → figPaint, 끝 자세(t = 1)로');
+  ok(/figQ\.splice\(i, 1\); figPaint\(cv\);/.test(fn('function figDrain(')) && /if \(!seen && one\)/.test(fn('function figDrain(')), '기다리는 작은 그림: 화면 안에 들어온 것은 그 프레임에 모두, 화면 밖의 것은 한 프레임에 한 장');
+  // 좌우 운동의 두 번째 쪽: 운동 화면은 P.side, 익히기 화면은 그 화면에 적어 둔 쪽(data-side)
+  ok(/const side = play && P \? P\.side : L && L\.dataset\.side \? 1 : 0;/.test(fn('function animate(')) && /\$\{lrnView\(h\.id, P\.lv, P\.side\)\}/.test(fn('function playLearn(')) && /\$\{side \? ' data-side="1"' : ''\}/.test(fn('function lrnView(')), '두 번째 쪽의 그림: 운동 중 단계별 보기도 그쪽으로 뒤집힘');
+  // 그림 쪽이 준 글(흔한 실수)은 화면에 넣기 전에 esc를 거친다
+  ok(/text: esc\(x\.text\), fix: esc\(x\.fix\)/.test(fn('function guideOf(')), '흔한 실수의 글은 esc를 거쳐 화면에');
+  // 시트: 열려 있는 동안 밑의 앱은 꺼 두고 초점을 시트로, 닫으면 연 버튼으로
+  ok(/a\.inert = !\$\('#play'\)\.hidden \|\| tourOpen\(\) \|\| !\$\('#sheet'\)\.hidden;/.test(fn('function syncInert(')) && /if \(sh\.hidden\) sheetFrom = openerKey\(document\.activeElement\);/.test(fn('function openSheet(')) && /syncInert\(\);/.test(fn('function openSheet(')) && /const k = sheetFrom; sheetFrom = ''; route\(\);/.test(fn('function closeSheet(')), '시트가 열리면 밑의 앱은 inert · 초점은 시트로, 닫으면 연 버튼으로 돌아감');
+  // 운동 화면 배치(style.css): 첫 화면에 가두는 줄들과, 가둘 수 없는 낮은 화면(가로로 돌린 폰)에서 푸는 줄
+  const css = require('fs').readFileSync(D + '/style.css', 'utf8'), low = (css.match(/@media \(max-height:559px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  ok(/\.fold\{[^}]*max-height:calc\(100vh - var\(--top\)\)/.test(css) && /\.stage \.figb\{flex:0 1 auto;height:calc\(var\(--pw\)\/var\(--ar,1\.54\)\)/.test(css) && /#pPose,#pPose>\.pwrap\{display:contents\}/.test(css), '운동 화면: 첫 화면(.fold)은 화면 높이까지, 줄어드는 것은 그림 상자');
+  ok(/\.fold\{max-height:none\}/.test(low) && /\.fold>\.stage\{flex:none\}/.test(low) && /\.stage \.figb\{flex:none;/.test(low), '낮은 화면(높이 560px 아래)에서는 첫 화면에 가두지 않고 스크롤 (그림 위로 남은 시간·버튼이 겹치지 않게)');
+  ok(/\.pcap\.tp span>u,\.pcap\.half span>i\{visibility:hidden\}/.test(css) && /<i>\$\{n\} <b>\$\{v\}초<\/b><\/i><u aria-hidden="true">\$\{n\}<\/u>/.test(app) && !/\.pcap\.half span b\{display:none\}/.test(css), '템포 칸: 절반 속도로 초를 감춰도 칸의 폭이 그대로 (준비 → 운동에서 줄이 바뀌지 않음)');
+}
+// 25-1) 안내 그림의 박자와 버티기 (session.js '안내 그림의 박자'): 가만히 버티는 동작은 운동 중에 한 번만 가서 끝 자세에 머문다
+{
+  const live = Object.keys(EX).filter(id => !EX[id].retired), LV3 = ['easy', 'normal', 'hard'], sum = a => a.reduce((x, y) => x + y, 0);
+  const stays = live.filter(id => SC.figStays(id, 'easy')).join(), keyOf = (id, lv) => id + '@' + lv;
+  ok(stays === 'hipFlexor,bear,plank,sidePlank,singleLeg,wrist,wallSit,child' && live.every(id => LV3.every(lv => !SC.exAt(id, lv).tp || !SC.figStays(id, lv))), '가만히 버티는 동작 = 템포가 없는 여덟 가지: ' + stays);
+  const moving = live.flatMap(id => LV3.filter(lv => !SC.exAt(id, lv).tp && !SC.figStays(id, lv)).map(lv => keyOf(id, lv))).join();
+  ok(moving === 'bear@hard,singleLeg@hard' && SC.figStays('plank', 'hard') && SC.figStays('sidePlank', 'hard') && SC.figStays('wallSit', 'hard'), '움직이며 버티는 변형(운동 중에도 그림이 되풀이): ' + moving);
+  ok(live.every(id => LV3.every(lv => { const x = SC.exAt(id, lv), tp = SC.figTp(id, lv); return tp.length === 4 && tp.every(v => v >= 0) && sum(tp) >= 4 && sum(tp) <= 16 && (!x.tp || tp === x.tp); })) && SC.figTp('wallSit', 'normal') === SC.TP0 && SC.figTp('bridge', 'hard') === SC.exAt('bridge', 'hard').tp, '그림의 박자: 반복 운동은 그 난이도의 템포, 버티기는 기본 박자(4.4초)');
+  // 설명 글의 초와 그림이 같다: '한 손씩 3초 떼기' → 끝 자세(손을 어깨에 댄 자리)에 3초
+  ok(/3초/.test(SC.exAt('bear', 'hard').reps) && /3초/.test(SC.exAt('bear', 'hard').cues[1]) && SC.figTp('bear', 'hard')[1] === 3 && /천천히/.test(SC.exAt('singleLeg', 'hard').cues[1]) && SC.figTp('singleLeg', 'hard')[0] >= 2.5, '베어 플랭크 손 떼기: 그림도 손을 3초 떼고 있음 · 한발 밸런스 발 뻗기: 천천히(3초에) 돌림');
+  // 움직이며 버티는 변형도 시간으로 하는 운동 그대로다: 템포(횟수·템포 칩·카메라의 빠르기 판정)가 생기지 않는다
+  ok(SC.exAt('bear', 'hard').tp === null && SC.repsIn('bear', 'hard', 35) === null && SC.exAt('singleLeg', 'hard').tp === null, '움직이며 버티는 변형에 템포가 생기지는 않음 (횟수를 세지 않는다)');
+  const T0 = SC.TP0, reach = (T0[3] * 0.75 + T0[0]) * 1000;
+  ok(!SC.holdAt(0, T0) && !SC.holdAt(reach - 1, T0) && SC.holdAt(reach, T0) && SC.holdAt(45000, T0) && Math.abs(reach - 2000) < 1, `버티기의 운동 중: 세트가 시작되고 ${(reach / 1000).toFixed(1)}초(시작 자세에서 숨 고르기 + 가는 시간) 뒤부터 끝 자세에 머묾`);
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const an = code.slice(code.indexOf('function animate('), code.indexOf('function figSvg('));
+  ok(/tp = SC\.figTp\(ex\.id, ex\.lv\)/.test(an) && /const stay = work && SC\.figStays\(ex\.id, ex\.lv\), held = stay && SC\.holdAt\(ms, tp\);/.test(an) && /quiet \|\| held \? \[1, 2\] : cycle\(ms, tp\)/.test(an) && !/SC\.TP0/.test(code), '화면: 그림의 박자는 SC.figTp, 버티기의 운동 중에는 끝 자세에 머묾(SC.figStays · SC.holdAt). 준비·세트 사이·익히기 화면은 지금처럼 되풀이');
+  ok(/stay && cs === 2 \? ex\.cues\[2\] \|\| ex\.cues\[1\]/.test(an) && /② \$\{SC\.figStays\(ex\.id, ex\.lv\) \? '유지' : '동작'\}/.test(code), "버티는 동안의 표시: '② 유지' 칸이 켜지고, 설명 한 줄은 버틸 때 지킬 것(셋째 줄)");
+  // 줄어든 움직임: 그림은 멈춘 한 장이지만 템포 칸은 남은 시간 옆 템포 칩과 같은 시계를 따른다
+  ok(/const cs = quiet && work && ex\.tp \? cycle\(ms, tp\)\[1\] : sg/.test(an) && /x\.dataset\.seg\.includes\(cs\)/.test(an), '줄어든 움직임의 운동 중: 템포 칸이 템포 칩과 같은 구간을 밝힘');
+  // 난이도 설명 줄의 휴식은 지금 루틴의 값
+  ok(/const restText = r => \{ const v = r\.steps\.filter\(h => h\.sets > 1\)\.map\(h => SC\.restIn\(h, r\.level\)\)/.test(code) && /LEVELS\[lv\]\.desc\.replace\(\/휴식 \\d\+초\/, rt\)/.test(code) && LV3.every(lv => /휴식 \d+초/.test(SC.LEVELS[lv].desc)), "난이도 설명 줄의 '휴식 N초'는 추천된 루틴의 세트 사이 휴식으로 바꿔 적음");
 }
 // 26) 새 동작(docs/V7.md 5.3): 그 동작(그 난이도의 변형)을 끝낸 적이 2번 미만이면 새 동작. 세는 법은 여기(session.js) 한 곳
 //     + 달라진 점: 아는 동작인데 난이도를 올려 하는 법이 달라진 것 (변형이 아닌 동작의 그 난이도 요령)
@@ -552,7 +598,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/^한 발 브릿지\. 새 동작이에요\./.test(introText('bridge', 'hard', 40, true)) && introText('bridge', 'hard', 40, true).includes(SC.exAt('bridge', 'hard').cues[1]), '하드 변형이 새 동작이면 변형의 이름과 설명으로');
   ok(Object.keys(EX).every(id => SC.LEVEL_KEYS.every(lv => { const t = introText(id, lv, 40, true, true); return t.length <= 110 && !/undefined|\{/.test(t); })), '모든 운동의 새 동작 소개: 빈 칸 없이 110자 안 (준비 시간에 읽을 수 있는 길이)');
   // 첫 줄은 시작 자세다: 새 동작의 소개가 '어떻게 자리 잡는지'부터 말한다 (브릿지·캣카우는 움직임부터 말하고 있었다)
-  ok(/누워/.test(EX.bridge.cues[0]) && /네발/.test(EX.catCow.cues[0]) && /밀며/.test(EX.bridge.cues[1]) && /둥글게/.test(EX.catCow.cues[1]) && POOL.every(id => EX[id].cues.length === 3 && !/카메라/.test(EX[id].cues.join())), '기본 동작의 첫 줄은 시작 자세(브릿지: 누워서, 캣카우: 네발 자세), 카메라 이야기는 설명 줄에 없음');
+  ok(/누워/.test(EX.bridge.cues[0]) && /네발/.test(EX.catCow.cues[0]) && /둥글게/.test(EX.catCow.cues[0]) && /밀며/.test(EX.bridge.cues[1]) && /가슴/.test(EX.catCow.cues[1]) && !/둥글게/.test(EX.catCow.cues[1]) && POOL.every(id => EX[id].cues.length === 3 && !/카메라/.test(EX[id].cues.join())), '기본 동작의 첫 줄은 시작 자세(브릿지: 누워서, 캣카우: 네발 자세에서 등을 둥글게 만 것 = 그림의 시작 자세), 둘째 줄은 움직임(캣카우: 가슴 열기), 카메라 이야기는 설명 줄에 없음');
   // 달라진 점: 아는 동작인데 이 난이도에서 하는 법이 달라졌으면 반복·템포 대신 그 요령을 읽는다
   const ch = introText('hipFlexor', 'hard', 60, false, false, true);
   ok(ch === `하프닐링 고관절 굴곡근 스트레치. 하드에서 달라진 점. ${SC.exAt('hipFlexor', 'hard').cue}.` && introText('hipFlexor', 'easy', 45, false, false, true) === '하프닐링 고관절 굴곡근 스트레치.' && introText('wallSit', 'hard', 50, true, false, true).includes('새 동작이에요'), '달라진 점의 소개: ' + ch);

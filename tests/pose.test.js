@@ -193,15 +193,20 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
       if (!(A.M.alt && start && end && still && other && ar[0].length === 2 && ar[1].length === 2)) bad.push(`deadbug/${g} 시작 ${start} 끝 ${end} 몸통 ${still} 반대쪽 ${other} 화살표 ${ar.map(x => x.length)}`);
       if (!(up(at('deadbug', 'easy', g, 1, false, 0).J, 'w') - up(b, 'w') > 2)) bad.push(`deadbug/${g} 실수 arch`);
     }
-    { // 와이퍼(고관절 내회전): 발·골반은 제자리, 가까운 무릎만 안쪽(카메라 반대쪽 = 먼 발 쪽)으로 넘어감(roll). 두 발은 깊이로 넓게 디딤(가까운 발은 카메라 쪽, 먼 발은 반대쪽), 둘 다 바닥에
-      // 진짜 자리(J.q)에서는 무릎이 낮아지고 몸의 가운데를 넘어 먼 쪽으로 감. 3차원에서 돌리므로 뼈 길이는 그대로. 그림(J)에서는 비스듬히 본 그림(skew)이라 먼 발이 오른쪽·위에 있고 무릎이 그쪽으로 감
-      // 늘 가까운 무릎만 보여 줌(번갈지 않음: 먼 무릎은 가까운 다리에 가려 절반도 안 보인다)
+    { // 와이퍼(고관절 내회전): 발·골반은 제자리, 한쪽 무릎만 안쪽(반대쪽 발 쪽)으로 넘어감(roll). 두 발은 깊이로 넓게 디딤(가까운 발은 카메라 쪽, 먼 발은 반대쪽), 둘 다 바닥에
+      // 진짜 자리(J.q)에서는 무릎이 낮아지고 몸의 가운데를 넘어 반대쪽으로 감. 3차원에서 돌리므로 뼈 길이는 그대로.
+      // 그림(J)은 위에서 비스듬히 내려다본 것(skew)이라 두 발이 앞뒤로 뚜렷이 떨어져 있고(먼 발이 오른쪽 · 12 넘게 위), 넘어가는 무릎은 반대쪽 발을 향해 감
+      // 좌우를 번갈아 한다(설명과 반복 안내가 '좌우 번갈아'): 짝수 번에는 가까운 무릎이 먼 발 쪽(화면 오른쪽)으로, 홀수 번에는 먼 무릎이 가까운 발 쪽(화면 아래)으로
       const A = at('hipIR', 'easy', g, 0), a = A.J, b = at('hipIR', 'easy', g, 1).J, q = b.q, h = k => _.FLOOR - a.q[k][1];
       const fixed = dist(a.q.an, b.q.an) < 1e-6 && dist(a.hip, b.hip) < 1e-6 && dist(a.k2, b.k2) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && Math.abs(h('an') - R.h.ank) < 1e-6 && Math.abs(h('an2') - R.h.ank) < 1e-6 && a.q.an[2] - a.q.an2[2] > 20 * R.s;
       const real = q.k[1] - a.q.k[1] > 6 && a.q.k[2] > 3 && q.k[2] < -3 && a.q.k[2] - q.k[2] > 12 && b.roll.lN > 12 && !a.roll && [a.q, q].every(j => Math.abs(dist(j.hip, j.k) / L.th - 1) < 1e-9 && Math.abs(dist(j.k, j.an) / L.sh - 1) < 1e-9 && Math.abs(dist(j.hip, j.k2) / L.th - 1) < 1e-9);
-      const drawn = !!A.M.st.skew && a.an2[0] - a.an[0] > 8 * R.s && a.an[1] - a.an2[1] > 4 * R.s && b.k[0] - a.k[0] > 8 * R.s && b.k[0] > a.an[0] && b.k[0] - q.k[0] > 2 && b.k[1] < q.k[1];
-      if (!(!A.M.alt && fixed && real && drawn && _.arrowsOf(A.M, false).length === 1)) bad.push(`hipIR/${g} 제자리 ${fixed} 진짜 ${real} 그림 ${drawn}`);
-      if (!(up(at('hipIR', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 2.5)) bad.push(`hipIR/${g} 실수 rotate: 골반이 뜨지 않음`);
+      const drawn = !!A.M.st.skew && a.an2[0] - a.an[0] > 8 * R.s && a.an[1] - a.an2[1] > 12 * R.s && a.k[1] - a.k2[1] > 6 * R.s && b.k[0] - a.k[0] > 8 * R.s && b.k[0] > a.an[0] && b.k[0] - q.k[0] > 2 && b.k[1] < q.k[1];
+      // 홀수 번: 가까운 다리는 그대로, 먼 무릎이 카메라 쪽(가까운 발 쪽)으로 넘어와 그림에서 12 넘게 내려옴. 넘어가는 순간(t = 0)의 그림은 짝수 번과 똑같아 튀지 않음
+      const s0 = at('hipIR', 'easy', g, 0, true).J, s1 = at('hipIR', 'easy', g, 1, true).J;
+      const other = _.PTS.every(k => dist(s0[k], a[k]) < 1e-9) && dist(s1.k, a.k) < 1e-9 && dist(s1.an, a.an) < 1e-9 && dist(s1.an2, a.an2) < 1e-9 && a.q.k2[2] < -3 && s1.q.k2[2] > 3 && s1.q.k2[1] - a.q.k2[1] > 6 && s1.k2[1] - a.k2[1] > 12 * R.s && Math.abs(dist(s1.q.hip, s1.q.k2) / L.th - 1) < 1e-9 && Math.abs(dist(s1.q.k2, s1.q.an2) / L.sh - 1) < 1e-9;
+      if (!(A.M.alt && fixed && real && drawn && other && _.arrowsOf(A.M, false).length === 1 && _.arrowsOf(A.M, true).length === 1)) bad.push(`hipIR/${g} 제자리 ${fixed} 진짜 ${real} 그림 ${drawn} 홀수 번 ${other}`);
+      // 실수 rotate: 골반이 무릎을 따라 돌아 엉덩이가 바닥에서 5 넘게 뜬다(작은 그림에서도 올바른 끝 자세와 구별되게)
+      if (!(up(at('hipIR', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 5)) bad.push(`hipIR/${g} 실수 rotate: 골반이 뜨지 않음`);
     }
   }
   ok(!bad.length, '누운 동작의 시작·끝 자세가 설명과 맞음: 골반 말기(허리 밑 공간이 닫힘) · 벽에 댄 발 90/90 · 브릿지 한 줄 · 엉덩이 살짝 떼기 · 반대쪽 팔다리 뻗기 · 무릎만 넘기기' + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
@@ -317,14 +322,18 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(each(g => { const a = at('splitSquat', g, 0), b = at('splitSquat', g, 1), gap = _.FLOOR - b.k2[1] - b.M.R.B.leg[1];
     return dist(a.an, b.an) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && b.hip[1] - a.hip[1] > 10 && Math.abs(b.hip[0] - a.hip[0]) < 0.5 && gap > 1 && gap < 6 && Math.abs(b.c[0] - b.hip[0]) < 3 && Math.abs(b.k[0] - b.an[0]) < 2 && b.an[0] - b.an2[0] > 40; }),
   '스플릿 스쿼트: 발은 제자리, 골반이 10 이상 수직으로 내려가고 뒷무릎은 바닥에서 1~6 위, 상체는 곧게, 앞 정강이는 수직');
-  // 벽 기대 앉기: 벽은 등 뒤, 골반이 벽을 따라 내려가 무릎이 90도 가까이. 어떤 관절도 벽 안으로 들어가지 않는다
-  ok(each(g => { const a = at('wallSit', g, 0), b = at('wallSit', g, 1), w = b.wall, k = bend(b.hip, b.k, b.an), M = b.M;
-    return (M.P.props || []).some(p => p[0] === 'wall' && p[1].side === -1) && w && w[1] === -1 && Math.abs(a.hip[0] - b.hip[0]) < 1e-6 && b.hip[1] - a.hip[1] > 12 && k > 82 && k < 100 && Math.abs(b.k[0] - b.an[0]) < 2
-      && [a, b].every(j => ['hip', 'w', 'r', 'c', 'hd', 'e', 'wr'].every(q => j[q][0] > w[0] + 1) && Math.abs(j.hip[0] - M.R.B.pv[1] - w[0]) < 1.5 && Math.abs(j.hd[0] - 8.3 - w[0]) < 1.2); }),
-  '벽 기대 앉기: 벽이 등 뒤에 있고 골반이 벽을 따라 12 이상 내려가 무릎 82~100도, 정강이는 수직, 엉덩이와 뒤통수가 벽에 닿음(벽을 뚫지 않음)');
+  // 벽 기대 앉기: 벽은 등 뒤, 골반이 벽을 따라 내려간다. 어떤 관절도 벽 안으로 들어가지 않는다.
+  //   이지·보통은 설명대로 '처음엔 높게': 무릎 104~118도(카메라 코치가 앉았다고 보는 125도 아래), 허벅지가 앞으로 비스듬히 내려간다(무릎이 골반보다 5 넘게 낮다)
+  //   하드는 요령대로 허벅지가 바닥과 나란할 때까지: 무릎 82~100도, 정강이는 수직. 이름이 같은 동작이라(변형이 아님) 표의 hard 칸에 own을 적어 덮어쓴다
+  ok(each(g => ['easy', 'normal', 'hard'].every(lv => { const a = at('wallSit', g, 0, lv), b = at('wallSit', g, 1, lv), w = b.wall, k = bend(b.hip, b.k, b.an), M = b.M, deep = lv === 'hard';
+    return (M.P.props || []).some(p => p[0] === 'wall' && p[1].side === -1) && w && w[1] === -1 && Math.abs(a.hip[0] - b.hip[0]) < 1e-6 && M.lv === (deep ? 'hard' : 'easy')
+      && (deep ? b.hip[1] - a.hip[1] > 12 && k > 82 && k < 100 && Math.abs(b.k[0] - b.an[0]) < 2 && Math.abs(b.k[1] - b.hip[1]) < 3 : b.hip[1] - a.hip[1] > 7 && k > 104 && k < 118 && b.k[1] - b.hip[1] > 5 && b.k[0] <= b.an[0] + 0.5)
+      && [a, b].every(j => ['hip', 'w', 'r', 'c', 'hd', 'e', 'wr'].every(q => j[q][0] > w[0] + 1) && Math.abs(j.hip[0] - M.R.B.pv[1] - w[0]) < 1.5 && Math.abs(j.hd[0] - 8.3 - w[0]) < 1.2); })),
+  '벽 기대 앉기: 벽이 등 뒤에 있고 골반이 벽을 따라 내려감. 이지·보통은 높게(무릎 104~118도), 하드는 허벅지 수평(무릎 82~100도 · 정강이 수직). 엉덩이와 뒤통수가 벽에 닿음(벽을 뚫지 않음)');
+  ok(SC.exAt('wallSit', 'hard').variant === false && /수평/.test(SC.exAt('wallSit', 'hard').reps) && _.POSES.wallSit.hard.own === 1 && !PA.guide('wallSit', 'hard').bad.some(b => /덜 앉|더 내려/.test(b.text)), '벽 기대 앉기 하드: 변형 동작은 아니지만(이름이 같음) 그림은 그 난이도의 깊이로');
   // 설명이 '처음엔 높게, 익숙해지면 90도 가까이'로 바뀐 뒤로 '덜 앉은 것'은 실수 그림에 두지 않는다. 첫 실수는 발이 벽에 가까워 무릎이 발끝 쪽으로 나간 것
-  ok(each(g => { const b = at('wallSit', g, 1, 'easy', 0), c = at('wallSit', g, 1); return Math.abs(b.hip[1] - c.hip[1]) < 1e-6 && c.an[0] - b.an[0] > 8 && b.k[0] - b.an[0] > 6 && Math.abs(c.k[0] - c.an[0]) < 2 && b.k[0] > b.wall[0] + 1; }),
-    '벽 기대 앉기의 흔한 실수(kneeFwd): 앉은 높이는 그대로, 발이 벽 쪽으로 8 넘게 다가와 무릎이 발목보다 6 넘게 앞에 있음(올바른 자세는 정강이가 수직)');
+  ok(each(g => ['easy', 'hard'].every(lv => { const b = at('wallSit', g, 1, lv, 0), c = at('wallSit', g, 1, lv); return Math.abs(b.hip[1] - c.hip[1]) < 1e-6 && c.an[0] - b.an[0] > 8 && b.k[0] - b.an[0] > 6 && c.k[0] - c.an[0] < 2 && b.k[0] > b.wall[0] + 1; })),
+    '벽 기대 앉기의 흔한 실수(kneeFwd): 앉은 높이는 그대로, 발이 벽 쪽으로 8 넘게 다가와 무릎이 발목보다 6 넘게 앞에 있음(올바른 자세는 무릎이 발목을 넘지 않음)');
   // 한발 힙힌지: 디딘 발은 제자리, 든 발이 뒤로 올라가고 상체와 뒷다리가 한 줄
   ok(each(g => { const a = at('sldl', g, 0), b = at('sldl', g, 1), line = Math.abs(((aim(b.an2, b.hip) - aim(b.hip, b.c) + 540) % 360) - 180);
     return dist(a.an, b.an) < 1e-6 && a.an2[1] - b.an2[1] > 15 && line < 10 && bend(b.hip, b.k2, b.an2) > 170 && bend(b.hip, b.k, b.an) > 150 && aim(b.hip, b.c) < 40 && a.hip[0] - b.hip[0] > 3; }),
@@ -710,12 +719,12 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   let same = []; for (const [id, lv] of COMBOS) for (const kind of ['live', 'thumb']) { const m = shot({ id, lv, kind, gender: 'm' }, 0.5), f = shot({ id, lv, kind, gender: 'f' }, 0.5), x = shot({ id, lv, kind, gender: 'zz' }, 0.5); if (m.sig === f.sig || JSON.stringify(m.calls) === JSON.stringify(f.calls) || x.sig !== m.sig) same.push(id + '/' + lv + '/' + kind); }
   ok(!same.length, '같은 운동이라도 남·여는 다른 그림(다른 몸·머리·옷), 이상한 성별 값은 남' + (same.length ? ' ✗ ' + same.slice(0, 6).join() : ''));
   // 번갈아 하는 옆모습 동작: 홀수 번(k)에는 반대쪽 팔다리를 그린다(그림이 달라진다). 짝수 번끼리·홀수 번끼리는 같은 그림. 번갈지 않는 동작은 k와 무관
-  const ALT = { deadbug: LVS, bridge: ['hard'], ppt: ['hard'], bear: ['hard'] }, alt = [];
+  const ALT = { deadbug: LVS, hipIR: LVS, bridge: ['hard'], ppt: ['hard'], bear: ['hard'] }, alt = [];
   for (const [id, lv] of COMBOS) for (const kind of ['live', 'thumb']) {
     const k0 = shot({ id, lv, kind }, 1, 0), k1 = shot({ id, lv, kind }, 1, 1), k2 = shot({ id, lv, kind }, 1, 2), k3 = shot({ id, lv, kind }, 1, -3), isAlt = !!ALT[id] && ALT[id].includes(lv);
     if (k2.sig !== k0.sig || k3.sig !== k1.sig || (k1.sig !== k0.sig) !== isAlt || _.moveOf(id, lv, 'm').alt !== isAlt) alt.push(id + '/' + lv + '/' + kind);
   }
-  ok(!alt.length, '번갈아 하는 동작(데드버그 · 한 발 브릿지 · 한 발 떼기 · 손 떼기)은 홀수 번에 반대쪽을 그리고, 나머지는 k와 무관한 그림' + (alt.length ? ' ✗ ' + alt.slice(0, 6).join() : ''));
+  ok(!alt.length, '번갈아 하는 동작(데드버그 · 와이퍼 · 한 발 브릿지 · 한 발 떼기 · 손 떼기)은 홀수 번에 반대쪽을 그리고, 나머지는 k와 무관한 그림' + (alt.length ? ' ✗ ' + alt.slice(0, 6).join() : ''));
   { // 앞·뒷모습에서 한쪽만 적은 팔: 반대쪽은 몸의 가운데를 축으로 한 거울상이라 두 팔이 제 쪽에 있다(몸을 가로지르지 않는다)
     let bad = []; for (const g of GS) for (const t of [0, 1]) { const M = _.moveOf('singleLeg', 'easy', g), q = _.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false).q, cx = (q.s[0] + q.s2[0]) / 2;
       if (!(Math.abs((q.e[0] - cx) + (q.e2[0] - cx)) < 1e-6 && Math.abs((q.wr[0] - cx) + (q.wr2[0] - cx)) < 1e-6 && Math.abs(q.wr[1] - q.wr2[1]) < 1e-6 && q.wr[0] > q.s[0] && q.wr2[0] < q.s2[0] && q.e[0] > cx + 5 && q.e2[0] < cx - 5)) bad.push(g + '/' + t); }
@@ -798,11 +807,30 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   const c = (id, lv) => SC.exAt(id, lv || 'easy').cues, bad = (id, lv) => PA.guide(id, lv || 'easy').bad.map(b => b.text + ' ' + b.fix).join(' / ');
   ok(/카메라 쪽/.test(c('rockback')[0]) && !/반대쪽/.test(c('rockback')[0]), '락백: 뻗는 다리는 카메라 쪽(그림이 보여 주는 쪽)이라고 적혀 있음 — ' + c('rockback')[0]);
   ok(/앞으로/.test(c('singleLeg', 'hard')[1]) && /옆으로/.test(c('singleLeg', 'hard')[1]) && !/뒤/.test(c('singleLeg', 'hard')[1] + SC.exAt('singleLeg', 'hard').reps), '한발 밸런스 발 뻗기: 설명과 반복 안내가 그림처럼 앞·옆만 — ' + c('singleLeg', 'hard')[1]);
-  ok(/반대쪽도/.test(c('hipIR').join()) && !_.POSES.hipIR.alt, '고관절 내회전: 그림은 가까운 무릎만 보여 주고(번갈아 그리지 않음), 반대쪽도 한다는 것은 설명이 말함');
+  ok(/반대쪽도/.test(c('hipIR').join()) && /번갈아/.test(SC.exAt('hipIR', 'easy').reps + SC.exAt('hipIR', 'normal').reps + SC.exAt('hipIR', 'hard').reps) && _.POSES.hipIR.alt === 1, "고관절 내회전: 설명과 반복 안내가 '좌우 번갈아'이고 그림도 번갈아 함(홀수 번에는 반대쪽 무릎)");
   ok(/높게/.test(c('wallSit')[1]) && !/덜 앉|더 내려/.test(bad('wallSit')), '벽 기대 앉기: 설명이 처음엔 높게 앉으라고 하므로 덜 앉은 것을 실수로 보여 주지 않음 — ' + bad('wallSit'));
-  ok(/네발|손은 어깨 아래/.test(c('catCow')[0]) && /^e/.test(String(_.POSES.catCow.steps[0][2][0])) && /손은 어깨 아래/.test(c('bear')[0]) && /^e/.test(String(_.POSES.bear.steps[0][2][0])), '캣카우·베어 플랭크의 첫 줄(손은 어깨 아래)은 번호 점이 짚은 팔에 찍힘');
+  ok(/손은 어깨 아래/.test(c('bear')[0]) && /^e/.test(String(_.POSES.bear.steps[0][2][0])), '베어 플랭크의 첫 줄(손은 어깨 아래)은 번호 점이 짚은 팔에 찍힘');
+  // 캣카우: 그림의 시작 자세(A)는 등을 둥글게 만 것(보통·하드가 '둥글게 만 채 2초'를 여기서 멈춘다). 그래서 첫 줄이 '네발 자세에서 등을 둥글게 말기', 둘째 줄이 '가슴 열기'이고 번호 점 ①은 둥글게 만 등 위에
+  { const J = t => { const M = _.moveOf('catCow', 'easy', 'm'); return _.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false); }, a = J(0), b = J(1), sag = j => j.r[1] - (j.hip[1] + j.c[1]) / 2; // 등 가운데가 골반–목 밑을 잇는 선보다 얼마나 아래인가(+ = 꺾임, − = 둥글게 솟음)
+    ok(/네발/.test(c('catCow')[0]) && /둥글게/.test(c('catCow')[0]) && /가슴/.test(c('catCow')[1]) && !/둥글게/.test(c('catCow')[1]) && sag(a) < -3 && sag(b) > 1 && a.hd[1] > b.hd[1] + 5 && String(_.POSES.catCow.steps[0][2][0]) === 'r' && _.POSES.catCow.steps[0][0] === 0 && SC.exAt('catCow', 'normal').mv.join() === '가슴 열기,등 말기' && /둥글게 만 채/.test(SC.exAt('catCow', 'normal').reps),
+      `캣카우: 첫 줄 = 시작 자세(등을 둥글게 만 것, 등 가운데 ${sag(a).toFixed(1)}) · 둘째 줄 = 가슴 열기(${sag(b).toFixed(1)}) · 번호 점 ①은 둥근 등 위`); }
   ok(/서기/.test(c('hinge')[0]) && /숙이기/.test(c('hinge')[1]) && /서기/.test(c('hinge', 'hard')[0]) && /서기$/.test(c('singleLeg')[0]) && /한발로 서기/.test(c('singleLeg')[1]) && /뒤통수/.test(c('tRot')[0]) && /천장/.test(c('tRot')[1]) && /일직선/.test(c('sidePlank', 'hard')[0]) && /윗다리/.test(c('sidePlank', 'hard')[1]),
     '첫 줄은 시작 자세, 둘째 줄은 움직임(힙힌지: 서기 → 숙이기, 한발 밸런스: 서기 → 한발로, 네발 흉추 회전: 손은 뒤통수에 → 천장으로, 사이드 플랭크 다리 들기: 일직선 → 윗다리)');
+}
+
+// 설명 줄의 지문: 그림 자료(단계의 위치 t · 번호 점의 자리 · 흔한 실수의 글)는 설명의 첫 세 줄을 줄 번호로 가리킨다. 그래서 설명을 고치면 그림 자료도 다시 봐야 한다.
+// (v7 통합 때 설명을 그림보다 나중에 고쳐, 등을 둥글게 만 그림 밑에 '네발 자세'가, 가슴을 연 그림 밑에 '등을 둥글게'가 떴다. 줄 두 개가 서로 바뀌어도 위의 시험들은 모른다)
+// 아래 값이 다르다고 나오면: 그 운동을 실험실(tests/pose-lab.html?mode=teach&ids=…&g=m,f)에서 설명과 나란히 보고, 그림과 맞으면 그 값을 새 값으로 바꾼다
+// 열쇠 = 운동 id(변형 동작은 id@난이도), 값 = 그 설명 첫 세 줄의 지문
+{
+  const print = (id, lv) => require('crypto').createHash('sha256').update(SC.exAt(id, lv).cues.slice(0, 3).join('\n')).digest('hex').slice(0, 6);
+  const CUES = { ppt: '630168', 'ppt@hard': 'fc0159', breath9090: 'b27eb9', hipFlexor: 'bb2a56', bridge: '003162', 'bridge@hard': 'ff2cd0', reverseCrunch: '668a70', deadbug: '5c29ac', birdDog: '61617a', bear: 'dd7abf', 'bear@hard': 'dd93f1',
+    plank: '8d6ba1', 'plank@hard': '7eeab9', sidePlank: 'cb26a4', 'sidePlank@hard': '099912', pallof: '3ce6cf', 'pallof@hard': '0c5ace', catCow: '1dc083', singleLeg: '523408', 'singleLeg@hard': '187cb9', splitSquat: 'fda880', proneY: 'f0e4d5',
+    openBook: '3a7567', hip9090: '89c59e', 'hip9090@hard': 'b87735', wgs: 'a4e7cc', hinge: '6c4a38', 'hinge@hard': '3f38b5', address: '928d2c', wrist: '55dcd1', sideAbd: 'fe84fc', wallSit: '72f9bb', sldl: 'a204c0', rockback: '19d8ad',
+    hipIR: '007043', tRot: 'a44272', child: 'a64697' };
+  const now = {}; for (const id of Object.keys(SC.EX).filter(id => !SC.EX[id].retired)) for (const lv of LVS) { const x = SC.exAt(id, lv); if (lv === 'easy' || x.variant) now[lv === 'easy' ? id : id + '@' + lv] = print(id, lv); }
+  const diff = [...new Set(Object.keys(now).concat(Object.keys(CUES)))].filter(k => now[k] !== CUES[k]);
+  ok(Object.keys(now).length === 37 && !diff.length, '설명 줄이 그림을 확인한 때 그대로임(운동·변형 37가지)' + (diff.length ? ' ✗ 설명이 바뀐 운동: ' + diff.map(k => `${k} → '${now[k] || '없음'}'`).join(', ') + ' — 그림(단계 · 번호 점 · 실수 글)과 맞는지 보고 지문을 고쳐요' : ''));
 }
 
 ok(guideThrew === 0, 'guide()는 한 번도 throw하지 않음: ' + guideThrew);
