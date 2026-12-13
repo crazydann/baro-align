@@ -63,6 +63,8 @@ window.PoseArt = (() => {
        id: {
          view: 'side'(기본) | 'front' | 'back',   pitch: 0.2      // 앞·뒷모습에서 카메라가 내려다보는 정도(카메라 쪽 1만큼 = 화면 아래로 pitch)
          skew: [옆, 위],                          // 옆모습에서만: 깊이가 있는 관절을 깊이 1마다 그만큼 비스듬히 옮겨 그린다(아래 '옆모습의 깊이')
+         near: 1.6,                               // 앞·뒷모습에서만: 원근을 그 배율만큼 세게(카메라 쪽으로 내민 팔과 주먹이 다가올수록 더 크게). 비우면 1
+         drop: 'wr+wr2',                          // 앞·뒷모습에서만: 그 부위 바로 밑의 바닥에 그림자를 따로 떨어뜨린다(카메라 쪽으로 내민 손이 발보다 얼마나 앞에 있는지 바닥에서 읽힌다)
          A: { … }, B: { … },                      // 시작 자세, 끝 자세. B에는 A와 달라지는 것만
          keys: [[t, { … }], …],                   // 중간 자세(곧게 가지 않는 동작). 그 시각의 A·B 사이 값에 덮어쓴다
          order: 'aF lF T lN H aN',                // 겹치는 순서(먼저 적은 것이 뒤). T 몸통, H 머리, a 팔, l 다리. 앞·뒷모습은 비우면 깊이 순
@@ -123,10 +125,12 @@ window.PoseArt = (() => {
        arrow: 'k' | ['hip', 'c'] | { j: 'wr', off: 8, side: -1, ahead: 0 }   그 관절이 지나는 길을 옆으로 off만큼 띄워 그린다(2개까지, side: -1 = 반대편).
                                                                      ahead = 움직이는 방향으로 앞세운 만큼(음수면 뒤에서 미는 자리). 몸에 가리지 않는 빈 곳에 놓는다
                                                                      span: [0.5, 1] = 그 시각 사이에 지나는 길만 그린다(여러 단계로 움직이는 동작)
+                                                                     grow: 1.8 = 머리 쪽으로 갈수록 그 배율까지 굵어진다(카메라 쪽으로 다가오는 움직임: 화면의 '아래로'와 헷갈리지 않게)
               { j: 'hip', turn: 80, from: 200, r: 10 }               제자리에서 도는 움직임: 그 관절을 중심으로 from도에서 turn도만큼 도는 화살표
-              0                                                      화살표 없음. (카메라 쪽으로 미는 동작은 화살표 대신 yaw로 몸을 비스듬히 돌려 옆으로 펼쳐 보인다)
+              0                                                      화살표 없음. (카메라 쪽으로 미는 동작은 화면에서 '옆으로'나 '아래로'로 읽히기 쉽다: 몸을 조금만 돌리고(yaw) grow·near·drop으로 보여 준다 → pallof)
                                                                      화살표가 몸이나 소품(밴드)과 한 줄로 겹치면 방향이 거꾸로 읽힌다: 빈 곳으로 띄우고(off·side), 밴드와는 엇갈리게
        glow: { hipflex: 'N' | 'F' | 'R' | 'L' | 'B' | 부위 | 0 }     그 부위의 빛을 어느 쪽 팔다리에 둘지(N·R = 가까운·오른쪽, F·L = 먼·왼쪽, B = 양쪽), 또는 어디에(부위), 0이면 끔
+                                                                     [부위, 부위] = 두 곳에(양쪽 빛의 자리를 손수 정할 때: 부위마다 ['w', 7.5, -1.5]처럼 적는다)
        level: 1 | 0                                                  골반 수평선을 켜고 끔. 켜 둔 운동은 단계별 보기(step)에서 표시를 꺼도 수평선만은 그린다
 
      ■ 소품 (모두 매트 위에 더 그린다)
@@ -442,15 +446,19 @@ window.PoseArt = (() => {
      ################################################################## */
   const FRONTSIDE = {
     // 팔로프 프레스: 카메라를 보고 서서, 옆(화면 왼쪽 벽의 고리)에 건 밴드를 가슴 앞에서 두 손으로 잡고 앞(카메라 쪽)으로 팔이 다 펴질 때까지 민다. 몸통은 그대로
-    // 밴드(옆에서 온다)와 미는 방향(앞)은 직각이어야 '돌아가지 않게 버티는' 운동이 된다. 몸만 돌려 낮은 카메라로 보면 둘이 화면에서 한 줄로 겹쳐
-    // '벽 반대쪽으로 당기기'처럼 보이므로: 몸은 24도만 돌리고(yaw) 카메라를 높여(pitch) 앞으로 미는 손이 화면 오른쪽 아래로 나가게 한다. 밴드는 가로로 남아 둘이 엇갈린다
+    // 밴드(옆에서 온다)와 미는 방향(앞)은 직각이어야 '돌아가지 않게 버티는' 운동이 된다. 그런데 카메라 쪽으로 미는 손은 화면에서 갈 곳이 마땅치 않다:
+    //   몸을 많이 돌리고 낮은 카메라로 보면 → 손이 밴드와 한 줄로 옆으로 가서 '벽 반대쪽으로 당기기'처럼 보이고,
+    //   카메라를 높이면(pitch 0.44) → 손이 허리띠 높이까지 내려가 '아래로 누르기'처럼 보인다(몸은 내려다본 모양이 아니라서 아래 = 아래로 읽힌다).
+    // 그래서 손은 화면에서도 가슴 높이에 두고(pitch 0.2, 몸은 18도만 돌린다: 손이 오른쪽으로 7·아래로 3쯤만 간다) '앞으로'는 다른 것으로 보여 준다:
+    //   · 다가오는 팔과 주먹이 커진다(near) · 카메라를 향한 팔의 주먹은 손목 자리에 겹쳐 그려져 팔이 짧아 보인다 · 손 밑의 바닥(발 앞)에 그림자가 따로 떨어진다(drop)
+    //   · 화살표는 머리 쪽으로 굵어진다(grow) · 고리는 손과 같은 가슴 높이에 있어 밴드는 가로로 남는다
     pallof: {
-      view: 'front', pitch: 0.44, mx: 104,
-      A: { hip: [104, 66.5], yaw: 24, face: [0.26, 0], aR: { to: [106.7, 47.5, 9], pole: 125 }, lR: { to: [113, 'ank', 0] } },
+      view: 'front', pitch: 0.2, near: 1.6, mx: 104, drop: 'wr+wr2',
+      A: { hip: [104, 66.5], yaw: 18, face: [0.2, 0], aR: { to: [106.7, 47.5, 9], pole: 125 }, lR: { to: [113, 'ank', 0] } },
       B: { aR: { to: [106.7, 46.5, 31.2], pole: 140 } },
-      props: [['wall', { x: 60, side: -1 }], ['band', { from: [60, 54], to: 'wr2', hold: ['aL', 'aR'] }]],
-      marks: { arrow: { j: 'wr', off: 8.5 }, glow: { oblique: 'B', abs: 0 } },
-      steps: [[0, 0, ['wr2', -14, -9]], [1, 1, ['r', 15, 0]], [1, 2, ['wr', 13, 4]]],
+      props: [['wall', { x: 60, side: -1 }], ['band', { from: [60, 50.5], to: 'wr2', hold: ['aL', 'aR'] }]],
+      marks: { arrow: { j: 'wr', off: 9, ahead: 8, grow: 1.8 }, glow: { oblique: [['w', 7.5, -1.5], ['w', -7.5, -1.5]], abs: 0 } }, // 빛은 허리띠 바로 위의 양 옆구리에: 더 위에 두면 그 앞으로 내민 주먹을 물들인다
+      steps: [[0, 0, ['wr2', -14, -9]], [1, 1, ['w', -14, 1]], [1, 2, ['wr', 13, 4]]], // 둘째 점은 몸통(허리) 옆에: 가슴 앞에 두면 내민 주먹을 가린다
       bad: [
         { key: 'rotate', text: '몸통이 밴드 쪽으로 돌아가요', fix: '배에 힘을 주고 가슴이 정면을 보게 버텨요', pose: { tw: -48, sp: [90, 91, 93, 90, 90], aR: { to: [99, 46, 26], pole: 140 }, aL: { to: [90, 46, 21], pole: -140 }, face: [-0.4, 0] }, red: 'r+c', x: ['s', 9, -6] },
         { key: 'level', text: '어깨가 기울었어요', fix: '양 어깨를 수평으로 맞춰요', pose: { sp: [90, 85, 73, 83, 88] }, red: 's2', x: ['s2', -9, -7] }
@@ -471,15 +479,17 @@ window.PoseArt = (() => {
         { key: 'lean', text: '상체가 옆으로 기울었어요', fix: '정수리를 위로 뽑아 어깨를 수평으로 맞춰요', pose: { sp: [92, 101, 106, 100, 96] }, red: 'c', x: ['s2', -9, -6] }
       ],
       // 발 뻗기: 한 발로 선 채 든 발을 앞(0.42)으로 뻗었다가 바닥 위를 스치듯 옆(1)으로 돌린다. 끝 자세가 옆이라 멈춘 그림 한 장도 '한 발로 서서 옆으로 뻗은 것'으로 읽힌다
+      // 끝 자세의 다리는 '화면과 나란한 옆'이다(d: -20). 몸을 25도 돌려 세웠으므로 몸으로 치면 옆에서 30도쯤 앞이다. 몸의 정확한 옆(d: 0)으로 뻗으면 그 발은 카메라 쪽으로 17만큼 다가와
+      // 높은 카메라(pitch)에서는 화면에서 그만큼 내려가고, 떠 있는 발이 선 발과 같은 높이의 '바닥을 디딘 발'로 보인다. 그래서 화면에서도 선 발보다 12 넘게 높이 남도록 깊이를 없앤다
       // (설명은 앞·옆·뒤이지만 뒤로 뻗은 발은 뒤에서 보면 카메라 쪽으로 와서 선 발 옆에 디딘 것처럼 보인다. 그림은 앞과 옆만 보여 준다)
       // 발은 바닥에 닿지 않는다: 선 발보다 10쯤 높이 띄우고, 그 밑 바닥에는 떨어진 그림자가 따로 생긴다(contactShadow). 바닥이 넓게 보이도록 카메라를 높인다(pitch)
-      hard: { pitch: 0.48, A: { hip: [97, 66.6], aR: [296, 284], lR: { a: [279, 266], d: [-68, 14] } }, B: { lR: { a: [308, 307], d: [0, 4] } },
-        keys: [[0.42, { lR: { a: [274, 273], d: [-38, -36] } }], [0.72, { lR: { a: [297, 296], d: [-27, -25] } }]], // 0.72 = 앞과 옆 사이: 발이 같은 높이로 반원을 그리게(곧게 이으면 가운데에서 바닥 쪽으로 처진다)
+      hard: { pitch: 0.48, A: { hip: [97, 66.6], aR: [296, 284], lR: { a: [279, 266], d: [-68, 14] } }, B: { lR: { a: [310, 309], d: [-20, -20] } },
+        keys: [[0.42, { lR: { a: [274, 273], d: [-38, -36] } }], [0.72, { lR: { a: [298, 297], d: [-29, -27] } }]], // 0.72 = 앞과 옆 사이: 발이 같은 높이로 반원을 그리게(곧게 이으면 가운데에서 바닥 쪽으로 처진다)
         marks: { arrow: { j: 'an', span: [0.42, 1], off: 5 }, glow: { glute: 'L', abs: 0 }, level: 1 },
         steps: [[0, 0, ['an2', -11, -3]], [1, 1, ['an', 10, 0]], [1, 2, ['h1', 13, -2]]],
         bad: [
-          { key: 'drop', text: '든 쪽 골반이 떨어졌어요', fix: '골반이 수평인 만큼만 뻗고 선 다리 엉덩이에 힘을 줘요', pose: { hip: [95, 67], sp: [72, 88, 99, 94, 90], lR: { a: [304, 303], d: [0, 4] } }, red: 'h1', x: ['h1', 12, -3] },
-          { key: 'lean', text: '상체가 옆으로 기울었어요', fix: '발을 덜 뻗고 어깨를 수평으로 맞춰요', pose: { sp: [92, 101, 108, 100, 96], lR: { a: [314, 313], d: [0, 4] } }, red: 'c', x: ['s2', -9, -6] }
+          { key: 'drop', text: '든 쪽 골반이 떨어졌어요', fix: '골반이 수평인 만큼만 뻗고 선 다리 엉덩이에 힘을 줘요', pose: { hip: [95, 67], sp: [72, 88, 99, 94, 90], lR: { a: [309, 308], d: [-20, -20] } }, red: 'h1', x: ['h1', 12, -3] },
+          { key: 'lean', text: '상체가 옆으로 기울었어요', fix: '발을 덜 뻗고 어깨를 수평으로 맞춰요', pose: { sp: [92, 101, 108, 100, 96], lR: { a: [316, 315], d: [-20, -20] } }, red: 'c', x: ['s2', -9, -6] }
         ] }
     },
     // 옆으로 누워 다리 들기: 카메라를 보고 옆으로 눕는다(머리가 왼쪽). 아래 팔은 머리 밑에 길게, 위 손은 골반에. 아래 무릎은 살짝 굽히고 위 다리를 편 채 든다
@@ -618,7 +628,7 @@ window.PoseArt = (() => {
   // over = 흔한 실수 자세: 끝 자세(from이 0이면 시작 자세)에 덮어쓴 한 장으로 멈춰 있는 동작을 만든다
   function compile(P, g, over, from) {
     const R = RIG[g], fr = P.view === 'front' || P.view === 'back';
-    const st = { pin: null, ik: {}, bend: {}, flat: {}, reach: {}, z: {}, auto: {}, front: fr, back: P.view === 'back', pitch: fr ? (P.pitch == null ? 0.2 : +P.pitch) : 0, mx: P.mx == null ? CX : P.mx, skew: !fr && P.skew ? P.skew : null }, v0 = new Array(NV).fill(0);
+    const st = { pin: null, ik: {}, bend: {}, flat: {}, reach: {}, z: {}, auto: {}, front: fr, back: P.view === 'back', pitch: fr ? (P.pitch == null ? 0.2 : +P.pitch) : 0, near: fr && P.near > 0 ? +P.near : 1, mx: P.mx == null ? CX : P.mx, skew: !fr && P.skew ? P.skew : null }, v0 = new Array(NV).fill(0);
     v0[0] = CX; v0[1] = FLOOR - 53.8 * R.s; (fr ? [90, 90, 90, 90, 90] : [88, 91, 89, 80, 90]).forEach((a, i) => { v0[2 + i] = a; });
     for (const [kind, o] of P.props || []) if (kind === 'wall' && !fr) st.wall = [posOf(R, [o.x, FLOOR])[0], o.side < 0 ? -1 : 1]; // 옆모습의 벽: 벽에 기댄 머리의 포니테일이 벽을 뚫지 않게 풀이에 알려 둔다
     for (const n in LIMB) { v0[LIMB[n]] = 270; v0[LIMB[n] + 1] = 270; v0[LIMB[n] + 2] = NaN; }
@@ -734,13 +744,17 @@ window.PoseArt = (() => {
       J.q = J._q ? Object.assign({}, J, J._q) : J; J.zd = Z; // zd = 각도로 적은 팔다리의 깊이(카메라 쪽 +): 가까이 온 손·발을 조금 크게 그릴 때 쓴다
     }
     // 손·발 방향: 비웠으면 아래팔을 따르고, 발은 정강이와 직각(앞·뒷모습의 발은 비우면 발끝이 카메라 쪽: NaN으로 둔다)
-    const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 3;
-    const end = (n, s, m, e, foot) => { const a = v[LIMB[n] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); return foot ? NaN : far(J[m], J[e]) ? ang(J[m], J[e]) : ang(J[s], J[e]); };
+    // 앞·뒷모습의 손: 아래팔이 카메라 쪽을 향해 화면에서 점처럼 짧아지면(3 아래) 그 방향은 믿을 수 없으므로 어깨 → 손목 방향을 쓴다. 3~8 사이에서는 둘을 섞어 넘어가는 순간 손이 홱 돌지 않게 한다
+    const end = (n, s, m, e, foot) => {
+      const a = v[LIMB[n] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); if (foot) return NaN;
+      const w = clamp((Math.hypot(J[m][0] - J[e][0], J[m][1] - J[e][1]) - 3) / 5, 0, 1), k = w * w * (3 - 2 * w), a1 = ang(J[m], J[e]), a2 = ang(J[s], J[e]); if (k >= 1) return a1; if (k <= 0) return a2;
+      return Math.atan2(Math.sin(a1 * RAD) * k + Math.sin(a2 * RAD) * (1 - k), Math.cos(a1 * RAD) * k + Math.cos(a2 * RAD) * (1 - k)) / RAD;
+    };
     J.hN = end('aN', 's', 'e', 'wr'); J.hF = end('aF', 's2', 'e2', 'wr2'); J.fN = end('lN', 'h1', 'k', 'an', 1); J.fF = end('lF', 'h2', 'k2', 'an2', 1);
     J.tN = v[LIMB.lN + 3] || 0; J.tF = v[LIMB.lF + 3] || 0;
     J.flatN = st.flat[src('aN')]; J.flatF = st.flat[src('aF')];
     J.wall = st.wall || null;
-    J.d0 = d0; J.d1 = d1; J.d2 = d2; J.fr = fr; J.back = st.back; J.tw = [Math.cos((v[33] + v[38]) * RAD), Math.cos((v[34] + v[38]) * RAD)]; J.face = [v[36], v[37]];
+    J.d0 = d0; J.d1 = d1; J.d2 = d2; J.fr = fr; J.back = st.back; J.near = st.near; J.tw = [Math.cos((v[33] + v[38]) * RAD), Math.cos((v[34] + v[38]) * RAD)]; J.face = [v[36], v[37]];
     return J;
   }
   // 그 운동(그 난이도)의 자세 표. 변형 동작(이름이 달라지는 하드 등)은 그 난이도 칸에 적은 것을 기본 칸에 덮어쓴다
@@ -789,6 +803,7 @@ window.PoseArt = (() => {
         if (z && FLOOR - J.q[k][1] < (p && k[0] === 'a' && k[1] === 'n' ? 34 : 9)) { d0 = Math.min(d0, z); d1 = Math.max(d1, z + (k[0] === 'w' && k[1] ? 3.5 : k[0] === 'a' ? (p ? 2 : 4.5) : 0)); } // 카메라 쪽 바닥을 짚은 손·디딘 발은 손끝·신발 앞코만큼 더 내려온다(작은 그림에서 잘리지 않게). 앞·뒷모습의 든 발은 그 밑에 떨어지는 그림자까지 매트 위에
       }
       x0 = Math.min(x0, J.hd[0] - (M.st.front ? 11 : 14)); x1 = Math.max(x1, J.hd[0] + (M.st.front ? 11 : 14)); y0 = Math.min(y0, J.hd[1] - 13); // 머리는 챙까지 넉넉히
+      if (M.P.drop && M.st.front) { const a = at(J, M.P.drop), q = a && at(J.q, M.P.drop); if (q) d1 = Math.max(d1, a[1] - q[1] + 2.4); } // 내민 손 밑에 떨어지는 그림자까지 매트 위에
       if (M.R.f) for (const q of (M.st.back ? ponyBack(J) : M.st.front ? ponyFront(J) : ponyNodes(J))) inc(q, 3);
       for (const [kind, o] of M.P.props || []) if (kind === 'stick' && o.ext && typeof o.b === 'string') { // 쥐고 휘두르는 막대·채의 끝도 그림 안에(바닥을 짚은 채 끝만큼 바닥도 넓게). fit = 그 길이의 얼마까지를 범위로 칠지: 채 끝이 위 여백에 걸치는 만큼은 사람을 키운다
         const a = at(J, o.a), b = at(J, o.b), u = a && b && dir(ang(a, b)), l = o.ext[1] + (o.club ? 4 : 0), e = u && add(b, u, l);
@@ -1132,10 +1147,11 @@ window.PoseArt = (() => {
     const f = R.f, Kc = R.K, Bd = R.B, [sk, skD, skL] = Kc.skin, [tp, tpD, tpL] = Kc.top, [bt, btD, btL] = Kc.bot, [tr, trD] = Kc.trim, Ar = Bd.arm, Sv = Bd.slv, shade = lod > 0;
     // 먼 쪽 톤(far): 0 = 밝은 쪽, 1 = 한 톤 어두운 먼 쪽. 사이 값이면 그만큼 섞는다(앞·뒷모습에서 팔다리가 뒤로 넘어갈 때 톤이 튀지 않게)
     // 손: 바닥을 짚으면 손바닥이 바닥에 닿은 납작한 모양, 아니면 골퍼와 같은 둥근 손등 + 엄지. k = 원근 배율
-    const hand = (P, a, flat, far, k = 1) => {
+    // fs = 아래팔이 화면에서 짧아 보이는 비율(앞·뒷모습): 카메라 쪽을 향한 팔의 주먹은 손목 앞에 있으므로 화면에서는 손목 자리에 겹쳐 놓인다(1이면 아래팔 끝에 이어진 보통 손)
+    const hand = (P, a, flat, far, k = 1, fs = 1) => {
       far = +far || 0; const r = Bd.hand, col = mix(sk, skD, far);
       if (flat == null) flat = FLOOR - P[1] < R.h.wrist + 1 && Math.abs(Math.sin(a * RAD)) < 0.35;
-      c.save(); c.translate(P[0], P[1]); c.rotate(-a * RAD); if (k !== 1) c.scale(k, k);
+      c.save(); c.translate(P[0], P[1]); c.rotate(-a * RAD); if (k !== 1) c.scale(k, k); if (fs < 1 && !flat) c.translate(-r * 1.05 * (1 - fs), 0);
       c.beginPath();
       if (flat) { const q = Ar[3]; c.moveTo(-0.6, -q * 0.75); c.quadraticCurveTo(2.6, -q * 0.95, 4.6, -q * 0.3); c.quadraticCurveTo(6.6, q * 0.2, 7.3, q * 0.55); c.quadraticCurveTo(7.9, q + 0.15, 6.9, q + 0.15); c.lineTo(-0.4, q + 0.15); c.closePath(); }
       else { c.ellipse(r * 1.05, 0, r * 1.12, r * 0.9, 0, 0, TAU); c.moveTo(r * 1.56, -r * 1.01); c.ellipse(r * 1.03, -r * 0.82, r * 0.56, r * 0.4, -0.35, 0, TAU); }
@@ -1147,11 +1163,11 @@ window.PoseArt = (() => {
       c.restore();
     };
     // 팔: 살 → 반소매 → 소매 끝 띠 → 손. 먼 팔은 한 톤 어둡게. ks = 원근 배율 [어깨, 팔꿈치, 손목](앞·뒷모습)
-    const arm = (S, E, Wr, ha, flat, far, ks) => {
+    const arm = (S, E, Wr, ha, flat, far, ks, fs) => {
       const fa = mid(E, Wr, 0.38), rs = ks ? [Ar[0] * ks[0], Ar[1] * ks[1], Ar[2] * lerp(ks[1], ks[2], 0.38), Ar[3] * ks[2]] : Ar, sr = ks ? [Sv[0] * ks[0], Sv[1] * lerp(ks[0], ks[1], Sv[2])] : Sv;
       far = +far || 0; const dim = far > 0.97;
       if (dim) tube(c, [S, E, fa, Wr], rs, skD, lw); else celTube(c, [S, E, fa, Wr], rs, mix(sk, skD, far), shade && skD, lw, 3, 0, lod > 1 && mix(skL, skD, far));
-      hand(Wr, ha, flat, far, ks ? ks[2] : 1);
+      hand(Wr, ha, flat, far, ks ? ks[2] : 1, fs);
       const se = mid(S, E, Sv[2]), n = nrm(S, E), d = [n[1], -n[0]], s0 = add(se, d, -1.2);
       if (dim) tube(c, [S, se], sr, tpD, lw, 1); else celTube(c, [S, se], sr, mix(tp, tpD, far), shade && tpD, lw, 1, 0, lod > 1 && mix(tpL, tpD, far));
       c.fillStyle = mix(tr, trD, far); c.beginPath(); seg(c, s0, se, sr[1], sr[1], 0, 0); c.fill();
@@ -1273,7 +1289,7 @@ window.PoseArt = (() => {
   // 앞모습·뒷모습: 어깨 둘·고관절 둘. 몸통은 척추를 따라 좌우로 휘고, 팔다리는 카메라에 가까울수록 조금 굵게, 겹치는 순서는 깊이 순
   function drawFront(c, J, M, lw, lod) {
     const R = M.R, f = R.f, Kc = R.K, Bd = R.B, F = Bd.fw, [tp, tpD, tpL] = Kc.top, [bt, btD] = Kc.bot, [tr, trD] = Kc.trim, [, skD] = Kc.skin, Kt = kit(c, R, lw, lod), back = J.back, shade = lod > 0;
-    const d0 = J.d0, d1 = J.d1, d2 = J.d2, n0 = ant(d0), n1 = ant(d1), n2 = ant(d2), pk = p => 1 + clamp(p[2] || 0, -40, 50) / PD;
+    const d0 = J.d0, d1 = J.d1, d2 = J.d2, n0 = ant(d0), n1 = ant(d1), n2 = ant(d2), pk = p => 1 + clamp(p[2] || 0, -40, 50) / PD * (J.near || 1);
     const wt = Math.max(0.5, Math.abs(J.tw[0])), wp = Math.max(0.55, Math.abs(J.tw[1])); // 돌린 만큼 어깨·골반이 좁아 보인다
     c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK;
     // 골반: 허리띠 아래에서 두 고관절을 감싼다. 옆 선은 허벅지 뿌리의 바깥 가장자리와 딱 이어지게 고관절 자리에서 잰다(몸을 돌려도 어긋나지 않게)
@@ -1316,7 +1332,8 @@ window.PoseArt = (() => {
     const sht = f ? [F.leg[0] + 0.45, lerp(F.leg[0], F.leg[1], Bd.sht[2]) + 0.5, Bd.sht[2]] : null, cam = a => (a === a ? 0 : back ? 2 : 1);
     // 제 뿌리보다 뒤로 간 팔다리는 한 톤 어둡게. 문턱에서 단번에 바꾸면 움직이는 도중에 색이 튀므로 깊이 8~20(다리)·3~11(팔)에 걸쳐 조금씩 섞는다
     const legP = (H, Kn, A, fa, toe) => () => { const z = (Kn[2] + A[2]) / 2 - H[2]; Kt.leg(H, Kn, A, fa, toe, clamp((-z - 8) / 12, 0, 1), F.leg, { open: 1, cam: cam(fa), ks: [pk(H), pk(Kn), pk(A)], sht }); };
-    const armP = (S, E, Wr, ha, flat) => () => Kt.arm(S, E, Wr, ha, !!flat, clamp((S[2] - (E[2] + Wr[2]) / 2 - 3) / 8, 0, 1), [pk(S), pk(E), pk(Wr)]);
+    const fsh = (E, Wr) => clamp(Math.hypot(Wr[0] - E[0], Wr[1] - E[1]) / R.L.fa * 1.15, 0.1, 1); // 아래팔이 화면에서 짧아 보이는 비율: 카메라 쪽으로 뻗은 팔의 주먹을 손목 자리에 겹쳐 그린다
+    const armP = (S, E, Wr, ha, flat) => () => Kt.arm(S, E, Wr, ha, !!flat, clamp((S[2] - (E[2] + Wr[2]) / 2 - 3) / 8, 0, 1), [pk(S), pk(E), pk(Wr)], fsh(E, Wr));
     const parts = {
       aN: armP(J.s, J.e, J.wr, J.hN, J.flatN), aF: armP(J.s2, J.e2, J.wr2, J.hF, J.flatF), lN: legP(J.h1, J.k, J.an, J.fN, J.tN), lF: legP(J.h2, J.k2, J.an2, J.fF, J.tF),
       T: torso, H: () => (back ? headBack : headFront)(c, J, R, lw, lod)
@@ -1328,11 +1345,11 @@ window.PoseArt = (() => {
       order = ['lF', 'lN', 'T', 'H', 'aF', 'aN'].sort((a, b) => Z[a] - Z[b]);
     }
     for (const k of order) if (parts[k]) parts[k]();
-    return { aN: () => Kt.hand(J.wr, J.hN, !!J.flatN, 0, pk(J.wr)), aF: () => Kt.hand(J.wr2, J.hF, !!J.flatF, 0, pk(J.wr2)) };
+    return { aN: () => Kt.hand(J.wr, J.hN, !!J.flatN, 0, pk(J.wr), fsh(J.e, J.wr)), aF: () => Kt.hand(J.wr2, J.hF, !!J.flatF, 0, pk(J.wr2), fsh(J.e2, J.wr2)) };
   }
   const drawFigure = (c, J, M, lw, lod) => (J.fr ? drawFront : drawSide)(c, J, M, lw, lod);
   // 몸이 바닥에 드리우는 부드러운 그림자: 바닥 가까이 있는 마디 밑에만 (앞·뒷모습은 눕히기 전의 높이로 재고, 눕힌 자리에 그린다)
-  function contactShadow(c, J, col) {
+  function contactShadow(c, J, col, drop) {
     c.fillStyle = col; c.beginPath(); const Q = J.q;
     const one = (k, r, p, dx) => { const q = Q[k], oy = J[k][1] - q[1], ox = J[k][0] - q[0], y = p ? p[1] - oy : q[1], h = FLOOR - y - r; if (h < 3.5) { const kk = 1 - Math.max(0, h) / 3.5, rx = (r + 3.5) * (0.4 + 0.6 * kk), x = (p ? p[0] : q[0] + ox) + (dx || 0), fy = FLOOR + 0.9 + oy; c.moveTo(x + rx, fy); c.ellipse(x, fy, rx, 1.5 * kk + 0.2, 0, 0, TAU); } }; // 옆모습에서 그림 자리를 옮긴 관절(J ≠ J.q)은 높이는 진짜 자리로 재고 그림자는 그린 자리 밑에
     for (const k of ['hip', 'w', 'r', 'c', 'e', 'wr', 'e2', 'wr2', 'k', 'k2']) one(k, 4);
@@ -1347,6 +1364,9 @@ window.PoseArt = (() => {
         const u = h / 50, on = clamp((h - 2) / 4, 0, 1), fy = FLOOR + 0.9 + J[k][1] - q[1];
         c.globalAlpha = on * (0.9 - 0.5 * u); c.beginPath(); c.ellipse(J[k][0], fy, 4.8 * (1 - 0.4 * u), 1.35 * (1 - 0.35 * u), 0, 0, TAU); c.fill();
       }
+      // 카메라 쪽으로 내민 손(자세 표의 drop): 그 손 바로 밑의 바닥에 그림자를 따로 떨어뜨린다 → 손이 발보다 얼마나 앞에 나와 있는지 바닥에서 읽힌다
+      const p = drop ? at(J, drop) : null, q = p && at(Q, drop);
+      if (q) { const z = p[1] - q[1], on = clamp((z - 1.5) / 3, 0, 1); c.globalAlpha = 0.85 * on; c.beginPath(); c.ellipse(p[0], FLOOR + 0.9 + z, 6.6, 1.75, 0, 0, TAU); c.fill(); }
       c.globalAlpha = 1;
     }
   }
@@ -1491,18 +1511,25 @@ window.PoseArt = (() => {
       if (a.turn) { const p = Jm[a.j], r = a.r || 10, pts = []; for (let i = 0; i <= 8; i++) { const q = ((a.from || 0) + a.turn * i / 8) * RAD; pts.push([p[0] + Math.cos(q) * r, p[1] - Math.sin(q) * r]); } out.push({ pts }); continue; }
       let pts = Js.map(J => J[a.j]); if (a.span) { pts = []; for (let i = 0; i <= N; i++) pts.push(solve(M, vecAt(M.keys, lerp(a.span[0], a.span[1], i / N), new Array(NV)), swap)[a.j]); } // span = 길의 일부만(시각 t의 범위)
       const A0 = pts[0], B0 = pts[N], m = mid(A0, B0); let ux = B0[0] - A0[0], uy = B0[1] - A0[1]; const cl = Math.hypot(ux, uy); if (cl < 0.8) continue; ux /= cl; uy /= cl;
-      if (!a.span && len(a.j) < 12) { const h = Math.max(4.8, cl / 2 + 1.5); pts = [add(m, [ux, uy], -h), m, add(m, [ux, uy], h)]; } // 조금만 움직이는 관절: 방향이 보이게 곧은 화살표로
+      if (!a.span && len(a.j) < 12) { const h = Math.max(4.8, cl / 2 + 1.5) * (a.grow > 1 ? 1.45 : 1); pts = [add(m, [ux, uy], -h), m, add(m, [ux, uy], h)]; } // 조금만 움직이는 관절: 방향이 보이게 곧은 화살표로
       const off = a.off == null ? 6.5 : a.off, sg = ((m[0] - ctr[0]) * -uy + (m[1] - ctr[1]) * ux >= 0 ? 1 : -1) * (a.side || 1); // 몸의 바깥쪽으로 띄운다
       const ah = a.ahead || 0; // ahead = 길을 움직이는 방향으로 앞세운다(음수면 뒤에서 미는 자리). 몸에 가리지 않는 빈 곳에 두려고
-      out.push({ pts: pts.map(p => [p[0] - uy * off * sg + ux * ah, p[1] + ux * off * sg + uy * ah]) });
+      out.push({ pts: pts.map(p => [p[0] - uy * off * sg + ux * ah, p[1] + ux * off * sg + uy * ah]), grow: a.grow });
     }
     return out;
   }
-  function drawArrow(c, a, C, k) { // k = 굵기(틀 단위)
-    const p = a.pts, n = p.length - 1, T = p[n]; let dx = T[0] - p[n - 1][0], dy = T[1] - p[n - 1][1]; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
-    const hl = k * 2.9, hw = k * 1.9, B = [T[0] - dx * hl, T[1] - dy * hl], q = p.filter((v, i) => i < n && Math.hypot(v[0] - T[0], v[1] - T[1]) > hl); q.push([T[0] - dx * hl * 0.9, T[1] - dy * hl * 0.9]);
-    const line = () => { c.beginPath(); if (q.length > 1) curve(c, q, 0, q.length - 1, 1); }, head = g => { c.beginPath(); c.moveTo(T[0] + dx * g * 1.7, T[1] + dy * g * 1.7); c.lineTo(B[0] - dy * (hw + g) - dx * g, B[1] + dx * (hw + g) - dy * g); c.lineTo(B[0] + dy * (hw + g) - dx * g, B[1] - dx * (hw + g) - dy * g); c.closePath(); };
+  function drawArrow(c, a, C, k) { // k = 굵기(틀 단위). a.grow = 머리 쪽으로 갈수록 굵어지는 배율(카메라 쪽으로 다가오는 움직임: 멀리서 가늘게 시작해 눈앞에서 굵게 끝난다)
+    const p = a.pts, n = p.length - 1, T = p[n], gw = a.grow > 1 ? a.grow : 1, kh = k * gw; let dx = T[0] - p[n - 1][0], dy = T[1] - p[n - 1][1]; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    const hl = kh * (gw > 1 ? 2.3 : 2.9), hw = kh * 1.9, B = [T[0] - dx * hl, T[1] - dy * hl], q = p.filter((v, i) => i < n && Math.hypot(v[0] - T[0], v[1] - T[1]) > hl); q.push([T[0] - dx * hl * 0.9, T[1] - dy * hl * 0.9]);
+    const head = g => { c.beginPath(); c.moveTo(T[0] + dx * g * 1.7, T[1] + dy * g * 1.7); c.lineTo(B[0] - dy * (hw + g) - dx * g, B[1] + dx * (hw + g) - dy * g); c.lineTo(B[0] + dy * (hw + g) - dx * g, B[1] - dx * (hw + g) - dy * g); c.closePath(); };
     c.lineCap = c.lineJoin = 'round';
+    if (gw > 1 && q.length > 1) { // 굵어지는 자루: 길 양옆으로 반 굵기만큼 띄운 두 줄 사이를 칠한다(꼬리 0.4배 → 머리 gw배)
+      const m = q.length - 1, L = [], R2 = []; for (let i = 0; i <= m; i++) { const nn = nrm(q[Math.max(0, i - 1)], q[Math.min(m, i + 1)]), w = k * lerp(0.4, gw, i / m) / 2; L.push(add(q[i], nn, w)); R2.push(add(q[i], nn, -w)); }
+      const shaft = () => { c.beginPath(); curve(c, L, 0, m, 1); c.lineTo(R2[m][0], R2[m][1]); curve(c, R2, m, 0); c.closePath(); };
+      c.strokeStyle = c.fillStyle = C.edge; c.lineWidth = k * 0.84; shaft(); c.fill(); c.stroke(); head(k * 0.42); c.fill();
+      c.fillStyle = C.arrow; shaft(); c.fill(); head(0); c.fill(); return;
+    }
+    const line = () => { c.beginPath(); if (q.length > 1) curve(c, q, 0, q.length - 1, 1); };
     c.strokeStyle = C.edge; c.lineWidth = k * 1.84; line(); c.stroke(); c.fillStyle = C.edge; head(k * 0.42); c.fill();
     c.strokeStyle = C.arrow; c.lineWidth = k; line(); c.stroke(); c.fillStyle = C.arrow; head(0); c.fill();
   }
@@ -1524,7 +1551,7 @@ window.PoseArt = (() => {
     const ov = (M.P.marks || {}).glow || {};
     for (const k of Object.keys(mus).sort((a, b) => mus[b] - mus[a])) {
       const o = ov[k]; if (o === 0 || o === false || !GLOW[k]) continue;
-      const pts = Array.isArray(o) || (typeof o === 'string' && !/^[NFRLB]$/.test(o)) ? [at(J, o)]
+      const pts = Array.isArray(o) && Array.isArray(o[0]) ? o.map(x => at(J, x)) : Array.isArray(o) || (typeof o === 'string' && !/^[NFRLB]$/.test(o)) ? [at(J, o)]
         : (o === 'N' || o === 'R' ? [''] : o === 'F' || o === 'L' ? ['2'] : o === 'B' || (J.fr && PAIR[k]) ? ['', '2'] : ['']).map(s => GLOW[k](J, s, M.R));
       for (const p of pts) if (p && out.length < 5) out.push({ p, w: clamp(Math.round(mus[k]), 1, 3), k: pts.length > 1 ? 0.8 : 1 }); // 양쪽에 찍는 빛은 조금 작게(가운데에서 한 덩어리로 뭉치지 않게)
     }
@@ -1570,7 +1597,8 @@ window.PoseArt = (() => {
   /* ================================================================
      밖에서 쓰는 것 (약속은 docs/V7.md 3장. 거기에 적힌 것에 더해 앱이 알아 둘 것)
        · paint는 같은 캔버스에 같은 인자로 다시 부르면 그리지 않고 true를 돌려준다(끝에서 멈춘 동안 매 프레임 불러도 된다).
-         밖에서 그 캔버스를 지웠으면(다른 것을 그렸으면) free()를 부르거나 크기를 바꿔야 다시 그린다
+         그래서 이 캔버스는 PoseArt만 그린다: 앱이 clearRect로 지우거나 다른 것을 그리면 알아채지 못하고 true만 돌려준다 → 그럴 때는 free()를 부르거나 크기를 바꾼다.
+         캔버스를 새로 잡은 것(canvas.width를 다시 넣음, 문맥을 잃었다 되찾음)은 알아채고 다시 그린다
        · 큰 그림(live)은 화소 비율 2까지, 작은 그림(thumb)은 3까지. 안쪽 크기는 긴 변 4096 · 420만 화소를 넘지 않는다
        · 캔버스의 padding은 빼고 잰다. 멈춘 작은 그림(t = 0·1)은 그림째 기억해 두므로 목록을 다시 만들어도 값싸다
        · spec.bad가 guide().bad에 없는 번호면 false (올바른 자세로 대신 그리지 않는다)
@@ -1592,6 +1620,9 @@ window.PoseArt = (() => {
   // 큰 그림은 화소 비율 2까지만: 움직이는 한 장의 비용은 거의 다 칠하는 화소 수라서, 3배로 그리면 느린 기기에서 프레임을 놓친다(선이 굵은 그림이라 2배로도 또렷하다). 작은 그림은 3까지
   // 안쪽 크기의 상한: 긴 변 4096, 넓이 420만 화소. 앱이 CSS 크기를 빠뜨린 큰 캔버스에서도 멎지 않게, 넘으면 그만큼 낮은 비율로 그린다
   const LIVE_DPR = 2, MAXPX = 4096, MAXAREA = 4.2e6;
+  // 다 그린 캔버스의 문맥에 남겨 두는 표시(쓰지 않는 선 속성 miterLimit에 적는다: 모서리는 모두 둥글게 그리므로 그림에는 영향이 없다).
+  // 캔버스를 새로 잡으면(크기를 다시 넣음 · 문맥을 잃었다 되찾음) 문맥의 속성이 처음 값으로 돌아가 이 표시도 사라진다 → '같은 그림이니 건너뛰기'를 하지 않고 다시 그린다
+  const STAMP = 10.0625;
   function paint(canvas, spec, t = 1, k = 0) {
     let c = null, S = null;
     try {
@@ -1601,9 +1632,12 @@ window.PoseArt = (() => {
       // 크기: 보이는 크기(CSS) × 화소 비율. 캔버스마다 지난번에 잰 것을 기억해 둔다
       S = seen.get(canvas); if (!S || S.gen !== gen) { S = { gen }; seen.set(canvas, S); }
       let cw = canvas.clientWidth, ch = canvas.clientHeight; if (!(cw > 0) || !(ch > 0)) return false;
-      if (S.pw && cw === S.pw && ch === S.ph && (S.pw !== S.cw || S.ph !== S.ch)) { cw = S.cw; ch = S.ch; } // CSS 크기가 없는 캔버스는 안쪽 크기를 따라 커진다: 지난번에 우리가 정한 안쪽 크기가 그대로 돌아왔으면 처음 잰 크기를 쓴다(부를 때마다 불어나지 않게)
+      const rw = cw, rh = ch; // 안쪽 크기를 고치기 전에 보이던 크기
+      // CSS 크기가 없는 캔버스(S.loose)는 보이는 크기가 안쪽 크기를 따라 커진다: 우리가 정한 안쪽 크기(+ padding)가 그대로 돌아왔으면 처음 잰 크기를 쓴다(부를 때마다 불어나지 않게)
+      // loose인지는 짐작하지 않고 아래에서 직접 본다(안쪽 크기를 고쳤더니 보이는 크기가 따라왔는가). CSS로 크기를 준 캔버스를 마침 옛 안쪽 크기와 똑같이 키운 것은 여기에 걸리지 않고 새 크기로 다시 잰다
+      if (S.loose && cw === S.pw + S.px && ch === S.ph + S.py) { cw = S.cw; ch = S.ch; }
       else if (S.cw !== cw || S.ch !== ch) { // clientWidth에는 padding이 들어 있다. 그림은 padding 안쪽 상자에 놓이므로 빼고 잰다(크기가 바뀔 때만 다시 읽는다)
-        S.cw = cw; S.ch = ch; S.px = S.py = 0;
+        S.cw = cw; S.ch = ch; S.px = S.py = 0; S.loose = false;
         if (typeof window.getComputedStyle === 'function') { const cs = window.getComputedStyle(canvas); if (cs) { S.px = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0); S.py = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0); } }
       }
       const W = cw - S.px, H = ch - S.py; if (!(W > 0) || !(H > 0)) return false;
@@ -1612,24 +1646,27 @@ window.PoseArt = (() => {
       const pw = Math.max(1, Math.round(W * dpr)), ph = Math.max(1, Math.round(H * dpr)); let fresh = false;
       if (canvas.width !== pw) { canvas.width = pw; fresh = true; } if (canvas.height !== ph) { canvas.height = ph; fresh = true; }
       if (canvas.width !== pw || canvas.height !== ph) return false; // 브라우저가 그 크기를 받아 주지 않았다
+      if (fresh && !S.loose) { const nw = canvas.clientWidth, nh = canvas.clientHeight; S.loose = (nw !== rw || nh !== rh) && nw === pw + S.px && nh === ph + S.py; } // 안쪽 크기를 고쳤더니 보이는 크기가 그대로 따라왔다 = CSS 크기가 없는 캔버스
       S.pw = pw; S.ph = ph;
       t = M.bad ? 1 : typeof t === 'number' && t === t ? clamp(t, 0, 1) : 1;
       const dark = !!spec.dark, fr = M.st.front, odd = M.alt && Math.abs(Math.round(+k || 0)) % 2 === 1, side = spec.side === 1 || spec.side === true;
       const marks = !M.bad && (spec.marks == null ? live : !!spec.marks), still = !!spec.still && !M.bad, ghost = (!!spec.ghost || still) && !M.bad, step = Number.isInteger(spec.step) && !M.bad ? spec.step : -1;
       // 같은 캔버스에 같은 그림을 다시 그리라고 하면 그대로 둔다(끝에서 멈춘 동안·숨 고르는 동안은 t가 그대로다). 크기가 바뀌었거나 free()를 불렀으면 다시 그린다
       const key = [M.key, kind, t, odd ? 1 : 0, side ? 1 : 0, dark ? 1 : 0, marks ? 1 : 0, ghost ? 1 : 0, still ? 1 : 0, step, pw, ph, dpr.toFixed(3)].join('|');
-      if (!fresh && S.key === key) return true;
-      S.key = null;
       c = canvas.getContext('2d'); if (!c) return false;
+      if (!fresh && S.key === key && c.miterLimit === STAMP) return true; // STAMP가 사라졌으면 밖에서 캔버스를 새로 잡은 것(canvas.width = …, 문맥을 잃었다 되찾음): 그림이 지워졌으니 다시 그린다
+      S.key = null;
       c.setTransform(1, 0, 0, 1, 0, 0);
       // 멈춘 작은 그림(목록)은 그림째 기억해 둔 것이 있으면 붙이기만 한다
       const keep = !live && (t === 0 || t === 1) && pw * ph <= 160000, old = keep && thumbs.get(key);
-      if (old) { c.clearRect(0, 0, pw, ph); c.drawImage(old, 0, 0); S.key = key; return true; }
+      if (old) { c.clearRect(0, 0, pw, ph); c.drawImage(old, 0, 0); c.miterLimit = STAMP; S.key = key; return true; }
       const V = viewOf(M, W, H, kind), s = V.s;
       const swap = odd && !fr, flip = side !== (odd && fr); // 번갈아 하는 동작의 홀수 번: 옆모습은 팔다리를 바꾸고, 앞·뒷모습은 좌우를 뒤집는다
       const J = solve(M, vecAt(M.keys, t, tmpP), swap), C = MARK[dark ? 1 : 0];
-      const room = live ? roomFor(W, H, dpr, pw, ph, V, dark) : null;
-      if (room) c.drawImage(room, 0, 0); else { c.clearRect(0, 0, pw, ph); if (live) { c.setTransform(dpr, 0, 0, dpr, 0, 0); paintRoom(c, W, H, V, dark); } }
+      // 방은 뒤집지 않는다(빛은 언제나 오른쪽 위에서). 다만 벽 앞에서 잘린 매트는 뒤집힌 벽을 따라 거울상의 자리에 놓는다(그대로 두면 매트가 벽 밑으로 파고든다)
+      const mk0 = (W - 2 * V.ox) / s, Vr = flip && live && Math.abs(mk0 - V.m1 - V.m0) > 0.01 ? Object.assign({}, V, { m0: mk0 - V.m1, m1: mk0 - V.m0 }) : V;
+      const room = live ? roomFor(W, H, dpr, pw, ph, Vr, dark) : null;
+      if (room) c.drawImage(room, 0, 0); else { c.clearRect(0, 0, pw, ph); if (live) { c.setTransform(dpr, 0, 0, dpr, 0, 0); paintRoom(c, W, H, Vr, dark); } }
       // 틀 좌표로. 좌우를 뒤집을 때는 그림의 가운데를 축으로 뒤집고, 빛은 그대로 오른쪽 위에서 오게 한다
       const frame = () => { if (flip) c.setTransform(-dpr * s, 0, 0, dpr * s, dpr * (W - V.ox), dpr * V.oy); else c.setTransform(dpr * s, 0, 0, dpr * s, dpr * V.ox, dpr * V.oy); };
       frame(); LT = [flip ? -0.62 : 0.62, -0.78];
@@ -1646,7 +1683,7 @@ window.PoseArt = (() => {
         const gh = ghostFor(M, dpr, pw, ph, V, flip, swap, dark, lw, still && t >= 0.5 ? 0 : 1);
         if (gh) { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(gh, 0, 0); frame(); }
       }
-      contactShadow(c, J, live ? ROOM[dark ? 1 : 0].shadow : 'rgba(30,26,60,.2)');
+      contactShadow(c, J, live ? ROOM[dark ? 1 : 0].shadow : 'rgba(30,26,60,.2)', M.P.drop);
       if (!live && dark) { // 어두운 카드 위의 작은 그림: 짙은 선과 남색 바지가 묻히지 않게 몸 둘레에 옅은 테를 두른다(몸 색은 그대로)
         const rm = workFor(2, pw, ph), g2 = rm && rm.getContext('2d');
         if (g2) {
@@ -1678,7 +1715,7 @@ window.PoseArt = (() => {
       }
       c.setTransform(1, 0, 0, 1, 0, 0);
       if (keep) { const bm = mkCanvas(pw, ph), g3 = bm && bm.getContext('2d'); if (g3) { g3.drawImage(canvas, 0, 0); thumbs.set(key, bm); } }
-      S.key = key;
+      c.miterLimit = STAMP; S.key = key;
       return true;
     } catch (e) {
       dbg(e); if (S) S.key = null;
