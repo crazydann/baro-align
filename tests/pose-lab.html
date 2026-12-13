@@ -20,6 +20,8 @@
                         주소에 넣으면 그 이름(하나면 __lab)으로 자세 표에 끼워 넣고 그린다. ids를 비우면 끼워 넣은 것만 그린다
     stick=1             data.js의 막대 그림(A·B 사이)을 같은 자리·같은 배율로 반투명하게 겹침: 자세를 옮겨 적을 때 참고 (막대 그림은 팔다리 길이가 들쭉날쭉하니 그대로 믿지 말 것)
   mode=grid (기본)      ids × lv × g 가 줄, t 가 칸
+  mode=teach            익히기 화면용 그림을 한 줄에: 표시 켠 t=0·t=1, 끝 자세 윤곽(ghost), 단계 ①②③(guide().steps), 흔한 실수(guide().bad)
+  mode=bad              올바른 끝 자세와 흔한 실수 자세를 나란히
   mode=anim             한 칸씩 앱과 같은 박자(cycle, 그 난이도의 템포)로 움직임. speed=0.5 로 느리게
   mode=like             골퍼(GolfArt.paintThumb)와 나란히: 같은 사람인지 본다. pose=addr|cheer (골퍼 쪽 자세)
   mode=perf             한 장을 그리는 데 걸리는 시간(ms)을 재어 #out에 적는다(장마다 한 점을 읽어 실제로 칠하게 함). n=200 (되풀이 횟수), dpr는 브라우저 값
@@ -38,7 +40,7 @@
   .cell canvas{display:block;border-radius:10px}
   .cell.th canvas{background:#efede8}
   body.dk .cell.th canvas{background:#1d2026}
-  .cell span{opacity:.7;white-space:nowrap}
+  .cell span{opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   h3{margin:8px 0 4px;font-size:13px}
   #out{white-space:pre;font:12px/1.5 ui-monospace,monospace}
 </style>
@@ -65,7 +67,7 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
   const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || root).appendChild(e); return e; };
   function cell(row, id, lv, g, text) {
     const d = el('div', 'cell' + (kind === 'thumb' ? ' th' : ''), row), cv = el('canvas', '', d), h = num('h', Math.round(w / PoseArt.aspect(id, lv, kind)));
-    cv.style.width = w + 'px'; cv.style.height = h + 'px'; if (labels) el('span', '', d).textContent = text;
+    cv.style.width = w + 'px'; cv.style.height = h + 'px'; if (labels) { const sp = el('span', '', d); sp.textContent = text; sp.style.maxWidth = w + 'px'; sp.title = text; }
     return cv;
   }
   // data.js의 막대 그림을 겹쳐 그린다(틀 좌표 그대로일 때만 자리가 맞는다)
@@ -92,6 +94,22 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
     each((id, lv, g) => {
       const row = el('div', 'row');
       for (const t of ts) { const cv = cell(row, id, lv, g, `${id} · ${lv} · ${g} · t=${t}`), ok = PoseArt.paint(cv, spec(id, lv, g), t, num('k', 0)); if (!ok) cv.style.outline = '2px dashed #e02a6b'; else if (num('stick', 0)) stick(cv, id, lv, t); }
+    });
+  } else if (mode === 'teach') {
+    // 익히기 화면에 쓰는 그림을 한 줄에: 표시를 켠 시작·끝, 끝 자세 윤곽(ghost), 단계 ①②③, 흔한 실수
+    each((id, lv, g) => {
+      const row = el('div', 'row'), G = PoseArt.guide(id, lv), base = spec(id, lv, g);
+      const put = (text, o, t) => { const cv = cell(row, id, lv, g, text), ok = PoseArt.paint(cv, Object.assign({}, base, o), t, num('k', 0)); if (!ok) cv.style.outline = '2px dashed #e02a6b'; };
+      put(`${id} · ${lv} · ${g} · 표시 t=0`, { marks: true }, 0); put('표시 t=1', { marks: true }, 1); put('끝 자세 윤곽 t=0', { marks: true, ghost: true }, 0);
+      G.steps.forEach((s, i) => put(`단계 ${i + 1} (t=${s.t}) ${exOf(id, lv).cues[s.cue]}`, { marks: false, step: i }, s.t));
+      G.bad.forEach((b, i) => put(`실수 ${i + 1} [${b.key}] ${b.text} → ${b.fix}`, { bad: i }, 1));
+    });
+  } else if (mode === 'bad') {
+    // 흔한 실수만: 올바른 끝 자세 옆에 실수 자세를 나란히
+    each((id, lv, g) => {
+      const row = el('div', 'row'), G = PoseArt.guide(id, lv), base = spec(id, lv, g);
+      const put = (text, o) => { const cv = cell(row, id, lv, g, text), ok = PoseArt.paint(cv, Object.assign({}, base, o), 1, 0); if (!ok) cv.style.outline = '2px dashed #e02a6b'; };
+      put(`${id} · ${lv} · ${g} · 올바른 끝 자세`, { marks: false }); G.bad.forEach((b, i) => put(`[${b.key}] ${b.text} → ${b.fix}`, { bad: i }));
     });
   } else if (mode === 'anim') {
     const items = []; each((id, lv, g) => { const row = el('div', 'row'), ex = exOf(id, lv); items.push({ cv: cell(row, id, lv, g, `${id} · ${lv} · ${g} · ${ex.name}`), sp: spec(id, lv, g), tp: ex.tp || SC.TP0 }); });

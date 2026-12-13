@@ -12,7 +12,7 @@ function fakeCtx() {
       if (k === '__calls') return calls;
       if (k in t) return t[k];
       if (typeof k !== 'string') return undefined;
-      return (...a) => { calls[k] = (calls[k] || 0) + 1; for (const x of a) if (typeof x === 'number' && x !== x) calls.__nan = (calls.__nan || 0) + 1; return k.startsWith('create') ? grad : undefined; };
+      return (...a) => { calls[k] = (calls[k] || 0) + 1; if (k === 'setTransform' && a[0] < 0) calls.__flip = (calls.__flip || 0) + 1; for (const x of a) if (typeof x === 'number' && x !== x) calls.__nan = (calls.__nan || 0) + 1; return k.startsWith('create') ? grad : undefined; };
     },
     set(t, k, v) { t[k] = v; return true; }
   });
@@ -34,7 +34,8 @@ ok(_ && _.POSES && typeof _.solve === 'function', '시험용 들여다보기(_)�
 
 // 2) 자세 표: has가 표와 맞는가
 const IDS = Object.keys(_.POSES), LVS = SC.LEVEL_KEYS, GS = ['m', 'f'];
-ok(['bridge', 'catCow', 'plank', 'hinge'].every(id => IDS.includes(id)), '네 가지 기본 꼴(브릿지·캣카우·플랭크·힙힌지)의 자세가 있음: ' + IDS.join());
+const NINE = ['bridge', 'catCow', 'plank', 'hinge', 'hipFlexor', 'pallof', 'singleLeg', 'sideAbd', 'hip9090'];
+ok(NINE.every(id => IDS.includes(id)), '아홉 가지 기본 꼴의 자세가 있음: ' + IDS.join());
 ok(IDS.every(id => SC.EX[id]), '자세 표의 id는 모두 data.js에 있는 운동');
 {
   let bad = [];
@@ -46,13 +47,13 @@ ok(IDS.every(id => SC.EX[id]), '자세 표의 id는 모두 data.js에 있는 운
   ok(PA.has('nope') === false && PA.has() === false && PA.has(null, 'hard') === false && PA.has('toString') === false && PA.has({}, []) === false, '없는 운동·이상한 값은 has가 false');
   ok(PA.has('bridge') === true && PA.has('bridge', 'zzz') === true, '난이도를 안 주거나 이상하면 이지로 봄');
 }
-ok(PA.has('bridge', 'hard') && PA.has('plank', 'hard') && PA.has('hinge', 'hard') && PA.has('catCow', 'hard'), '네 가지의 하드(한 발 브릿지 · 팔꿈치 멀리 · 손 머리 뒤)도 들어 있음');
+ok(NINE.every(id => SC.LEVEL_KEYS.every(lv => PA.has(id, lv))), '아홉 가지는 모든 난이도(변형 동작 포함: 한 발 브릿지 · 팔꿈치 멀리 · 손 머리 뒤 · 발 모으고 · 발 뻗기 · 손 떼고)가 들어 있음');
 // 그 운동의 그 난이도에 자세가 들어 있는 조합
 const COMBOS = []; for (const id of IDS) for (const lv of LVS) if (PA.has(id, lv)) COMBOS.push([id, lv]);
 
 // 3) 뼈 길이: t를 0에서 1까지 11번 나눠도 2% 안에서 그대로. 성별마다 정해진 길이와도 같음
-const BONES = [['hip', 'w', 'pel'], ['w', 'r', 'lum'], ['r', 'c', 'tho'], ['c', 'nb', 'nk'], ['nb', 'hd', 'hd'], ['s', 'e', 'ua'], ['e', 'wr', 'fa'], ['s2', 'e2', 'ua'], ['e2', 'wr2', 'fa'], ['hip', 'k', 'th'], ['k', 'an', 'sh'], ['hip', 'k2', 'th'], ['k2', 'an2', 'sh']];
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const BONES = [['hip', 'w', 'pel'], ['w', 'r', 'lum'], ['r', 'c', 'tho'], ['c', 'nb', 'nk'], ['nb', 'hd', 'hd'], ['s', 'e', 'ua'], ['e', 'wr', 'fa'], ['s2', 'e2', 'ua'], ['e2', 'wr2', 'fa'], ['h1', 'k', 'th'], ['k', 'an', 'sh'], ['h2', 'k2', 'th'], ['k2', 'an2', 'sh']];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], (a[2] || 0) - (b[2] || 0)); // 앞·뒷모습은 3차원 거리(J.q)
 const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new Array(_.NV), out = []; for (let i = 0; i <= n; i++) out.push(_.solve(M, _.vecAt(M.keys, i / n, v), swap)); return { M, J: out }; };
 {
   let worst = 0, where = '', nan = 0;
@@ -60,7 +61,8 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     const { M, J } = frames(id, lv, g, 10, swap);
     const zOf = (b, k) => { const n = { e: 'aN', wr: 'aN', e2: 'aF', wr2: 'aF', k: 'lN', an: 'lN', k2: 'lF', an2: 'lF' }[b]; if (!n) return 1; const z = M.st.z[swap ? n[0] + (n[1] === 'N' ? 'F' : 'N') : n]; return z ? z[k === 'ua' || k === 'th' ? 0 : 1] : 1; }; // 카메라 쪽을 향한 마디는 정해진 비율만큼 짧게 보인다
     for (const [a, b, k] of BONES) for (const j of J) {
-      const d = dist(j[a], j[b]), e = Math.abs(d / (M.R.L[k] * zOf(b, k)) - 1);
+      if (M.st.front && j.q.hd[1] > _.FLOOR - 8.41 && (k === 'nk' || k === 'hd')) continue; // 바닥에 얹은 머리는 목을 다시 놓는다
+      const d = dist(j.q[a], j.q[b]), e = Math.abs(d / (M.R.L[k] * zOf(b, k)) - 1);
       if (!(d === d)) nan++; if (e > worst) { worst = e; where = `${id}/${lv}/${g} ${a}-${b}`; }
     }
   }
@@ -79,8 +81,8 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     const { M, J } = frames(id, lv, g, 10, false), B = M.R.B;
     const rad = { hip: 0, w: 0, r: 0, c: 0, s: 0, e: B.arm[1], wr: B.arm[3], e2: B.arm[1], wr2: B.arm[3], k: B.leg[1], an: 0, k2: B.leg[1], an2: 0 };
     for (const j of J) {
-      for (const k in rad) { const under = j[k][1] + rad[k] - _.FLOOR; if (under > worst) { worst = under; where = `${id}/${lv}/${g} ${k}`; } }
-      headLow = Math.max(headLow, j.hd[1] + 8.4 - _.FLOOR);
+      for (const k in rad) { const under = j.q[k][1] + (M.st.front && k[0] === 'k' ? B.fw.leg[1] : rad[k]) - _.FLOOR; if (under > worst) { worst = under; where = `${id}/${lv}/${g} ${k}`; } }
+      headLow = Math.max(headLow, j.q.hd[1] + 8.4 - _.FLOOR);
     }
   }
   ok(worst <= 0.8, `관절이 바닥 밑으로 내려가지 않음(허용 0.8): 가장 깊은 곳 ${worst.toFixed(2)} ${where}`);
@@ -94,7 +96,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     const { M, J } = frames(id, lv, g, 10, false), A = M.keys[0].v, B = M.keys[M.keys.length - 1].v;
     for (const [n, e, b] of [['aN', 'wr', 9], ['aF', 'wr2', 13], ['lN', 'an', 17], ['lF', 'an2', 21]]) {
       if (!M.st.ik[n] || A[b] !== B[b] || A[b + 1] !== B[b + 1] || M.keys.length > 2) continue;
-      for (const j of J) { const d = dist(j[e], [A[b], A[b + 1]]); if (d > slip) { slip = d; where = `${id}/${lv}/${g} ${e}`; } }
+      for (const j of J) { const d = Math.hypot(j.q[e][0] - A[b], j.q[e][1] - A[b + 1]); if (d > slip) { slip = d; where = `${id}/${lv}/${g} ${e}`; } }
     }
   }
   ok(slip < 0.6, `짚은 손·디딘 발이 미끄러지지 않음(허용 0.6): ${slip.toFixed(3)} ${where}`);
@@ -164,6 +166,116 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(JSON.stringify(a.ctx.__calls) === JSON.stringify(b.ctx.__calls), 't가 1을 넘으면 끝 자세와 같은 그림');
 }
 
+// 8) 앞모습·뒷모습: 어깨 둘·고관절 둘, 카메라 쪽을 향한 마디는 짧아 보이지만 3차원 길이는 그대로(위 3번이 J.q로 잰다)
+{
+  const at = (id, lv, g, t, bad) => { const M = _.moveOf(id, lv, g, bad), v = new Array(_.NV); return { M, J: _.solve(M, _.vecAt(M.keys, t, v), false) }; };
+  const views = { pallof: 'front', singleLeg: 'back', sideAbd: 'front', hip9090: 'front', hipFlexor: 'side', bridge: 'side' };
+  ok(Object.keys(views).every(id => { const st = _.moveOf(id, 'easy', 'm').st; return (views[id] === 'side') === !st.front && (views[id] === 'back') === !!st.back; }), '보는 방향: 팔로프·옆으로 누워 다리 들기·90/90은 앞모습, 한발 밸런스는 뒷모습, 나머지는 옆모습');
+  let wide = [];
+  for (const id of ['pallof', 'singleLeg', 'sideAbd', 'hip9090']) for (const g of GS) for (const t of [0, 0.5, 1]) {
+    const { M, J } = at(id, 'easy', g, t), F = M.R.B.fw;
+    if (Math.abs(dist(J.q.s, J.q.s2) - 2 * F.sh) > 0.05 || Math.abs(dist(J.q.h1, J.q.h2) - 2 * F.hp) > 0.05) wide.push(id + '/' + g + '/' + t);
+    for (const k of _.PTS) if (J[k].length !== 3 || J[k].some(x => x !== x)) wide.push(id + ' ' + k);
+  }
+  ok(!wide.length, '앞·뒷모습은 두 어깨·두 고관절이 정해진 너비만큼 떨어져 있고(3차원), 관절마다 [화면 x, y, 깊이]를 돌려줌' + (wide.length ? ' ✗ ' + wide.join() : ''));
+  { // 팔로프: 가슴 앞에서 카메라 쪽으로 민다 → 손이 카메라에 가까워지고 아래팔은 화면에서 짧아 보인다. 왼팔은 오른팔의 거울상
+    const a = at('pallof', 'easy', 'm', 0).J, b = at('pallof', 'easy', 'm', 1).J, L = _.RIG.m.L;
+    ok(b.q.wr[2] - a.q.wr[2] > 15 && Math.hypot(b.wr[0] - b.e[0], b.wr[1] - b.e[1]) < L.fa * 0.8 && Math.abs(dist(b.q.e, b.q.wr) - L.fa) < 1e-6, '팔로프: 끝 자세에서 손이 카메라 쪽으로 15 이상 나오고, 아래팔은 화면에서 짧아 보이되 3차원 길이는 그대로');
+    ok(Math.abs((a.q.wr[0] - 104) + (a.q.wr2[0] - 104)) < 1e-6 && Math.abs(a.q.wr[1] - a.q.wr2[1]) < 1e-6 && Math.abs((a.q.an[0] - 104) + (a.q.an2[0] - 104)) < 1e-6, '한쪽만 적은 팔다리는 가운데(mx)를 축으로 한 거울상');
+    ok(dist(a.q.hip, b.q.hip) < 1e-9 && dist(a.q.c, b.q.c) < 1e-9, '팔로프: 미는 동안 몸통은 그대로(돌아가지 않음)');
+  }
+  { // 한발 밸런스: 선 발은 제자리, 든 발은 올라간다. 골반선과 어깨선은 수평
+    const a = at('singleLeg', 'easy', 'f', 0).J, b = at('singleLeg', 'easy', 'f', 1).J;
+    ok(Math.hypot(a.q.an2[0] - b.q.an2[0], a.q.an2[1] - b.q.an2[1]) < 1e-6 && a.q.an[1] - b.q.an[1] > 8, '한발 밸런스: 선 발은 제자리, 든 발은 8 이상 올라감');
+    ok(Math.abs(b.q.h1[1] - b.q.h2[1]) < 1e-6 && Math.abs(b.q.s[1] - b.q.s2[1]) < 1e-6, '한발 밸런스: 끝 자세에서 골반선·어깨선이 수평');
+    const d = at('singleLeg', 'easy', 'f', 1, 0).J; ok(d.q.h1[1] - d.q.h2[1] > 1.5, '흔한 실수(drop): 든 쪽 골반이 선 쪽보다 낮음');
+  }
+  { // 옆으로 누워 다리 들기: 아래쪽 고관절은 바닥에, 위 다리(R)가 올라간다
+    const a = at('sideAbd', 'easy', 'm', 0), b = at('sideAbd', 'easy', 'm', 1), h = a.M.R.h.thigh;
+    ok(Math.abs(a.J.q.h2[1] - (_.FLOOR - h)) < 1e-6 && Math.abs(b.J.q.h2[1] - (_.FLOOR - h)) < 1e-6 && a.J.q.h1[1] < a.J.q.h2[1] - 10 && a.J.q.an[1] - b.J.q.an[1] > 15, '옆으로 누워 다리 들기: 아래 고관절은 바닥, 위 고관절은 그 위, 위 발목이 15 이상 올라감');
+  }
+  { // 90/90: 시작과 끝은 거울상, 발은 제자리, 가운데(0.5)에서 두 무릎이 서 있다
+    const a = at('hip9090', 'easy', 'm', 0).J, m = at('hip9090', 'easy', 'm', 0.5).J, b = at('hip9090', 'easy', 'm', 1).J, mir = (p, q) => Math.abs((p[0] - 100) + (q[0] - 100)) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6 && Math.abs(p[2] - q[2]) < 1e-6;
+    ok(mir(a.q.k, b.q.k2) && mir(a.q.k2, b.q.k) && mir(a.q.an, b.q.an2) && a.q.k[0] > a.q.h1[0] + 10 && b.q.k2[0] < b.q.h2[0] - 10, '90/90: t=0은 두 무릎이 오른쪽, t=1은 왼쪽으로 누운 거울상');
+    ok(dist(a.q.an, m.q.an) < 1e-6 && dist(a.q.an, b.q.an) < 1e-6 && m.q.k[1] < a.q.k[1] - 10 && m.q.k2[1] < a.q.k2[1] - 10, '90/90: 발은 제자리에서 돌고 무릎이 와이퍼처럼 넘어감(가운데에서 10 이상 올라옴)');
+  }
+  { // 좌우를 뒤집어 그리기: side: 1이면 뒤집힌 변환을 쓴다. 번갈아 하는 앞·뒷모습 동작은 홀수 번에 뒤집힌다
+    const flips = (spec, k) => { const cv = fakeCanvas(300, 220); PA.paint(cv, spec, 1, k); return cv.ctx.__calls.__flip || 0; };
+    _.POSES.__f = { view: 'front', alt: 1, A: { hip: [100, 66.4], aR: [280, 270] }, B: { aR: [330, 20] } };
+    ok(flips({ id: 'pallof', kind: 'live' }, 0) === 0 && flips({ id: 'pallof', kind: 'live', side: 1 }, 0) > 0 && flips({ id: 'bridge', side: 1 }, 0) > 0, 'side: 1이면 좌우를 뒤집어 그림(옆모습·앞모습 모두)');
+    ok(flips({ id: '__f', kind: 'live' }, 0) === 0 && flips({ id: '__f', kind: 'live' }, 1) > 0 && flips({ id: '__f', kind: 'live' }, 2) === 0 && flips({ id: '__f', kind: 'live', side: 1 }, 1) === 0, '번갈아 하는 앞·뒷모습 동작은 홀수 번(k)에 좌우가 뒤집힘(side: 1과 겹치면 다시 원래대로)');
+    delete _.POSES.__f; PA.free();
+  }
+}
+
+// 9) 익히기 자료: guide()의 단계·흔한 실수, 그 번호로 그리는 번호 점·실수 자세, 표시·윤곽, 소품
+{
+  const coach = fs.readFileSync(path.join(D, 'coach.js'), 'utf8'), E = /const E = \{([\s\S]*?)\n  \};/.exec(coach), names = E ? E[1].match(/[A-Za-z]+(?=: ')/g) : [];
+  ok(names.includes('sag') && names.includes('pike') && names.includes('drop'), 'coach.js의 오류 이름을 읽음: ' + names.join());
+  let bad = [], nBad = 0;
+  for (const [id, lv] of COMBOS) {
+    const G = PA.guide(id, lv), cues = SC.exAt(id, lv).cues;
+    if (NINE.includes(id) && (G.steps.length !== 3 || G.bad.length < 1)) bad.push(`${id}/${lv} 단계 ${G.steps.length} 실수 ${G.bad.length}`);
+    if (G.steps.length > 3 || G.bad.length > 2) bad.push(`${id}/${lv} 너무 많음`);
+    for (const st of G.steps) if (!(st.t >= 0 && st.t <= 1) || !Number.isInteger(st.cue) || !(st.cue >= 0 && st.cue < cues.length) || Object.keys(st).sort().join() !== 'cue,t') bad.push(`${id}/${lv} 단계 ${JSON.stringify(st)}`);
+    G.bad.forEach((b, i) => {
+      nBad++;
+      if (Object.keys(b).sort().join() !== 'fix,key,text' || ![b.key, b.text, b.fix].every(x => typeof x === 'string' && x) || !/요$/.test(b.text) || !/요$/.test(b.fix) || b.text.length > 20 || b.fix.length > 34) bad.push(`${id}/${lv} 실수 ${i} 글`);
+      if (!names.includes(b.key) && !['rollBack'].includes(b.key)) bad.push(`${id}/${lv} 실수 이름 ${b.key}`);
+      for (const g of GS) { // 실수 자세: 멈춰 있고, 올바른 끝 자세와 눈에 띄게 다르고, 뼈 길이·바닥은 그대로 지킴
+        const M = _.moveOf(id, lv, g, i), N = _.moveOf(id, lv, g), v = new Array(_.NV); if (!M) { bad.push(`${id}/${lv} 실수 ${i} 자세 없음`); continue; }
+        const J = _.solve(M, _.vecAt(M.keys, 0.3, v), false), J1 = _.solve(M, _.vecAt(M.keys, 1, new Array(_.NV)), false), K = _.solve(N, _.vecAt(N.keys, 1, new Array(_.NV)), false);
+        if (_.PTS.some(k => dist(J[k], J1[k]) > 1e-9)) bad.push(`${id}/${lv} 실수 ${i} 움직임`);
+        if (Math.max(..._.PTS.map(k => dist(J.q[k], K.q[k]))) < 3) bad.push(`${id}/${lv} 실수 ${i} 올바른 자세와 같음`);
+        for (const [a, b, k] of BONES) { if (M.st.z.aN || M.st.z.aF || (J.q.hd[1] > _.FLOOR - 8.41 && (k === 'nk' || k === 'hd'))) continue; if (Math.abs(dist(J.q[a], J.q[b]) / M.R.L[k] - 1) > 0.02) bad.push(`${id}/${lv}/${g} 실수 ${i} 뼈 ${a}-${b}`); }
+        for (const k of ['hip', 'w', 'r', 'c', 'k', 'k2', 'an', 'an2', 'e', 'wr']) if (J.q[k][1] - _.FLOOR > 0.8) bad.push(`${id}/${lv}/${g} 실수 ${i} 바닥 ${k}`);
+        if (!_.at(J, M.bad.red)) bad.push(`${id}/${lv} 실수 ${i} 붉게 칠할 부위`);
+      }
+    });
+    // 단계의 번호 점을 찍을 부위가 그 자세에 있음
+    const T = _.moveOf(id, lv, 'm'), S = (T.P.steps || []);
+    S.forEach((st, i) => { const J = _.solve(T, _.vecAt(T.keys, st[0], new Array(_.NV)), false); if (!_.at(J, st[2])) bad.push(`${id}/${lv} 단계 ${i} 부위`); });
+  }
+  ok(!bad.length, `guide(): 아홉 가지는 단계 3개·흔한 실수 1~2개, 글은 짧은 해요체, 실수 이름은 coach.js의 것(없으면 새 이름), 실수 자세 ${nBad}개가 풀림` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
+  ok(PA.guide('plank', 'easy').bad.map(b => b.key).join() === 'sag,pike' && PA.guide('singleLeg', 'easy').bad.map(b => b.key).join() === 'drop,lean' && PA.guide('pallof', 'easy').bad.map(b => b.key).join() === 'rotate,level' && PA.guide('hinge', 'hard').bad.map(b => b.key).join() === 'round,squat', '실수 이름이 카메라 코치와 같음(plank sag·pike, singleLeg drop·lean, pallof rotate·level, hinge round·squat)');
+  ok(_.at({ k: [1, 2], hip: [3, 6] }, 'hip+k').join() === '2,4' && _.at({ k: [1, 2] }, ['k', 2, -1]).join() === '3,1' && _.at({ k: [1, 2] }, 'zz') === null && _.at({}, null) === null, '부위 적는 법: 관절 이름 · 두 관절의 가운데 · 거기서 옮긴 곳');
+  // 그리기: 번호 점은 글자 하나, 실수는 t를 무시, 표시는 live에서만, 윤곽은 따로 그려 둔 한 장을 붙임
+  const P = (spec, t = 1, k = 0) => { const cv = fakeCanvas(330, 220), r = PA.paint(cv, spec, t, k); return Object.assign({ r }, cv.ctx.__calls); };
+  let odd = [];
+  for (const [id, lv] of COMBOS) for (const g of GS) {
+    const base = { id, lv, gender: g, kind: 'live' }, n = PA.guide(id, lv);
+    const plain = P(Object.assign({ marks: false }, base)), mk = P(base), th = P({ id, lv, gender: g, kind: 'thumb', marks: true });
+    if (plain.r !== true || mk.r !== true || plain.fillText || mk.fillText) odd.push(id + ' 기본');
+    if (plain.createRadialGradient || th.createRadialGradient || !(mk.createRadialGradient > 0)) odd.push(id + '/' + lv + ' 표시는 live에서만(빛)');
+    n.steps.forEach((st, i) => { const a = P(Object.assign({ step: i }, base), st.t); if (a.r !== true || a.fillText !== 1) odd.push(`${id}/${lv} 단계 ${i}`); });
+    n.bad.forEach((b, i) => { const a = P(Object.assign({ bad: i }, base), 0), c2 = P(Object.assign({ bad: i }, base), 1); if (a.r !== true || JSON.stringify(a) !== JSON.stringify(c2) || !(a.createRadialGradient > 0) || a.fillText) odd.push(`${id}/${lv} 실수 ${i}`); });
+    if (P(Object.assign({ step: 7, bad: 9 }, base)).r !== true) odd.push(id + ' 없는 번호');
+    const m0 = made.length, gh = P(Object.assign({ ghost: true }, base), 0), m1 = made.length, gh2 = P(Object.assign({ ghost: true }, base), 0.5);
+    if (gh.r !== true || (m1 - m0 !== 3 && m1 - m0 !== 0) || made.length !== m1 || gh.drawImage !== (mk.drawImage || 0) + 1 || gh2.r !== true) odd.push(`${id}/${lv}/${g} 윤곽 ${m1 - m0}`);
+  }
+  ok(!odd.length, '번호 점은 숫자 하나, 실수 자세는 t와 무관하고 붉은 자리를 칠함, 표시(빛)는 live에서만, 윤곽은 한 번 만들어 두고 붙임' + (odd.length ? ' ✗ ' + odd.slice(0, 8).join(' | ') : ''));
+  // 소품: 아는 종류만, 꿇은 무릎은 쿠션 위에
+  const kinds = new Set(); for (const id of IDS) for (const lv of LVS) { const T = _.moveOf(id, lv, 'm'); if (T) for (const p of T.P.props || []) kinds.add(p[0]); }
+  ok([...kinds].every(k => ['wall', 'cushion', 'band', 'stick'].includes(k)) && kinds.has('cushion') && kinds.has('wall') && kinds.has('band'), '소품은 벽·쿠션·밴드·막대: ' + [...kinds].join());
+  { const M = _.moveOf('hipFlexor', 'easy', 'f'), J = _.solve(M, _.vecAt(M.keys, 0, new Array(_.NV)), false); ok(Math.abs(J.k[1] + M.R.B.leg[1] - (_.FLOOR - 3)) < 1e-6 && J.an2[1] > _.FLOOR - 4, '굴곡근 스트레치: 꿇은 무릎은 쿠션(두께 3) 위에, 앞발은 바닥에'); }
+  { // 네 가지 소품을 모두 단 임시 동작(옆모습·앞모습)이 그려지고, 그리는 명령에 NaN이 없음
+    const props = [['wall', { x: 62, side: -1 }], ['cushion', { at: 'an' }], ['band', { from: [62, 50], to: 'wr', hold: ['aN', 'aR'] }], ['stick', { a: 'wr', b: [134, 117], ext: [5, 0], club: 1, hold: ['aN'] }], ['stick', { a: 'wr', b: 'wr2' }]];
+    _.POSES.__p = { A: { hip: [97.6, 66.4], aN: [296, 318], lN: { to: [97, 'ank'], foot: 0 } }, B: { aN: [300, 330] }, props };
+    _.POSES.__q = { view: 'front', A: { hip: [100, 66.4], aR: [280, 300] }, B: { aR: [330, 20] }, props };
+    let bad = 0; for (const id of ['__p', '__q']) for (const g of GS) for (const kind of ['live', 'thumb']) for (const side of [0, 1]) { const cv = fakeCanvas(300, 220); if (PA.paint(cv, { id, gender: g, kind, side, dark: !!side }, 0.5) !== true || cv.ctx.__calls.__nan) bad++; }
+    ok(bad === 0, '소품 네 가지(벽·쿠션·밴드와 고리·막대/골프채)를 단 동작이 옆모습·앞모습 모두 그려짐');
+    delete _.POSES.__p; delete _.POSES.__q; PA.free();
+  }
+  // 표시: 화살표 길(끝점이 틀 안), 힘 주는 부위는 mus에서, 무게가 클수록 진하게
+  let mk = [];
+  for (const [id, lv] of COMBOS) for (const g of GS) {
+    const M = _.moveOf(id, lv, g), F = _.fitOf(M), J = _.solve(M, _.vecAt(M.keys, 1, new Array(_.NV)), false), ar = _.arrowsOf(M, false), gl = _.glows(M, J);
+    if (ar.length > 2 || ar.some(a => a.pts.length < 2 || a.pts.some(p => !(p[0] >= F.x0 - 1 && p[0] <= F.x1 + 1 && p[1] >= F.y0 - 1)))) mk.push(`${id}/${lv}/${g} 화살표`);
+    if (!gl.length || gl.length > 5 || gl.some(x => !(x.w >= 1 && x.w <= 3) || x.p.some(v => v !== v)) || Math.max(...gl.map(x => x.w)) !== Math.max(...Object.values(SC.EX[id].mus))) mk.push(`${id}/${lv}/${g} 빛 ${gl.length}`);
+  }
+  ok(!mk.length, '표시: 화살표는 2개까지이고 그림 안에, 힘 주는 부위의 빛은 mus의 무게대로(5개까지)' + (mk.length ? ' ✗ ' + mk.slice(0, 6).join(' | ') : ''));
+}
+
 // 7) 비율·안내 자료·캐시 비우기
 {
   ok(IDS.every(id => PA.aspect(id, 'easy', 'thumb') === 200 / 130) && PA.aspect('nope', 'easy', 'thumb') === 200 / 130 && PA.aspect() === 200 / 130, 'thumb 비율은 언제나 200/130 (없는 운동도)');
@@ -172,7 +284,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(PA.aspect('bridge', 'easy', 'live') > PA.aspect('hinge', 'easy', 'live') && PA.aspect('plank', 'easy', 'live') > 1.9, '누운·엎드린 동작은 가로로 길게(위쪽 빈 곳을 잘라 몸이 크게 보임), 선 동작은 세로로 넉넉히');
   // 몸이 그림에 꽉 차게: 맞춘 뒤 키(또는 몸길이)가 그림 폭·높이의 절반을 넘는다
   let small = [];
-  for (const [id, lv] of COMBOS) for (const g of GS) { const M = _.moveOf(id, lv, g), a = PA.aspect(id, lv, 'live'), W = 390, H = W / a, V = _.viewOf(M, W, H, 'live'), F = _.fitOf(M), fill = Math.max((F.x1 - F.x0) * V.s / W, (_.FLOOR - F.y0) * V.s / H); if (fill < 0.7) small.push(`${id}/${lv}/${g} ${fill.toFixed(2)}`); }
+  for (const [id, lv] of COMBOS) for (const g of GS) { const M = _.moveOf(id, lv, g), a = PA.aspect(id, lv, 'live'), W = 390, H = W / a, V = _.viewOf(M, W, H, 'live'), F = _.fitOf(M), fill = Math.max((F.x1 - F.x0) * V.s / W, (_.FLOOR - F.y0 + F.d1) * V.s / H); if (fill < 0.7) small.push(`${id}/${lv}/${g} ${fill.toFixed(2)}`); }
   ok(!small.length, 'live 그림에서 동작 범위가 폭이나 높이의 70% 이상을 채움' + (small.length ? ' ✗ ' + small.join() : ''));
   const gd = PA.guide('bridge', 'easy'), g0 = PA.guide('nope'), g1 = PA.guide();
   ok([gd, g0, g1].every(x => x && Array.isArray(x.steps) && Array.isArray(x.bad)), 'guide는 언제나 { steps: [], bad: [] } 꼴 (없는 운동도 빈 목록)');
