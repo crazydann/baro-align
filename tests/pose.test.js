@@ -46,6 +46,7 @@ ok(IDS.every(id => SC.EX[id]), '자세 표의 id는 모두 data.js에 있는 운
   ok(PA.has('nope') === false && PA.has() === false && PA.has(null, 'hard') === false && PA.has('toString') === false && PA.has({}, []) === false, '없는 운동·이상한 값은 has가 false');
   ok(PA.has('bridge') === true && PA.has('bridge', 'zzz') === true, '난이도를 안 주거나 이상하면 이지로 봄');
 }
+ok(PA.has('bridge', 'hard') && PA.has('plank', 'hard') && PA.has('hinge', 'hard') && PA.has('catCow', 'hard'), '네 가지의 하드(한 발 브릿지 · 팔꿈치 멀리 · 손 머리 뒤)도 들어 있음');
 // 그 운동의 그 난이도에 자세가 들어 있는 조합
 const COMBOS = []; for (const id of IDS) for (const lv of LVS) if (PA.has(id, lv)) COMBOS.push([id, lv]);
 
@@ -97,6 +98,26 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     }
   }
   ok(slip < 0.6, `짚은 손·디딘 발이 미끄러지지 않음(허용 0.6): ${slip.toFixed(3)} ${where}`);
+}
+
+// 5-1) 번갈아 하는 동작(한 발 브릿지)은 홀수 번에 반대쪽 다리: 가까운 다리와 먼 다리의 자리가 바뀜
+{
+  const M = _.moveOf('bridge', 'hard', 'm'), v = new Array(_.NV), a = _.solve(M, _.vecAt(M.keys, 1, v), false), b = _.solve(M, _.vecAt(M.keys, 1, v), true);
+  ok(M.alt === true && dist(a.an2, b.an) < 1e-6 && dist(a.k2, b.k) < 1e-6 && dist(a.an, b.an2) < 1e-6 && dist(a.an, b.an) > 3 && !_.moveOf('bridge', 'easy', 'm').alt, '한 발 브릿지: 짝수 번에는 먼 다리, 홀수 번에는 가까운 다리를 편다 (기본 브릿지는 번갈지 않음)');
+  const c1 = fakeCanvas(300, 200), c2 = fakeCanvas(300, 200), c3 = fakeCanvas(300, 200);
+  PA.paint(c1, { id: 'bridge', lv: 'hard', kind: 'live' }, 1, 0); PA.paint(c2, { id: 'bridge', lv: 'hard', kind: 'live' }, 1, 2); PA.paint(c3, { id: 'catCow', kind: 'live' }, 1, 1);
+  ok(JSON.stringify(c1.ctx.__calls) === JSON.stringify(c2.ctx.__calls) && (c3.ctx.__calls.fill || 0) > 20, 'k는 홀짝만 본다, 번갈지 않는 동작은 k를 무시');
+}
+
+// 5-2) 중간 자세(keys): 곧게 가지 않는 동작. 키를 지나가고, 키 사이가 끊기지 않고, 뼈 길이는 그대로
+{
+  _.POSES.__k = { A: { hip: [100, 66], aN: [-90, -90], lN: { to: [100, 'ank'] } }, B: { hip: [100, 66], aN: [90, 90] }, keys: [[0.5, { hip: [100, 72], aN: [0, 20] }]] };
+  const M = _.moveOf('__k', 'easy', 'm'), v = new Array(_.NV), at = t => _.solve(M, _.vecAt(M.keys, t, v), false);
+  const mid = at(0.5), L = M.R.L; let jump = 0, stretch = 0, prev = at(0);
+  for (let i = 1; i <= 200; i++) { const j = at(i / 200); jump = Math.max(jump, dist(j.wr, prev.wr), dist(j.hip, prev.hip)); stretch = Math.max(stretch, Math.abs(dist(j.s, j.e) / L.ua - 1), Math.abs(dist(j.hip, j.k) / L.th - 1), Math.abs(dist(j.k, j.an) / L.sh - 1)); prev = j; }
+  ok(M.keys.length === 3 && Math.abs(mid.hip[1] - 72) < 1e-6 && Math.abs(mid.e[0] - (mid.s[0] + L.ua)) < 1e-6 && Math.abs(at(0).wr[1] - at(0).s[1] - L.ua - L.fa) < 1e-6 && Math.abs(at(1).s[1] - at(1).wr[1] - L.ua - L.fa) < 1e-6, '중간 자세를 끼우면 그 자세를 지나감(팔이 아래 → 앞 → 위로 돈다)');
+  ok(jump < 1.2 && stretch < 1e-9, `키 사이가 끊기지 않고(1/200마다 가장 큰 이동 ${jump.toFixed(2)}) 뼈 길이는 그대로`);
+  delete _.POSES.__k; PA.free();
 }
 
 // 6) 그리기: 자세가 있으면 true, 없거나 그릴 수 없으면 false. 어떤 경우에도 throw 없음

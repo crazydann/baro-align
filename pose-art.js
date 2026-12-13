@@ -7,6 +7,13 @@ window.PoseArt = (() => {
   const lerp = (a, b, t) => a + (b - a) * t;
   const dbg = e => { if (window.__pdebug) console.error(e); }; // 시험할 때만 오류를 보여 줌
   const RAD = Math.PI / 180, TAU = 6.2832, FLOOR = 120, CX = 100;
+  // 옛 iOS 사파리(16 미만)에는 roundRect가 없음 (golf-art.js를 먼저 불렀다면 이미 채워져 있다)
+  if (window.CanvasRenderingContext2D && !window.CanvasRenderingContext2D.prototype.roundRect) {
+    window.CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      r = Math.max(0, Math.min(+(Array.isArray(r) ? r[2] : r) || 0, Math.abs(w) / 2, Math.abs(h) / 2));
+      this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+    };
+  }
   const K = 0.6; // 골퍼 그림의 1cm = 자세 틀의 0.6 (골퍼 키 170cm → 틀에서 102)
 
   /* ================================================================
@@ -56,10 +63,12 @@ window.PoseArt = (() => {
      order: 겹치는 순서(먼저 적은 것이 뒤). 기본 'aF lF T lN H aN' (T 몸통, H 머리, l 다리, a 팔 / N 가까운 쪽, F 먼 쪽)
      alt: 1 = 좌우를 번갈아 하는 동작(홀수 번에는 가까운 쪽과 먼 쪽 팔다리를 바꿔 그린다)
      normal·hard: { A, B, … } = 그 난이도에서 동작이 달라질 때(data.js의 변형 동작). 기본 동작의 A·B에 덮어쓴다
+     steps: [[t, 설명 줄 번호], …] = 익히기 화면에서 멈출 곳(guide가 돌려준다). bad: 흔한 실수(다음 작업에서 채운다)
      ================================================================ */
   const POSES = {
     // 글루트 브릿지: 어깨는 바닥에 둔 채 엉덩이를 들어 어깨-골반-무릎이 한 줄. 발은 제자리(IK), 머리와 팔은 바닥에 그대로
     bridge: {
+      steps: [[0, 0], [0.5, 1], [1, 2]],
       A: { pin: ['c', 76, 'back'], sp: [188.5, 182.5, 179.5, 150, 175], aN: [-13.6, -1.3, 0], lN: { to: [128, 'ank'], foot: 0 } },
       B: { sp: [209, 206, 199, 150, 175], aN: [-17.4, -1.3, 0] },
       // 한 발 브릿지: 먼 쪽 다리를 펴서 두 허벅지를 나란히 둔 채 든다. 번갈아 하므로 홀수 번에는 가까운 다리를 편다
@@ -67,11 +76,13 @@ window.PoseArt = (() => {
     },
     // 캣카우: A = 등을 둥글게 말고 골반 말기(고개 숙임), B = 가슴을 앞으로 열기(등 전체가 고르게, 고개는 앞). 무릎과 손은 제자리
     catCow: {
+      steps: [[0, 0], [1, 1], [1, 2]],
       A: { pin: ['k', 97.8, 'knee'], sp: [62, 32, -11, -24, -36], aN: { to: [119.5, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [270, 181.5, 180] },
       B: { sp: [-4, 6, 28, 42, 60] }
     },
     // 플랭크(골반 말기): A = 허리가 살짝 꺾인 보통 플랭크, B = 엉덩이를 조여 골반을 만 플랭크. 발끝은 제자리, 팔꿈치는 어깨 아래
     plank: {
+      steps: [[0, 0], [1, 1], [1, 2]],
       A: { pin: ['an', 58, 'toe'], sp: [1, 10, 21, 13, 21], sh: [-0.4, 0], aN: { to: [146.6, 'wrist'], hand: 0, flat: 1 }, aF: { to: [149, 'wrist'], hand: 0, flat: 1 }, lN: [191.2, 191.2, 300, 58] },
       B: { sp: [21, 14, 8, 10, 18], sh: [0.6, 0] },
       // 팔꿈치 멀리: 팔꿈치를 어깨보다 한 뼘 앞에. 어깨가 낮아지고 몸이 바닥과 더 나란해진다(지렛대가 길어짐)
@@ -79,7 +90,8 @@ window.PoseArt = (() => {
     },
     // 힙힌지: 엉덩이를 뒤로 밀며 등을 곧게 편 채 숙인다. 무릎은 살짝만, 정강이는 거의 수직. 발은 제자리(IK)
     hinge: {
-      A: { hip: [98, 66.7], sp: [88, 91, 89, 80, 90], aN: [271, 281], lN: { to: [97, 'ank'], foot: 0 } },
+      steps: [[0.5, 0], [1, 1], [0.25, 2]],
+      A: { hip: [97.6, 66.4], sp: [88, 91, 89, 80, 90], aN: [271, 281], lN: { to: [97, 'ank'], foot: 0 } },
       B: { hip: [89, 68], sp: [38, 34, 32, 30, 38], aN: [268, 274] },
       // 손 머리 뒤: 팔꿈치를 옆으로 벌리므로 옆에서 보면 위팔이 짧게 보인다(z). 팔은 몸통과 함께 돈다
       hard: { A: { aN: { a: [100, 137, 115], z: [0.34, 0.55] } }, B: { aN: { a: [45, 82, 60] } } }
@@ -189,7 +201,7 @@ window.PoseArt = (() => {
     const key = lvOf(lv), SC = window.SC, x = SC && SC.exAt && SC.EX && SC.EX[id] ? SC.exAt(id, key) : null;
     if (!x || !x.variant) return { P, key: 'easy' };
     const V = P[key]; if (!V) return null;
-    return { P: { A: Object.assign({}, P.A, V.A), B: Object.assign({}, P.B, V.B), keys: V.keys || P.keys, order: V.order || P.order, alt: V.alt == null ? P.alt : V.alt }, key }; // 변형은 기본 동작에서 달라지는 것만 적는다
+    return { P: { A: Object.assign({}, P.A, V.A), B: Object.assign({}, P.B, V.B), keys: V.keys || P.keys, order: V.order || P.order, alt: V.alt == null ? P.alt : V.alt, steps: V.steps || P.steps, bad: V.bad || P.bad }, key }; // 변형은 기본 동작에서 달라지는 것만 적는다
   }
   let moves = {}, fits = {};
   function moveOf(id, lv, g) {
@@ -398,9 +410,10 @@ window.PoseArt = (() => {
     const pv = (x, y) => [J.hip[0] + n0[0] * x + d0[0] * y, J.hip[1] + n0[1] * x + d0[1] * y], wb = R.L.pel - 1, [pf, pb, pd] = Bd.pv;
     const PV = [pv(T[0][0], wb), pv(pf, 1.2), pv(pf * 0.62, -3.6), pv(-0.6, -pd), pv(-pb * 0.82, -3.4), pv(-pb, 0.8), pv(-T[0][1], wb)];
     const pelvis = () => { c.beginPath(); curve(c, PV, 0, 6, 1); c.closePath(); };
+    const pc = pv(-0.5, 0), PVL = PV.map(p => [pc[0] + (p[0] - pc[0]) * 0.76 + LT[0] * 1.35, pc[1] + (p[1] - pc[1]) * 0.76 + LT[1] * 1.35]); // 빛 쪽으로 밀어 조금 줄인 골반
     const pelvisFill = () => {
-      c.fillStyle = bt; pelvis(); c.fill();
-      if (shade) { const back = n0[0] * LT[0] + n0[1] * LT[1] >= 0, i0 = back ? 3 : 0, i1 = back ? 6 : 3, hc = pv(back ? -1 : 1, 0.6); c.fillStyle = btD; c.beginPath(); curve(c, PV, i0, i1, 1); for (let i = i1; i >= i0; i--) { const q = mid(PV[i], hc, 0.42); c.lineTo(q[0], q[1]); } c.fill(); }
+      c.fillStyle = shade ? btD : bt; pelvis(); c.fill();
+      if (shade) { c.fillStyle = bt; c.beginPath(); curve(c, PVL, 0, 6, 1); c.closePath(); c.fill(); }
     };
     // 손: 바닥을 짚으면 손바닥이 바닥에 닿은 납작한 모양, 아니면 골퍼와 같은 둥근 손등 + 엄지
     const hand = (P, a, flat, far) => {
@@ -441,6 +454,11 @@ window.PoseArt = (() => {
       c.restore();
     };
     // 다리: 남자는 긴 바지(골반과 한 덩어리로 두른다), 여자는 맨다리 + 발목 양말 + 몸에 붙는 반바지(밑단 라임 줄)
+    const fold = (H, Kn, A, r, col) => { // 무릎을 굽히면 오금 쪽에 접힌 선 하나
+      const a = nrm(Kn, H), b = nrm(Kn, A), ix = -a[1] + -b[1], iy = a[0] + b[0], l = Math.hypot(ix, iy);
+      if (l > 1.2 || l < 1e-3) return; // 거의 편 다리에는 그리지 않는다
+      const k = (1 - l / 1.2) * 0.9; c.strokeStyle = col; c.lineWidth = lw * 0.6; c.globalAlpha = 0.6; c.beginPath(); c.moveTo(Kn[0] + ix / l * r * 0.2, Kn[1] + iy / l * r * 0.2); c.lineTo(Kn[0] + ix / l * r * (0.2 + k), Kn[1] + iy / l * r * (0.2 + k)); c.stroke(); c.globalAlpha = 1; c.strokeStyle = INK;
+    };
     const leg = far => {
       const H = J.hip, Kn = far ? J.k2 : J.k, A = far ? J.an2 : J.an;
       if (!f) {
@@ -448,9 +466,10 @@ window.PoseArt = (() => {
         const hem = mid(Kn, A, 0.93), cf = mid(Kn, hem, 0.4), pts = [H, Kn, cf, hem];
         if (far) { tube(c, pts, Lg, btD, lw, 1); return; }
         tube(c, pts, Lg, bt, lw, 1, 1); pelvisFill(); celTube(c, pts, Lg, bt, shade && btD, 0, 1, 2, lod > 1 && btL, 1);
+        if (lod > 1) fold(H, Kn, A, Lg[1], INK);
       } else {
         const cf = mid(Kn, A, 0.36), pts = [H, Kn, cf, A], St = Bd.sht, he = mid(H, Kn, St[2]), n = nrm(H, Kn), d = [n[1], -n[0]], h0 = add(he, d, -1.1);
-        if (far) tube(c, pts, Lg, skD, lw); else celTube(c, pts, Lg, sk, shade && skD, lw, 3, 0, lod > 1 && skL);
+        if (far) tube(c, pts, Lg, skD, lw); else { celTube(c, pts, Lg, sk, shade && skD, lw, 3, 0, lod > 1 && skL); if (lod > 1) fold(H, Kn, A, Lg[1], '#a05c46'); }
         tube(c, [mid(Kn, A, 0.8), A], [Lg[3] + 0.6, Lg[3] + 0.45], far ? Kc.white[1] : Kc.white[0], lw, 2); // 발목 양말
         shoe(A, far ? J.fF : J.fN, far ? J.tF : J.tN, far); // 신발이 양말 끝을 덮는다
         if (far) tube(c, [H, he], St, btD, lw, 1);
@@ -538,7 +557,7 @@ window.PoseArt = (() => {
     const cv = document.createElement('canvas'); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const c = cv.getContext('2d', { alpha: false }); if (!c) return null; // 불투명하게 만들어 두면 붙일 때 섞는 계산이 없어 빠르다
     c.scale(dpr, dpr); paintRoom(c, W, H, V, dark);
-    rooms.push({ key, cv }); if (rooms.length > 6) rooms.shift();
+    rooms.push({ key, cv }); if (rooms.length > 4) rooms.shift(); // 큰 그림 몇 장만 기억한다
     return cv;
   }
   // 그 동작을 화면(W×H)에 놓는 법: 동작이 지나는 범위가 다 들어오게 맞추고, 바닥은 아래쪽에 둔다
@@ -563,16 +582,17 @@ window.PoseArt = (() => {
   }
   const tmpP = new Array(NV);
   function paint(canvas, spec, t = 1, k = 0) {
+    let c = null;
     try {
       if (!canvas || typeof canvas.getContext !== 'function' || !spec || typeof spec !== 'object') return false;
       const g = spec.gender === 'f' ? 'f' : 'm', kind = spec.kind === 'live' ? 'live' : 'thumb', M = moveOf(spec.id, spec.lv, g); if (!M) return false;
       const W = canvas.clientWidth, H = canvas.clientHeight; if (!(W > 0) || !(H > 0)) return false;
       const dpr = clamp(window.devicePixelRatio || 1, 1, 3), pw = Math.round(W * dpr), ph = Math.round(H * dpr);
       if (canvas.width !== pw) canvas.width = pw; if (canvas.height !== ph) canvas.height = ph;
-      const c = canvas.getContext('2d'); if (!c) return false;
+      c = canvas.getContext('2d'); if (!c) return false;
       t = typeof t === 'number' && t === t ? clamp(t, 0, 1) : 1;
       const V = viewOf(M, W, H, kind), s = V.s, dark = !!spec.dark, flip = spec.side === 1 || spec.side === true;
-      const J = solve(M, vecAt(M.keys, t, tmpP), M.alt && (k | 0) % 2 === 1);
+      const J = solve(M, vecAt(M.keys, t, tmpP), M.alt && Math.abs(Math.round(+k || 0)) % 2 === 1); // 번갈아 하는 동작의 홀수 번은 반대쪽
       c.setTransform(1, 0, 0, 1, 0, 0);
       const room = kind === 'live' ? roomFor(W, H, dpr, V, dark) : null;
       if (room) c.drawImage(room, 0, 0); else { c.clearRect(0, 0, pw, ph); if (kind === 'live') { c.setTransform(dpr, 0, 0, dpr, 0, 0); paintRoom(c, W, H, V, dark); } }
@@ -585,10 +605,19 @@ window.PoseArt = (() => {
       drawFigure(c, J, M, lw, lod);
       c.setTransform(1, 0, 0, 1, 0, 0);
       return true;
-    } catch (e) { dbg(e); return false; }
+    } catch (e) {
+      dbg(e);
+      try { if (c) { for (let i = 0; i < 6; i++) c.restore(); c.setTransform(1, 0, 0, 1, 0, 0); } } catch (e2) { dbg(e2); } // 그리다 멈췄어도 다음 그림에 잘라 내기·변환이 남지 않게
+      return false;
+    }
   }
-  // 익히기 화면용 자료. 단계와 흔한 실수는 다음 작업에서 채운다(지금은 빈 목록)
-  function guide(id, lv) { return { steps: [], bad: [] }; }
+  // 익히기 화면용 자료: 단계별 보기에서 멈출 곳(steps)과 흔한 실수(bad). 자세 표에 적힌 것을 돌려주고, 없으면 빈 목록
+  function guide(id, lv) {
+    try {
+      const T = tableOf(id, lv), P = T ? T.P : {}, n = T && window.SC && window.SC.exAt ? window.SC.exAt(id, lv).cues.length : 3;
+      return { steps: (P.steps || []).slice(0, 3).filter(x => x[1] < n).map(x => ({ t: clamp(x[0], 0, 1), cue: x[1] })), bad: (P.bad || []).slice(0, 2).map(x => ({ key: x.key, text: x.text, fix: x.fix })) };
+    } catch (e) { dbg(e); return { steps: [], bad: [] }; }
+  }
   function free() { moves = {}; fits = {}; rooms = []; }
   const api = { v: 1, has, aspect, paint, guide, free };
   // 시험·실험실용(밖에서 쓰는 약속이 아니다): 자세 표와 풀이를 들여다본다

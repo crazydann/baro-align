@@ -16,11 +16,11 @@
     marks= ghost= step= bad=   PoseArt.paint의 spec에 그대로 넘김
     bg=                 페이지 배경색(# 없이, 예: bg=1d2026). thumb이 밝은·어두운 카드에서 어떻게 보이는지
     labels=1            칸마다 이름표 (0이면 숨김)
-    stick=1             data.js의 막대 그림(A·B)을 반투명하게 겹침: 자세를 옮길 때 참고. 맞춤(확대) 없이 틀 그대로 그릴 때만 맞는다 → fit=0과 함께
+    stick=1             data.js의 막대 그림(A·B 사이)을 같은 자리·같은 배율로 반투명하게 겹침: 자세를 옮겨 적을 때 참고 (막대 그림은 팔다리 길이가 들쭉날쭉하니 그대로 믿지 말 것)
   mode=grid (기본)      ids × lv × g 가 줄, t 가 칸
   mode=anim             한 칸씩 앱과 같은 박자(cycle, 그 난이도의 템포)로 움직임. speed=0.5 로 느리게
   mode=like             골퍼(GolfArt.paintThumb)와 나란히: 같은 사람인지 본다. pose=addr|cheer (골퍼 쪽 자세)
-  mode=perf             live 한 장을 그리는 데 걸리는 시간(ms)을 재어 #out에 적는다. n=200 (되풀이 횟수), dpr는 브라우저 값
+  mode=perf             한 장을 그리는 데 걸리는 시간(ms)을 재어 #out에 적는다(장마다 한 점을 읽어 실제로 칠하게 함). n=200 (되풀이 횟수), dpr는 브라우저 값
   끝나면 window.__done = true, 오류는 window.__err 에 모인다.
 -->
 <html lang="ko">
@@ -105,8 +105,9 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
     each((id, lv, g) => {
       const row = el('div', 'row'), cv = cell(row, id, lv, g, `${id} · ${lv} · ${g}`), sp = spec(id, lv, g), c = cv.getContext('2d');
       PoseArt.paint(cv, sp, 0, 0); c.getImageData(0, 0, 1, 1);
-      const t0 = performance.now(); for (let i = 0; i < n; i++) { PoseArt.paint(cv, sp, (i % 50) / 49, 0); if (i % 10 === 9) c.getImageData(0, 0, 1, 1); } c.getImageData(0, 0, 1, 1);
-      lines.push(`${id} ${lv} ${g}: ${((performance.now() - t0) / n).toFixed(2)} ms/장 (${cv.width}×${cv.height}px)`);
+      // 한 장 그릴 때마다 한 점을 읽어 실제로 칠하게 한다(읽지 않으면 브라우저가 덮여 버릴 장을 건너뛰어 시간이 너무 짧게 나온다). 세 번 재서 가장 짧은 값
+      let best = 1e9; for (let r = 0; r < 3; r++) { const t0 = performance.now(); for (let i = 0; i < n; i++) { PoseArt.paint(cv, sp, (i % 50) / 49, 0); c.getImageData(0, 0, 1, 1); } best = Math.min(best, (performance.now() - t0) / n); }
+      lines.push(`${id} ${lv} ${g}: ${best.toFixed(2)} ms/장 (${cv.width}×${cv.height}px)`);
     });
     out.textContent = lines.join('\n'); window.__perf = lines;
   }
