@@ -309,6 +309,9 @@ window.PoseArt = (() => {
     const q = [[J.hd[0] + (-12.2 * ca + 9.4 * sa) * K, J.hd[1] + (-12.2 * sa - 9.4 * ca) * K]], side = Math.abs(sa) > 0.3 ? Math.sign(sa) : Math.sign(out[0]) || -1;
     for (let i = 0; i < 3; i++) {
       const p = q[i]; let dx = out[0] * W[i][0] + tn[0] * W[i][1], dy = out[1] * W[i][0] + tn[1] * W[i][1] + W[i][2]; const l = Math.hypot(dx, dy) || 1; dx = dx / l * L[i]; dy = dy / l * L[i];
+      // 머리를 뚫고 지나가지 않게: 머리 안에 들어온 마디는 머리 둘레로 밀어낸다(뒤통수 쪽으로 조금 치우쳐서). 고개를 숙여도 머리 뒤로 흘러내린 채 보인다
+      const hx = J.hd[0] - 0.7 * ca + 1.2 * sa, hy = J.hd[1] - 0.7 * sa - 1.2 * ca, rr = 7.9 + PONY_R[i + 1] * 0.7; let vx = p[0] + dx - hx, vy = p[1] + dy - hy;
+      if (vx * vx + vy * vy < rr * rr) { vx -= ca * 2.2; vy -= sa * 2.2; const vl = Math.hypot(vx, vy) || 1; dx = hx + vx / vl * rr - p[0]; dy = hy + vy / vl * rr - p[1]; }
       const yMax = FLOOR - PONY_R[i + 1] - 0.3;
       if (p[1] + dy > yMax) { dy = Math.max(-L[i], yMax - p[1]); dx = side * Math.sqrt(Math.max(0, L[i] * L[i] - dy * dy)); } // 바닥에 닿으면 바닥을 따라 정수리 쪽으로 눕는다
       q.push([p[0] + dx, p[1] + dy]);

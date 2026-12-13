@@ -16,6 +16,8 @@
     marks= ghost= step= bad=   PoseArt.paint의 spec에 그대로 넘김
     bg=                 페이지 배경색(# 없이, 예: bg=1d2026). thumb이 밝은·어두운 카드에서 어떻게 보이는지
     labels=1            칸마다 이름표 (0이면 숨김)
+    custom=<JSON>       자세를 파일에 적기 전에 시험해 본다: pose-art.js의 자세 표와 같은 꼴({"A":{…},"B":{…}} 또는 {"이름":{"A":…},…})을
+                        주소에 넣으면 그 이름(하나면 __lab)으로 자세 표에 끼워 넣고 그린다. ids를 비우면 끼워 넣은 것만 그린다
     stick=1             data.js의 막대 그림(A·B 사이)을 같은 자리·같은 배율로 반투명하게 겹침: 자세를 옮겨 적을 때 참고 (막대 그림은 팔다리 길이가 들쭉날쭉하니 그대로 믿지 말 것)
   mode=grid (기본)      ids × lv × g 가 줄, t 가 칸
   mode=anim             한 칸씩 앱과 같은 박자(cycle, 그 난이도의 템포)로 움직임. speed=0.5 로 느리게
@@ -53,7 +55,10 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
   const q = new URLSearchParams(location.search), list = (k, d) => (q.get(k) || d).split(',').filter(x => x !== '');
   const num = (k, d) => (q.has(k) && q.get(k) !== '' ? +q.get(k) : d), opt = k => (q.has(k) && q.get(k) !== '' ? +q.get(k) : undefined);
   const mode = q.get('mode') || 'grid', kind = q.get('kind') === 'thumb' ? 'thumb' : 'live', w = num('w', kind === 'thumb' ? 90 : 300), dark = num('dark', 0) === 1;
-  const ids = list('ids', Object.keys(SC.EX).filter(id => PoseArt.has(id, 'easy')).join(',')), lvs = list('lv', 'easy'), gs = list('g', 'm,f'), ts = list('t', '0,0.5,1').map(Number);
+  let own = [];
+  if (q.get('custom')) { try { const o = JSON.parse(q.get('custom')), many = !o.A; for (const k of many ? Object.keys(o) : ['__lab']) { PoseArt._.POSES[k] = many ? o[k] : o; own.push(k); } PoseArt.free(); } catch (e) { __err.push('custom: ' + e.message); } }
+  const exOf = (id, lv) => (SC.EX[id] ? SC.exAt(id, lv) : { name: id, tp: null, A: {}, B: {} });
+  const ids = list('ids', own.length ? own.join(',') : Object.keys(SC.EX).filter(id => PoseArt.has(id, 'easy')).join(',')), lvs = list('lv', 'easy'), gs = list('g', 'm,f'), ts = list('t', '0,0.5,1').map(Number);
   const root = document.getElementById('root'), out = document.getElementById('out'), labels = num('labels', 1) === 1;
   if (dark) document.body.classList.add('dk'); if (q.get('bg')) document.body.style.background = '#' + q.get('bg');
   const spec = (id, lv, g) => ({ id, lv, gender: g, kind, dark, side: num('side', 0), marks: opt('marks') == null ? undefined : !!opt('marks'), ghost: !!opt('ghost'), step: opt('step') == null ? null : opt('step'), bad: opt('bad') == null ? null : opt('bad') });
@@ -65,11 +70,11 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
   }
   // data.js의 막대 그림을 겹쳐 그린다(틀 좌표 그대로일 때만 자리가 맞는다)
   function stick(cv, id, lv, t) {
-    const ex = SC.exAt(id, lv), c = cv.getContext('2d'), M = PoseArt._.moveOf(id, lv, 'm'), V = PoseArt._.viewOf(M, cv.clientWidth, cv.clientHeight, kind), d = Math.min(3, devicePixelRatio || 1);
+    const ex = exOf(id, lv), c = cv.getContext('2d'), M = PoseArt._.moveOf(id, lv, 'm'), V = PoseArt._.viewOf(M, cv.clientWidth, cv.clientHeight, kind), d = Math.min(3, devicePixelRatio || 1);
     const f = {}; for (const k in ex.A) { const a = ex.A[k], b = ex.B[k] || a; f[k] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
     c.setTransform(d * V.s, 0, 0, d * V.s, d * V.ox, d * V.oy); c.globalAlpha = 0.45; c.strokeStyle = '#e02a6b'; c.lineWidth = 1.2; c.lineCap = 'round'; c.beginPath();
-    for (const ch of [['H', 'N', f.M ? 'M' : 'P', 'P'], ['N', 'E1', 'W1'], ['N', 'E2', 'W2'], ['P', 'K1', 'F1'], ['P', 'K2', 'F2']]) ch.forEach((k, i) => (i ? c.lineTo(f[k][0], f[k][1]) : c.moveTo(f[k][0], f[k][1])));
-    c.stroke(); c.beginPath(); c.arc(f.H[0], f.H[1], 9, 0, 7); c.stroke(); c.globalAlpha = 1; c.setTransform(1, 0, 0, 1, 0, 0);
+    if (f.H) { for (const ch of [['H', 'N', f.M ? 'M' : 'P', 'P'], ['N', 'E1', 'W1'], ['N', 'E2', 'W2'], ['P', 'K1', 'F1'], ['P', 'K2', 'F2']]) ch.forEach((k, i) => (i ? c.lineTo(f[k][0], f[k][1]) : c.moveTo(f[k][0], f[k][1])));
+      c.stroke(); c.beginPath(); c.arc(f.H[0], f.H[1], 9, 0, 7); c.stroke(); } c.globalAlpha = 1; c.setTransform(1, 0, 0, 1, 0, 0);
   }
   // app.js와 같은 박자: tp = [A→B, B에서 멈춤, B→A, A에서 숨 고르기](초) → [위치 0~1, 구간]
   const ease = x => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, x)))) / 2;
@@ -89,7 +94,7 @@ const _ce = console.error; console.error = (...a) => { __err.push(a.map(x => (x 
       for (const t of ts) { const cv = cell(row, id, lv, g, `${id} · ${lv} · ${g} · t=${t}`), ok = PoseArt.paint(cv, spec(id, lv, g), t, num('k', 0)); if (!ok) cv.style.outline = '2px dashed #e02a6b'; else if (num('stick', 0)) stick(cv, id, lv, t); }
     });
   } else if (mode === 'anim') {
-    const items = []; each((id, lv, g) => { const row = el('div', 'row'), ex = SC.exAt(id, lv); items.push({ cv: cell(row, id, lv, g, `${id} · ${lv} · ${g} · ${ex.name}`), sp: spec(id, lv, g), tp: ex.tp || SC.TP0 }); });
+    const items = []; each((id, lv, g) => { const row = el('div', 'row'), ex = exOf(id, lv); items.push({ cv: cell(row, id, lv, g, `${id} · ${lv} · ${g} · ${ex.name}`), sp: spec(id, lv, g), tp: ex.tp || SC.TP0 }); });
     const speed = num('speed', 1), loop = ts2 => { for (const it of items) { const [t, sg] = cycle(ts2 * speed, it.tp); PoseArt.paint(it.cv, it.sp, t, Math.floor(ts2 * speed / 1000 / it.tp.reduce((a, b) => a + b, 0))); } requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   } else if (mode === 'like') {
