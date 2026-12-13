@@ -640,3 +640,27 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .tipn p{flex:1;min-width:0;font-size:14px;line-height:1.5;color:var(--soft)}
 .tipn b{display:block;color:var(--ink);font-size:15px}
 .tipn .btn{flex:none;background:var(--surface)}
+/* v7 도감: 기록 탭 맨 아래의 접힌 한 줄. 누르면 그 자리에서 펼쳐지고 다시 누르면 접힌다 */
+.libd{padding:0;background:var(--surface);box-shadow:0 1px 2px var(--sh)}
+.libd summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:0 18px;border-radius:22px}
+.libd summary::-webkit-details-marker{display:none}
+.libd summary h2{margin:0}
+.libd summary::after{content:"";flex:none;width:9px;height:9px;border-right:2.5px solid var(--soft);border-bottom:2.5px solid var(--soft);transform:rotate(45deg);margin:-5px 5px 0 0;transition:transform .2s}
+.libd[open] summary::after{transform:rotate(-135deg);margin-top:5px}
+.libd[open] #libBody{padding:2px 14px 16px}
+.libd .lib{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))} /* 폭 375px에서도 두 줄로 (펼쳤을 때 길이가 절반) */
+/* 단순 구성의 기본 동작 표시: 타일에서는 그림 왼쪽 위 모서리에 얹는다 (이름·목적 줄이 길어지지 않게) */
+.bt{display:inline-block;font-size:11px;font-weight:800;line-height:1.5;border-radius:999px;padding:1px 8px;background:var(--pri);color:var(--pri-fg)}
+.lib button{position:relative}
+.lib button>.bt{position:absolute;left:18px;top:16px}
+.libn{font-size:13px;color:var(--soft);margin:-4px 2px 12px}
+.libn .bt{margin-right:6px}
+/* v7 캐릭터 그림: 막대 그림(svg.pose)이 있던 자리에 놓이는 캔버스. 상자 크기는 여기서 정하고, 그림 쪽이 그 크기에 맞춰 그린다
+   작은 그림은 막대 그림과 같은 200:130. 큰 그림은 그 운동에 맞는 비율(--ar)로, 운동 안내에서는 화면 높이의 44%까지 */
+canvas.pose{display:block;aspect-ratio:200/130}
+canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--ar,1.54)));margin:0 auto;border-radius:14px}
+/* 운동 화면: 막대 그림과 같은 한도(화면 높이의 28%). 키 작은 화면에서는 같은 운동의 막대 그림(--sr)보다 높아지지 않게 폭을 줄인다 → 타이머·버튼 자리가 밀리지 않는다 */
+.stage canvas.pose.live{max-height:none;width:min(100%,calc(28vh*var(--ar,1.54)))}
+@media (max-height:760px){.stage canvas.pose.live{width:min(100%,calc(28vh*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54)))}}
+/* 카메라가 켜지면 왼쪽 아래 작은 칸으로: 높이는 42px(위의 안내 줄에 닿지 않는 높이)까지, 선 자세처럼 막대 그림이 그보다 컸던 운동은 그 막대 그림 높이까지 */
+#pPose.inset canvas.pose.live{width:min(100%,calc(72px*var(--ar,1.54)),max(calc(42px*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54))));border-radius:8px}

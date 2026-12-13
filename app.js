@@ -201,8 +201,11 @@ function arrowPath(a, b) { // 살짝 휜 화살표, 끝을 관절 앞에서 멈�
   const s = [a[0] + ux * 8, a[1] + uy * 8], e = [b[0] - ux * 10, b[1] - uy * 10], c = [(s[0] + e[0]) / 2 - uy * L * 0.25, (s[1] + e[1]) / 2 + ux * L * 0.25];
   return `M${pt(s)} Q${pt(c)} ${pt(e)}`;
 }
+// 큰 막대 그림이 위쪽 빈 곳을 얼마나 잘라 내는지 (그 운동이 움직이는 범위의 맨 위에서 22만큼 위까지 보인다)
+const topY = ex => Math.max(0, Math.min(...[ex.A, ex.B].flatMap(f => Object.values(f).map(q => q[1]))) - 22);
 // lv: 난이도. 변형 동작이면 그 자세로 그리고, 큰 그림(live)은 그 난이도의 템포로 움직인다 (없으면 이지 = 기본 동작)
-function poseSVG(id, live, lv) {
+// bare: 큰 그림을 단계 표시·문구 없이 svg만 (캐릭터 그림을 그리지 못해 그 자리만 막대 그림으로 바꿀 때)
+function poseSVG(id, live, lv, bare) {
   const ex = SC.exAt(id, lv), f = frame(ex, live ? 0 : 1), d = paths(f);
   let extra = '';
   if (live) { // 목표 자세(점선 윤곽) + 움직임 화살표
@@ -212,14 +215,16 @@ function poseSVG(id, live, lv) {
   }
   // 큰 그림은 동작 범위에 맞춰 위쪽 빈 공간을 잘라냄 (누운 동작이 작게 보이지 않게)
   let vb = '0 0 200 130';
-  if (live) { const ys = [ex.A, ex.B].flatMap(f => Object.values(f).map(q => q[1])), y0 = Math.max(0, Math.min(...ys) - 22); vb = `0 ${y0} 200 ${130 - y0}`; }
+  if (live) { const y0 = topY(ex); vb = `0 ${y0} 200 ${130 - y0}`; }
   const svg = `<svg class="pose${live ? ' live' : ''}" data-ex="${id}" data-lv="${ex.lv}" viewBox="${vb}" role="img" aria-label="${ex.name} 동작">
     <rect class="mat" x="14" y="120" width="172" height="5" rx="2"/>${extra}
     <path class="far" d="${d.far}"/><path class="spine" d="${d.spine}"/><path class="near" d="${d.near}"/>
     <path class="club" d="${d.club}"/><circle class="head" r="9" cx="${f.H[0]}" cy="${f.H[1]}"/></svg>`;
-  if (!live) return svg;
-  return `<div class="pwrap">${svg}${pcap(ex)}<p class="pcue">${ex.cues[0]}</p></div>`;
+  if (!live || bare) return svg;
+  return pwrap(svg, ex);
 }
+// 큰 그림의 틀: 그림 + 단계(또는 템포) 표시 + 지금 할 것 한 줄. 막대 그림과 캐릭터 그림이 같은 틀을 쓴다
+const pwrap = (fig, ex) => `<div class="pwrap">${fig}${pcap(ex)}<p class="pcue">${ex.cues[0]}</p></div>`;
 // 그림 아래 표시: 이지와 버티기 운동은 지금처럼 ① 시작 자세 ② 동작.
 // 보통·하드의 반복 운동은 템포를 '올리기 2초 · 멈춤 2초 · 내리기 4초'로 보여 주고 지금 구간을 밝힌다 (1초 미만 구간은 생략)
 function pcap(ex) {
@@ -240,6 +245,91 @@ function camGuide(id) {
 }
 const camText = id => { const ex = EX[id]; return `폰은 몸 ${{ side: '옆', front: '앞', back: '뒤' }[ex.view]} 2~3m · ${FLOOR.includes(ex.pos) ? '바닥 높이' : '허리 높이'}`; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- 캐릭터 그림 ----------
+ * 그림 파일(pose-art.js = window.PoseArt)이 있으면 막대 그림 자리에 캔버스를 두고 바로 투어의 캐릭터로 자세를 그린다.
+ * 그림 파일이 없거나, 그 운동의 자세가 들어 있지 않거나(has), 그리지 못하면(paint가 false를 주거나 오류) 그 자리는 지금의 막대 그림(poseSVG)이다.
+ * 작은 그림(목록·다음 운동): 화면에 보이거나 곧 보일 때 한 번만 그린다. 테마·성별·크기가 바뀌면 다시 그린다.
+ * 큰 그림(운동 안내·운동 중): animate()가 템포에 맞춰 그린다. 바뀐 것이 없는 프레임에는 그리지 않는다. */
+const dk = matchMedia('(prefers-color-scheme: dark)');
+const artBad = new Set(); // 한 번 그리지 못한 운동(난이도별): 앱을 다시 열 때까지 막대 그림으로 둔다 (캔버스가 떴다가 바뀌는 일을 되풀이하지 않게)
+const artKey = (id, lv) => id + '|' + SC.lvKey(lv);
+// 캐릭터 그림을 쓰는가. 보이는 그림만 그리는 데 IntersectionObserver를 쓰므로, 그것이 없는 옛 브라우저는 그림 파일이 있어도 막대 그림 그대로
+const artOn = () => !!window.PoseArt && typeof window.PoseArt.paint === 'function' && 'IntersectionObserver' in window;
+// 이 운동(그 난이도의 변형)을 캐릭터로 그릴 수 있는가
+function artHas(id, lv) {
+  try { return artOn() && !artBad.has(artKey(id, lv)) && !!window.PoseArt.has(id, SC.lvKey(lv)); } catch (e) { return false; }
+}
+// 큰 그림 상자의 가로÷세로: 그림 쪽이 권하는 값. 이상한 값이면 작은 그림과 같은 200/130
+function figAr(id, lv) { let a = 0; try { a = +window.PoseArt.aspect(id, SC.lvKey(lv), 'live'); } catch (e) {} return a >= 1 && a <= 3 ? a : 200 / 130; }
+// 막대 그림이 나오던 모든 자리에서 이것을 부른다: 캐릭터 그림을 그릴 수 있으면 캔버스(같은 role·aria-label), 아니면 막대 그림
+// --ar 그림 상자 비율 / --sr 같은 운동의 막대 그림 비율 (작은 화면에서 막대 그림보다 키가 커지지 않게 하는 데 쓴다)
+// width·height 속성은 상자 비율을 알려 주는 값일 뿐이다(aspect-ratio를 모르는 옛 사파리용). 실제 내부 크기는 그릴 때 그림 쪽이 보이는 크기에 맞춘다
+function poseFig(id, live, lv) {
+  if (!artHas(id, lv)) return poseSVG(id, live, lv);
+  const ex = SC.exAt(id, lv), ar = live ? figAr(id, lv) : 200 / 130;
+  const cv = `<canvas class="pose pfig${live ? ' live' : ''}" data-ex="${id}" data-lv="${ex.lv}" width="200" height="${Math.round(200 / ar)}" role="img" aria-label="${ex.name} 동작"${live ? ` style="--ar:${ar};--sr:${(200 / (130 - topY(ex))).toFixed(3)}"` : ''}></canvas>`;
+  return live ? pwrap(cv, ex) : cv;
+}
+const figGender = () => (S.profile.gender === 'f' ? 'f' : 'm'); // 설정의 성별, 고르지 않았으면 남
+// 그림 둘레가 어두운가: 운동 화면은 기기 테마와 상관없이 늘 어둡다(곧 시작할 '다음 운동' 칸만 밝은 라임색). 그 밖에는 기기 테마를 따른다
+const figDark = cv => (cv.closest('.nextup.soon') ? false : cv.closest('.play') ? true : dk.matches);
+const figs = new Set(); // 화면에 올린 캔버스 그림
+// 그리지 못한 캔버스는 그 자리에서 막대 그림으로 바꾼다
+function figFail(cv) {
+  const id = cv.dataset.ex, lv = cv.dataset.lv;
+  artBad.add(artKey(id, lv)); figs.delete(cv);
+  if (cv._io) cv._io.unobserve(cv);
+  cv.outerHTML = poseSVG(id, cv.classList.contains('live'), lv, true);
+  cv.width = cv.height = 0;
+}
+// 작은 그림 한 장 (끝 자세). 같은 테마·성별·크기로 이미 그렸으면 그대로 둔다
+function figPaint(cv) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!cv.isConnected || !w || !h) return; // 화면에 자리가 없는 캔버스는 그리지 않는다 (figWatch가 자리가 생긴 것만 넘긴다)
+  const gender = figGender(), dark = figDark(cv), key = [gender, dark, w, h, window.devicePixelRatio].join();
+  if (cv._k === key) return;
+  let ok = false;
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'thumb', dark }, 1); } catch (e) {}
+  if (ok) cv._k = key; else figFail(cv);
+}
+// 큰 그림 한 장: t 위치(0 시작 자세 ~ 1 끝 자세), k 몇 번째 반복인지(0부터), side 좌우 운동의 두 번째 쪽이면 1
+function figLive(cv, t, k, side) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const gender = figGender(), dark = figDark(cv), key = [t.toFixed(3), k, side, gender, dark, w, h, window.devicePixelRatio].join();
+  if (cv._k === key) return; // 멈춰 있는 구간·줄어든 움직임: 같은 장을 다시 그리지 않는다
+  let ok = false;
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'live', marks: true, dark, side }, t, k); } catch (e) {}
+  if (ok) cv._k = key; else figFail(cv);
+}
+// 작은 그림을 언제 그릴지: 지금 보이는 것(가장자리에서 240px 안)은 바로, 나머지는 보이려 할 때.
+// 지켜보는 눈(IntersectionObserver)은 그림이 든 스크롤 상자마다 하나: 시트, 운동 화면, 홈의 옆으로 넘기는 줄, 그 밖에는 화면
+const figIOs = new WeakMap(), NEAR = 240;
+function figWatch(cv) {
+  const r = cv.getBoundingClientRect();
+  if (r.width && r.bottom > -NEAR && r.top < innerHeight + NEAR && r.right > -NEAR && r.left < innerWidth + NEAR) return figPaint(cv); // 한 박자 비어 보이지 않게 바로
+  const root = cv.closest('.sheet,.play,.strip');
+  let io = figIOs.get(root || document);
+  if (!io) figIOs.set(root || document, io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && e.target.clientWidth) { io.unobserve(e.target); figPaint(e.target); } }, { root, rootMargin: NEAR + 'px' }));
+  cv._io = io; io.observe(cv);
+}
+// 화면을 그린 뒤에 부른다: 새로 들어온 캔버스를 맡고, 화면에서 빠진 캔버스는 메모리를 돌려준다(크기 0). 큰 그림이 빠졌으면 그림 쪽 캐시도 비운다
+function figScan() {
+  if (!figs.size && !artOn()) return;
+  let gone = false;
+  for (const cv of figs) if (!cv.isConnected) { figs.delete(cv); gone = gone || cv.classList.contains('live'); if (cv._io) cv._io.unobserve(cv); cv.width = cv.height = 0; }
+  for (const cv of document.querySelectorAll('canvas.pfig:not([data-on])')) { cv.dataset.on = 1; figs.add(cv); if (!cv.classList.contains('live')) figWatch(cv); }
+  if (gone) figFree();
+}
+// 그림 쪽 캐시 비우기: 큰 그림이 화면에 없고 운동 중도 아닐 때만 (운동 안내를 닫았을 때, 운동 화면에서 나왔을 때, 도감을 접었을 때)
+function figFree() { if (!artOn() || P || document.querySelector('canvas.pfig.live')) return; try { window.PoseArt.free(); } catch (e) {} }
+// 테마·성별·화면 크기가 바뀌었다: 작은 그림은 보이는 것부터 다시, 큰 그림은 다음 프레임에 다시 (바뀐 것이 없는 그림은 그대로 둔다)
+function figRefresh() { for (const cv of figs) if (cv.isConnected && !cv.classList.contains('live')) figWatch(cv); animKick(); }
+let figT = 0;
+const figLater = () => { clearTimeout(figT); figT = setTimeout(figRefresh, 150); }; // 창 크기를 끄는 동안 되풀이해 그리지 않게
+addEventListener('resize', figLater); addEventListener('orientationchange', figLater);
+try { dk.addEventListener('change', figRefresh); } catch (e) { try { dk.addListener(figRefresh); } catch (x) {} } // 옛 사파리는 addListener
 // 안내 그림은 그 운동·난이도의 템포 tp = [A→B, B에서 멈춤, B→A, A에서 숨 고르기](초)로 움직인다.
 // 템포가 없는 운동(버티기)과 이지는 기존 4.4초 주기(SC.TP0): 시작 자세 멈춤 → 동작 → 끝에서 멈춤 → 돌아오기
 // 돌려주는 값 [위치 0~1, 구간(0 시작 자세 / 1 가는 중 / 2 끝에서 멈춤 / 3 돌아오는 중)]
@@ -252,7 +342,7 @@ function cycle(ms, tp) {
   if (u < lead + a + b + c) return [1 - ease((u - lead - a - b) / c), 3];
   return [0, 0];
 }
-// 이 루프는 움직일 것이 있을 때만 돈다: 운동 중이거나 화면에 큰 안내 그림(svg.pose.live)이 있을 때.
+// 이 루프는 움직일 것이 있을 때만 돈다: 운동 중이거나 화면에 큰 안내 그림(.pose.live: 막대 그림 svg 또는 캐릭터 그림 canvas)이 있을 때.
 // 홈·기록·투어처럼 움직일 것이 없으면 멈춰 있다가, 시트를 열거나 운동을 시작하면 animKick()으로 다시 돈다 (가만히 둔 화면에서 초당 60번 깨어나지 않게)
 let lastTs = 0, animOn = false;
 function animKick() { if (!animOn) { animOn = true; requestAnimationFrame(animate); } }
@@ -265,14 +355,17 @@ function animate(ts) {
     if (P.at < base - 500 || P.at > base + 1500) P.at = base + 500;
   }
   updTempo();
-  const live = document.querySelectorAll('svg.pose.live');
-  for (const svg of live) {
-    if (svg.closest('[hidden]') || (still.matches && svg.dataset.drawn)) continue;
-    svg.dataset.drawn = 1;
-    const ex = SC.exAt(svg.dataset.ex, svg.dataset.lv), w = svg.parentElement, tp = ex.tp || SC.TP0;
-    const work = !!P && P.phase === 'work' && w.parentElement.id === 'pPose';
-    const [t, sg] = still.matches ? [1, 2] : cycle(work ? P.at : ts, tp), ph = sg === 1 || sg === 2 ? 1 : 0;
-    const f = frame(ex, t), d = paths(f), key = sg + (work ? 'w' : '');
+  const live = document.querySelectorAll('.pose.live');
+  for (const el of live) {
+    if (el.closest('[hidden]')) continue;
+    const art = el.tagName === 'CANVAS', w = el.parentElement, play = w.parentElement.id === 'pPose';
+    const side = play && P ? P.side : 0; // 좌우 운동의 두 번째 쪽: 캐릭터 그림은 좌우를 뒤집어 보여 준다
+    if (still.matches && el.dataset.drawn) { if (art) figLive(el, 1, 0, side); continue; } // 줄어든 움직임: 끝 자세 한 장 (테마·크기·쪽이 바뀌면 그 한 장만 다시)
+    el.dataset.drawn = 1;
+    const ex = SC.exAt(el.dataset.ex, el.dataset.lv), tp = ex.tp || SC.TP0;
+    const work = !!P && P.phase === 'work' && play, ms = work ? P.at : ts;
+    const [t, sg] = still.matches ? [1, 2] : cycle(ms, tp), ph = sg === 1 || sg === 2 ? 1 : 0;
+    const key = sg + (work ? 'w' : '');
     if (w.classList.contains('pwrap') && w.dataset.sg !== key) { // 단계 표시와 안내 문구를 동작에 맞춰 바꿈
       w.dataset.sg = key;
       const cap = w.querySelector('.pcap');
@@ -287,11 +380,14 @@ function animate(ts) {
       const txt = n ? Math.min(n, Math.floor(P.at / 1000 / tp.reduce((x, y) => x + y, 0) * ex.per) + 1) + '/' + n : '';
       if (rn.textContent !== txt) { rn.textContent = txt; rn.hidden = !txt; }
     }
-    svg.querySelector('.far').setAttribute('d', d.far);
-    svg.querySelector('.near').setAttribute('d', d.near);
-    svg.querySelector('.spine').setAttribute('d', d.spine);
-    svg.querySelector('.club').setAttribute('d', d.club);
-    const h = svg.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
+    // 캐릭터 그림: 같은 위치 t로 한 장. k = 안내 그림이 몇 바퀴째인지 (번갈아 하는 동작은 그림 쪽이 홀수 바퀴에 반대쪽을 보여 준다)
+    if (art) { figLive(el, t, still.matches ? 0 : Math.floor(ms / 1000 / tp.reduce((x, y) => x + y, 0)), side); continue; }
+    const f = frame(ex, t), d = paths(f);
+    el.querySelector('.far').setAttribute('d', d.far);
+    el.querySelector('.near').setAttribute('d', d.near);
+    el.querySelector('.spine').setAttribute('d', d.spine);
+    el.querySelector('.club').setAttribute('d', d.club);
+    const h = el.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
   }
   if (live.length || (P && P.phase !== 'done')) requestAnimationFrame(animate); else animOn = false;
 }
@@ -564,7 +660,7 @@ function homeView() {
       <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
         ${recMeta(r)}</div>
       ${mixBar(r)}
-      <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id, false, r.level)}<span>${i + 1}. ${xName(h.id, r.level)}</span></div>`).join('')}</div>
+      <div class="strip">${r.steps.map((h, i) => `<div>${poseFig(h.id, false, r.level)}<span>${i + 1}. ${xName(h.id, r.level)}</span></div>`).join('')}</div>
       <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
       ${camSwitch('camQuick')}
       <div class="go2"><button class="btn ghost" data-routine>자세히</button>${startBtn()}</div>
@@ -593,17 +689,26 @@ function routineSheet(restore) {
   ${camSwitch('camSheet')}
   ${mixBar(r)}
   <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseSVG(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${stepInfo(h)}</span>${lv === 'easy' ? '' : `<span class="rp">${SC.repText(h.id, lv, h.sec)}</span>`}<span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
+  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${stepInfo(h)}</span>${lv === 'easy' ? '' : `<span class="rp">${SC.repText(h.id, lv, h.sec)}</span>`}<span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
   <div class="go2 stick">${startBtn()}</div>`, restore ? routineTop : 0);
 }
-// 운동 도감 (기록 탭): 목적별로 걸러 보기
-let libF = 'all';
-function libSection() {
-  const ids = LIB.filter(id => libF === 'all' || EX[id].goal === libF);
-  return `<section class="card"><h2>운동 도감 · ${LIB.length}가지</h2>
-  <div class="chips" role="radiogroup" aria-label="목적">${[['all', '전체'], ...GKEYS.map(g => [g, GOALS[g]])].map(([k, v]) => `<button ${rad(libF === k)} data-libf="${k}">${v}</button>`).join('')}</div>
-  <div class="lib">${ids.map(id => `<button data-ex="${id}">${poseSVG(id)}<b>${EX[id].name}</b><span>${gTag(id)}${EX[id].ev ? `<span class="evs ${EX[id].ev.lv}">근거 ${EX[id].ev.lv}</span>` : ''}</span></button>`).join('')}</div></section>`;
+// 운동 도감 (기록 탭 맨 아래): 접힌 한 줄로 있다가 누르면 그 자리에서 펼쳐진다(details/summary: 키보드·화면 읽기 프로그램이 펼침 상태를 안다).
+// 기록 탭을 다시 열면 접혀 있다(libOpen은 route가 탭을 바꿀 때 끈다). 같은 탭 안에서 다시 그릴 때(운동 안내를 닫음, 목적 칩)는 펼친 그대로
+let libF = 'all', libOpen = false;
+// 펼친 안쪽: 목적 칩 + 그림 타일. 접혀 있는 동안에는 만들지 않는다 → 그림도 펼칠 때 처음 그린다
+// 단순 구성이면 기본 동작(SC.SIMPLE, 그 순서대로)을 앞에 두고 '기본' 표시를 붙인다
+function libBody() {
+  const simple = S.mode === 'simple', basic = id => simple && SC.SIMPLE.includes(id);
+  const ids = (simple ? [...SC.SIMPLE.filter(id => LIB.includes(id)), ...LIB.filter(id => !SC.SIMPLE.includes(id))] : LIB).filter(id => libF === 'all' || EX[id].goal === libF);
+  return `<div class="chips" role="radiogroup" aria-label="목적">${[['all', '전체'], ...GKEYS.map(g => [g, GOALS[g]])].map(([k, v]) => `<button ${rad(libF === k)} data-libf="${k}">${v}</button>`).join('')}</div>
+  ${simple ? `<p class="libn"><span class="bt">기본</span>단순 구성에서 하는 동작이에요</p>` : ''}
+  <div class="lib">${ids.map(id => `<button data-ex="${id}">${poseFig(id)}${basic(id) ? '<span class="bt">기본</span>' : ''}<b>${EX[id].name}</b><span>${gTag(id)}${EX[id].ev ? `<span class="evs ${EX[id].ev.lv}">근거 ${EX[id].ev.lv}</span>` : ''}</span></button>`).join('')}</div>`;
 }
+function libSection() {
+  return `<details class="card libd" id="libD"${libOpen ? ' open' : ''}><summary><h2>운동 도감 · ${LIB.length}가지</h2></summary><div id="libBody">${libOpen ? libBody() : ''}</div></details>`;
+}
+// 펼친 안쪽을 지금 상태로 다시 채운다 (펼침·접음, 목적 칩, 동작 구성이 바뀜)
+function libFill() { const b = $('#libBody'); if (!b) return; b.innerHTML = libOpen ? libBody() : ''; figScan(); }
 // 운동 안내: 지금 난이도 기준. 위의 3칸으로 난이도를 바꾸면 그 난이도에서 달라지는 것(변형·템포·요령)을 바로 볼 수 있다
 function exSheet(id, back) {
   const lv = S.level, e = SC.exAt(id, lv), step = back ? rec().steps.find(h => h.id === id) : null;
@@ -611,7 +716,7 @@ function exSheet(id, back) {
   openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>${e.variant ? `<p class="vof">${e.base} · ${LEVELS[lv].name} 변형</p>` : ''}
     ${lvSeg(` data-ex="${id}"${back ? ' data-back="routine"' : ''}`)}
-    <div class="pv">${poseSVG(id, true, lv)}</div>
+    <div class="pv">${poseFig(id, true, lv)}</div>
     <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
     <p class="reps"><b>${SC.repText(id, lv, sec)}</b></p>
     <ol>${e.cues.map(x => `<li${x === e.cue ? ' class="lvc"' : ''}>${x}</li>`).join('')}</ol>
@@ -689,11 +794,10 @@ function statsView() {
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   </section>
-  ${libSection()}
   <section class="card"><h2>설정</h2>
   <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">나이에 맞춘 목표 비중</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
-  <div class="set"><span>성별<small class="st">바로 투어 캐릭터와 티</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
+  <div class="set"><span>성별<small class="st">${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
   <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
@@ -705,7 +809,8 @@ function statsView() {
   <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
   <div class="set"><span>바로 투어 처음부터<small class="st">코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
   </section>
-  <p class="note">기록과 영상은 이 기기에만 남아요.</p>`;
+  <p class="note">기록과 영상은 이 기기에만 남아요.</p>
+  ${libSection()}`;
 }
 let draftCheck = null;
 function checkSheet() {
@@ -735,8 +840,8 @@ function permText() {
 
 /* ---------- 시트 ---------- */
 let routineTop = 0;
-function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; animKick(); }
-function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (!P) route(); }
+function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; figScan(); animKick(); }
+function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (P) figScan(); else route(); }
 
 /* ---------- 라우팅 ---------- */
 const ROUTES = Object.assign(Object.create(null), { home: homeView, stats: statsView }); // 물려받는 이름(#toString, #__proto__)이 화면 이름으로 읽히지 않게
@@ -748,6 +853,7 @@ const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했
 function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
+  if (v.dataset.r !== r) libOpen = false; // 탭을 새로 열면 도감은 접힌 채로
   let html;
   try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
   v.innerHTML = html;
@@ -756,7 +862,7 @@ function route() {
     if (window.scrollY) window.scrollTo(0, 0);
   }
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.r === r);
-  renderTop(); syncInert();
+  renderTop(); syncInert(); figScan();
 }
 // 운동 화면이나 투어가 화면을 덮는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 한다 (키보드로 밑의 '시작'이 다시 눌리던 문제)
 function syncInert() { const a = $('.app'); if (a) a.inert = !$('#play').hidden || tourOpen(); }
@@ -1023,7 +1129,7 @@ function updPlay() {
   if (rt) return renderRate();
   $('#pSub').innerHTML = `${lvTag(P.lv)}${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}`;
   $('#pName').textContent = ex.name;
-  if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseSVG(h.id, true, P.lv); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
+  if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseFig(h.id, true, P.lv); figScan(); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
   $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   $('#pSide').textContent = ex.sides ? sideName() : '';
   $('#pSide').hidden = !ex.sides;
@@ -1049,8 +1155,9 @@ function updNext() {
   const el = $('#pNext'); if (!el || !P) return;
   const n = nextStep(), h = cur(), soon = P.hinted || P.phase === 'rest';
   el.classList.toggle('soon', soon);
-  if (P.phase === 'rest') { el.innerHTML = `<div><small>다음 세트 ${P.set}/${h.sets}</small><b>${xName(h.id, P.lv)}</b><span>숨 고르기</span></div>`; return; }
-  el.innerHTML = n ? `${poseSVG(n.id, false, P.lv)}<div><small>${soon ? '곧 시작 · 미리 준비하세요' : '다음 운동'}</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]} · ${stepInfo(n)}</span></div>` : `<div><small>마지막 운동</small><b>끝나면 오늘 결과가 나와요</b></div>`;
+  if (P.phase === 'rest') { el.innerHTML = `<div><small>다음 세트 ${P.set}/${h.sets}</small><b>${xName(h.id, P.lv)}</b><span>숨 고르기</span></div>`; figScan(); return; }
+  el.innerHTML = n ? `${poseFig(n.id, false, P.lv)}<div><small>${soon ? '곧 시작 · 미리 준비하세요' : '다음 운동'}</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]} · ${stepInfo(n)}</span></div>` : `<div><small>마지막 운동</small><b>끝나면 오늘 결과가 나와요</b></div>`;
+  figScan();
 }
 function renderRate() {
   const h = cur(), ex = curX(), r = P.cres || { form: null, reps: null }, n = nextStep();
@@ -1058,7 +1165,8 @@ function renderRate() {
     ${r.form != null || r.reps || P.camMode ? `<div class="tiles">${P.camMode ? `<div><b>${Math.round(r.vt || 0)}<small>/${planSec(h)}초</small></b>카메라 인정</div>` : ''}<div><b>${r.form ?? '–'}${r.form != null ? '점' : ''}</b>자세 점수</div>${Coach.REPS.includes(h.id) ? `<div><b>${r.reps ?? 0}회</b>${P.camMode ? '인정된 반복' : '반복 (자동)'}</div>` : ''}</div>` : ''}
     <div class="rgrid">${RATE.map(x => `<button data-rate="${x.d}"${x.d === 0 ? ' class="def"' : ''}><b>${x.name}</b><span>${x.label}</span></button>`).join('')}</div>
     <p class="rauto" id="rAuto">${P.rateHold ? '직접 골라 주세요 ' : `${P.rateLeft}초 뒤 자동으로 넘어가요 `}${P.rateHold ? '' : '<button class="lnk" id="rateHold">멈추기</button>'}</p>
-    ${n ? `<div class="nextup soon" style="margin-top:16px">${poseSVG(n.id, false, P.lv)}<div><small>다음 · ${P.i + 2}번째</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
+    ${n ? `<div class="nextup soon" style="margin-top:16px">${poseFig(n.id, false, P.lv)}<div><small>다음 · ${P.i + 2}번째</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
+  figScan();
 }
 
 /* 카메라 코치 */
@@ -1289,17 +1397,18 @@ document.addEventListener('click', async e => {
     keepFocus(t, () => { if ($('#sheet').hidden) route(); else if (d.ex) exSheet(d.ex, d.back); else { routineTop = $('#sheetBody').scrollTop; routineSheet(true); } });
     return;
   }
-  if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); return; }
+  if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); figRefresh(); return; } // 안내 캐릭터도 바로 바뀐다 (펼쳐 둔 도감)
   if (d.mode) { // 동작 구성 바꾸기: 추천을 새로 짠다(홈으로 가면 바로 그 구성). 직접 골랐으니 '단순으로 바뀌었어요' 알림도 거둔다
     S.mode = okMode(d.mode); delete S.tip; save(); recCache = null; pickRadio(t);
     const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
+    if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
     announce(`${MODES[S.mode].name} · ${MODES[S.mode].desc}`); return;
   }
   if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
   if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back')); return; }
-  if (d.libf) { libF = d.libf; keepFocus(t, route); return; }
+  if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
@@ -1423,6 +1532,14 @@ async function importBackup(file, input) {
   finally { input.value = ''; }
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
+// 도감을 펼치거나 접었다 (toggle은 위로 올라오지 않는 이벤트라 내려가는 길에서 받는다). 펼치면 안쪽을 만들어 그림을 그리고, 접으면 비우고 그림 캐시를 놓는다
+document.addEventListener('toggle', e => {
+  const d = e.target, b = $('#libBody'); if (d.id !== 'libD' || !b) return;
+  libOpen = d.open;
+  if (libOpen === !!b.firstChild) return; // 펼친 채로 다시 그려진 것이면 그대로
+  libFill();
+  if (!libOpen) figFree();
+}, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   // 3칸 선택은 화살표로 옮기고, 옮기면 바로 선택된다 (라디오 버튼과 같은 조작)
