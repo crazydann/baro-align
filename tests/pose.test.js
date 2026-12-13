@@ -186,7 +186,9 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
       const A = at('deadbug', 'easy', g, 0), a = A.J, b = at('deadbug', 'easy', g, 1).J, s = at('deadbug', 'easy', g, 1, true).J, arm = L.ua + L.fa, leg = L.th + L.sh;
       const start = ['wr', 'wr2'].every(k => a.s[1] - a[k][1] > arm * 0.98) && [['k', 'an'], ['k2', 'an2']].every(([k, n]) => near(dir(a.hip, a[k]), 90) < 4 && near(dir(a[k], a[n]), 0) < 4);
       const end = b.wr2[0] < b.hd[0] - 8 && up(b, 'wr2') > 3 && up(b, 'wr2') < 16 && b.an[0] - b.hip[0] > leg * 0.98 && up(b, 'an') > 4 && up(b, 'an') < 13 && up(b, 'k') > B.leg[1] + 1.5 && dist(b.wr, a.wr) < 1e-6 && dist(b.an2, a.an2) < 1e-6;
-      const still = ['hip', 'w', 'r', 'c', 'hd'].every(k => dist(a[k], b[k]) < 1e-6), other = dist(s.wr, b.wr2) < 1e-6 && dist(s.an2, b.an) < 1e-6 && dist(s.wr2, b.wr) < 1e-6 && dist(s.an, b.an2) < 1e-6;
+      const still = ['hip', 'w', 'r', 'c', 'hd'].every(k => dist(a[k], b[k]) < 1e-6), s0 = at('deadbug', 'easy', g, 0, true).J;
+      // 홀수 번: 가까운 팔이 머리 위로·먼 다리가 바닥 위로(반대쪽), 나머지 둘은 제 시작 자세 그대로. 반복이 넘어가는 순간(t = 0)은 짝수 번과 똑같은 그림이라 튀지 않는다
+      const other = s.wr[0] < s.hd[0] - 8 && up(s, 'wr') > 3 && up(s, 'wr') < 16 && s.an2[0] - s.hip[0] > leg * 0.98 && up(s, 'an2') > 4 && up(s, 'an2') < 13 && dist(s.wr2, a.wr2) < 1e-6 && dist(s.an, a.an) < 1e-6 && _.PTS.every(k => dist(s0[k], a[k]) < 1e-9);
       const ar = [false, true].map(sw => _.arrowsOf(A.M, sw)); // 화살표 두 개(뻗는 팔·다리)가 홀수 번에도 바뀐 쪽을 따라감
       if (!(A.M.alt && start && end && still && other && ar[0].length === 2 && ar[1].length === 2)) bad.push(`deadbug/${g} 시작 ${start} 끝 ${end} 몸통 ${still} 반대쪽 ${other} 화살표 ${ar.map(x => x.length)}`);
       if (!(up(at('deadbug', 'easy', g, 1, false, 0).J, 'w') - up(b, 'w') > 2)) bad.push(`deadbug/${g} 실수 arch`);

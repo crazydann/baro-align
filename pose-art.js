@@ -682,26 +682,38 @@ window.PoseArt = (() => {
       Z.hip = 0; Z.w = L.pel * sl; Z.r = Z.w + L.lum * sl; Z.c = Z.nb = Z.hd = zc; Z.s = zc + sw * Math.sin(a); Z.s2 = zc - sw * Math.sin(a); Z.h1 = hw * Math.sin(b); Z.h2 = -Z.h1;
     } else { J.s = add(add(J.c, d2, -R.B.sh[0] + v[8]), n2, R.B.sh[1] + v[7]); J.s2 = J.s; J.h1 = J.h2 = J.hip; }
     if (!fr && v[33]) { const q = R.B.fw.sh * Math.sin(v[33] * RAD); J.s2 = add(J.s, n2, q); J.s = add(J.s, n2, -q); } // 옆모습의 tw: 가슴을 카메라 쪽으로 돌리면(+) 가까운 어깨는 등 쪽으로, 먼 어깨는 배 쪽으로 갈라진다
-    const src = n => (swap ? (n[1] === 'N' ? n[0] + 'F' : n[0] + 'N') : n); // 바꿔 그릴 때는 반대쪽 칸을 읽는다
+    // 바꿔 그릴 때(번갈아 하는 동작의 홀수 번): 가까운 쪽과 먼 쪽이 하는 일을 바꾼다.
+    // 두 쪽을 같은 방식으로 적었으면(둘 다 각도, 또는 둘 다 IK) 시작 자세는 제 것을 그대로 두고 '시작 자세에서 달라진 만큼'만 반대쪽에서 가져온다
+    // → 반복이 넘어가는 순간(t = 0)의 그림이 짝수 번과 똑같아 튀지 않는다. 방식이 다르면(한쪽은 디딘 발, 한쪽은 든 발) 칸을 통째로 바꿔 읽는다
+    let src = n => n;
+    if (swap) {
+      const A = M.keys[0].v, w = v.slice(), full = {};
+      for (const n in FAR) {
+        const f = FAR[n], same = !!st.ik[n] === !!st.ik[f] && !st.z[n] === !st.z[f] && !!st.reach[n] === !!st.reach[f];
+        for (const [p, o] of [[n, f], [f, n]]) for (const [T, len] of [[LIMB, 4], [DEP, 2]]) for (let i = 0; i < len; i++) { const a = T[p] + i, b = T[o] + i, d = v[b] - A[b]; w[a] = !same ? v[b] : d === d ? A[a] + d : v[a]; }
+        if (!same) { full[n] = f; full[f] = n; }
+      }
+      v = w; src = n => full[n] || n;
+    }
     const limbs = [['aN', 's', 'e', 'wr', L.ua, L.fa], ['aF', 's2', 'e2', 'wr2', L.ua, L.fa], ['lN', 'h1', 'k', 'an', L.th, L.sh], ['lF', 'h2', 'k2', 'an2', L.th, L.sh]];
     for (const q of limbs) { const z = st.z[src(q[0])]; if (z) { q[4] *= z[0]; q[5] *= z[1]; } } // 카메라 쪽으로 향한 마디는 그만큼 짧아 보인다(동작 내내 같은 비율)
     for (const [n, a, m, e, l1, l2] of limbs) if (!st.ik[src(n)]) {
-      const b = LIMB[src(n)], q = DEP[src(n)], g1 = v[q] * RAD, g2 = v[q + 1] * RAD; // 옆모습에서도 각도로 적은 팔다리에 d(카메라 쪽으로 기운 각도)를 주면 그만큼 짧아 보인다(동작 중에 바뀔 수 있다: 몸통을 돌리며 카메라 쪽으로 펼치는 팔)
+      const b = LIMB[n], q = DEP[n], g1 = v[q] * RAD, g2 = v[q + 1] * RAD; // 옆모습에서도 각도로 적은 팔다리에 d(카메라 쪽으로 기운 각도)를 주면 그만큼 짧아 보인다(동작 중에 바뀔 수 있다: 몸통을 돌리며 카메라 쪽으로 펼치는 팔)
       J[m] = add(J[a], dir(v[b]), l1 * Math.cos(g1)); J[e] = add(J[m], dir(v[b + 1]), l2 * Math.cos(g2));
       if (fr || g1 || g2) { Z[m] = (Z[a] || 0) + l1 * Math.sin(g1); Z[e] = Z[m] + l2 * Math.sin(g2); } // 깊이는 따로 적어 둔다(뼈 길이는 3차원에서 그대로). 옆모습은 풀이 끝에서 J.q에 옮긴다
     }
     if (st.pin && J[st.pin]) { const q = J[st.pin], dx = v[0] - q[0], dy = v[1] - q[1]; for (const k in J) J[k] = [J[k][0] + dx, J[k][1] + dy]; } // 고정한 관절이 제자리에 오도록 몸 전체를 옮긴다
     for (const [n, a, m, e, l1, l2] of limbs) if (st.ik[src(n)]) {
-      const b = LIMB[src(n)], to = [v[b], v[b + 1]];
-      if (fr) { const q = DEP[src(n)], r3 = ik3([J[a][0], J[a][1], Z[a]], [to[0], to[1], v[q]], l1, l2, v[q + 1] * RAD); J[m] = [r3[0][0], r3[0][1]]; Z[m] = r3[0][2]; J[e] = [r3[1][0], r3[1][1]]; Z[e] = r3[1][2]; continue; }
+      const b = LIMB[n], to = [v[b], v[b + 1]];
+      if (fr) { const q = DEP[n], r3 = ik3([J[a][0], J[a][1], Z[a]], [to[0], to[1], v[q]], l1, l2, v[q + 1] * RAD); J[m] = [r3[0][0], r3[0][1]]; Z[m] = r3[0][2]; J[e] = [r3[1][0], r3[1][1]]; Z[e] = r3[1][2]; continue; }
       if (st.reach[src(n)]) { // 바닥을 짚은 곧은 팔: 어깨뼈를 내밀거나 당겨서(가슴의 앞뒤 방향으로) 팔 길이가 딱 맞게 한다. 캣카우에서 등이 오르내려도 손은 제자리, 팔은 곧게
         const S = J[a], ex = S[0] - to[0], ey = S[1] - to[1], La = l1 + l2 - 0.02, p = n2[0] * ex + n2[1] * ey, q = p * p - (ex * ex + ey * ey - La * La), w = q > 0 ? Math.sqrt(q) : 0;
         J[a] = add(S, n2, clamp(Math.abs(-p + w) < Math.abs(-p - w) ? -p + w : -p - w, -3 * R.s, 3.5 * R.s));
       }
       // 깊이를 준 발·손(to의 셋째 값: 넓게 디딘 발): 두 마디가 그 깊이를 반씩 나눠 가진다고 보고 화면에서는 그만큼 짧은 뼈로 푼다 → 3차원 길이는 그대로
-      const tz = v[DEP[src(n)]] || 0, hz = tz / 2, m1 = hz ? Math.sqrt(Math.max(1, l1 * l1 - hz * hz)) : l1, m2 = hz ? Math.sqrt(Math.max(1, l2 * l2 - hz * hz)) : l2;
+      const tz = v[DEP[n]] || 0, hz = tz / 2, m1 = hz ? Math.sqrt(Math.max(1, l1 * l1 - hz * hz)) : l1, m2 = hz ? Math.sqrt(Math.max(1, l2 * l2 - hz * hz)) : l2;
       const r = ik(J[a], to, m1, m2, st.bend[src(n)]); J[m] = r[0]; J[e] = r[1]; if (tz) { Z[m] = hz; Z[e] = tz; }
-      const rl = v[DEP[src(n)] + 1] * RAD; // roll: 끝(발·손)과 뿌리는 제자리에 두고 가운데 관절만 그 둘을 잇는 축 둘레로 넘긴다(3차원에서 돌리므로 뼈 길이는 그대로) → 화면에서는 축 쪽으로 낮아지고 마디가 짧아 보인다
+      const rl = v[DEP[n] + 1] * RAD; // roll: 끝(발·손)과 뿌리는 제자리에 두고 가운데 관절만 그 둘을 잇는 축 둘레로 넘긴다(3차원에서 돌리므로 뼈 길이는 그대로) → 화면에서는 축 쪽으로 낮아지고 마디가 짧아 보인다
       if (rl) {
         const H = J[a], A = r[1], ax = A[0] - H[0], ay = A[1] - H[1], al = Math.hypot(ax, ay, tz) || 1, ux = ax / al, uy = ay / al, uz = tz / al;
         const dx = r[0][0] - H[0], dy = r[0][1] - H[1], t = dx * ux + dy * uy + hz * uz, ex = dx - ux * t, ey = dy - uy * t, ez = hz - uz * t, wx = uy * ez - uz * ey, wy = uz * ex - ux * ez, wz = ux * ey - uy * ex;
@@ -723,9 +735,9 @@ window.PoseArt = (() => {
     }
     // 손·발 방향: 비웠으면 아래팔을 따르고, 발은 정강이와 직각(앞·뒷모습의 발은 비우면 발끝이 카메라 쪽: NaN으로 둔다)
     const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 3;
-    const end = (n, s, m, e, foot) => { const a = v[LIMB[src(n)] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); return foot ? NaN : far(J[m], J[e]) ? ang(J[m], J[e]) : ang(J[s], J[e]); };
+    const end = (n, s, m, e, foot) => { const a = v[LIMB[n] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); return foot ? NaN : far(J[m], J[e]) ? ang(J[m], J[e]) : ang(J[s], J[e]); };
     J.hN = end('aN', 's', 'e', 'wr'); J.hF = end('aF', 's2', 'e2', 'wr2'); J.fN = end('lN', 'h1', 'k', 'an', 1); J.fF = end('lF', 'h2', 'k2', 'an2', 1);
-    J.tN = v[LIMB[src('lN')] + 3] || 0; J.tF = v[LIMB[src('lF')] + 3] || 0;
+    J.tN = v[LIMB.lN + 3] || 0; J.tF = v[LIMB.lF + 3] || 0;
     J.flatN = st.flat[src('aN')]; J.flatF = st.flat[src('aF')];
     J.wall = st.wall || null;
     J.d0 = d0; J.d1 = d1; J.d2 = d2; J.fr = fr; J.back = st.back; J.tw = [Math.cos((v[33] + v[38]) * RAD), Math.cos((v[34] + v[38]) * RAD)]; J.face = [v[36], v[37]];
