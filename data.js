@@ -502,7 +502,7 @@ window.SC = (() => {
       LVX[lv][id] = x;
     }
   }
-  const lvKey = l => (LEVELS[l] ? l : 'easy'); // 난이도가 없는 옛 기록·호출은 이지
+  const lvKey = l => (LEVEL_KEYS.includes(l) ? l : 'easy'); // 난이도가 없는 옛 기록·호출은 이지 ('constructor' 같은 물려받는 이름도 이지로)
   const exAt = (id, lv) => LVX[lvKey(lv)][id];
   // 그 세트(sec초)에서 템포대로 하면 몇 번을 '끝까지' 마칠 수 있는지 (버티기는 null).
   // 반올림하면 안내 그림을 그대로 따라 해도 못 채우는 목표가 나오므로 내림한다. 안내 그림은 한 바퀴의 마지막 d × 0.25초를 시작 자세에서 쉬므로 그만큼은 더해 준다
@@ -514,8 +514,25 @@ window.SC = (() => {
   const POS = ['lie', 'side', 'prone', 'quad', 'kneel', 'sit', 'stand'];
   const MINUTES = [5, 10, 30, 60];
   const STEPS = { 5: 3, 10: 6, 30: 9, 60: 18 };
+
+  /* ---------- 동작 구성: 단순 · 일반 ----------
+   * 일반(full): 지금까지처럼 모든 운동에서 고른다(STEPS: 3 · 6 · 9 · 18가지).
+   * 단순(simple): 따라 하기 쉬운 기본 동작 10가지(SIMPLE)에서만 고르고, 한 번에 하는 가짓수를 줄여(SIMPLE_N: 2 · 3 · 5 · 7가지) 세트를 늘린다.
+   *   한 주(월~일) 동안 같은 동작이 나오고, 주가 바뀔 때 한두 가지만 바뀐다(session.js의 '단순 모드').
+   * 기본 동작을 고른 기준 (50대 초보 골퍼가 그림만 보고 안전하게 따라 할 수 있는가):
+   *   ① 주로 관절 하나가 움직이고, 좌우가 없거나 한쪽씩 똑같이 한다  ② 자세를 자주 바꾸지 않는다(누워서 4 · 옆으로 2 · 네발 2 · 무릎 1 · 서서 1)
+   *   ③ 근거 등급(A 1 · B 5 · C 4)  ④ 세 목적을 모두 덮는다(주목적이 골반 정렬 3 · 하체·코어 4 · 유연성 3)
+   *   ⑤ 준비로 쓸 동작(캣카우·골반 드릴·벽 호흡·오픈북)과 마무리로 쓸 동작(굴곡근 스트레치·벽 호흡)이 있다  ⑥ 보통·하드에서 템포나 변형으로 올라갈 길이 있다
+   * 뺀 것: 데드버그(반대쪽 팔다리를 번갈아 뻗는 것이 처음엔 헷갈린다) · 플랭크류(허리가 꺾인 채 버티기 쉽다) · 리버스 크런치(반동이 붙기 쉽다)
+   *   · 한 발로 서는 동작과 스플릿 스쿼트(균형) · 런지·90/90 앉기·네발 회전(자세 잡기가 어렵다) · 클럽·밴드가 필요한 동작 · 세 목적에 기여가 작은 손목·차일드 포즈
+   * 순서 = 처음 시작하는 사람의 묶음: 앞에서부터 5분 2가지 · 10분 3가지 · 30분 5가지 · 60분 7가지, 남은 3가지는 주가 바뀔 때 들어올 후보.
+   *   (5분: 둔근을 깨우고 + 굴곡근을 늘린다 = 전방경사 교정의 기본 짝 / 10분: 캣카우로 풀고 시작 / 30분: 벽 앉기·고관절 내회전으로 하체와 회전을 더한다)
+   */
+  const MODES = { simple: { name: '단순', desc: '쉬운 기본 동작 몇 가지를 반복' }, full: { name: '일반', desc: '여러 동작을 고르게' } };
+  const SIMPLE = ['bridge', 'hipFlexor', 'catCow', 'wallSit', 'hipIR', 'ppt', 'openBook', 'sideAbd', 'breath9090', 'birdDog'];
+  const SIMPLE_N = { 5: 2, 10: 3, 30: 5, 60: 7 };
   const VIEWS = { side: '옆모습', front: '앞모습', back: '뒷모습' };
   const REGIONS = { abs: '복부', oblique: '옆구리', glute: '둔근', hipflex: '고관절 앞', ham: '햄스트링', quad: '허벅지 앞', tspine: '등·흉추', shoulder: '어깨', forearm: '전완·손목' };
 
-  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText };
+  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, MODES, SIMPLE, SIMPLE_N, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText };
 })();

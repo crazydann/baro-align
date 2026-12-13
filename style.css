@@ -634,3 +634,9 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .savebad{margin-top:12px;background:#ef5b3a;color:#fff;border-radius:12px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.45}
 .golfcta .grow{opacity:1;font-weight:700}
 .golfcta .ups u{text-decoration:none;font-weight:600;opacity:.6;margin-left:5px}
+/* v7 동작 구성(단순 · 일반) */
+/* 홈에 한 번 보이는 알림: 쓰던 사람의 동작 구성이 단순으로 바뀌었다 */
+.tipn{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:14px;padding:12px 14px;margin:10px 0 12px}
+.tipn p{flex:1;min-width:0;font-size:14px;line-height:1.5;color:var(--soft)}
+.tipn b{display:block;color:var(--ink);font-size:15px}
+.tipn .btn{flex:none;background:var(--surface)}

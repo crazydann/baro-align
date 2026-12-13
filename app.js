@@ -1,7 +1,7 @@
 {
 const SC = window.SC, Coach = window.Coach;
-const { EX, GOALS, MINUTES, VIEWS, REGIONS, T, LEVELS } = SC;
-const { fresh, planSec, makeEntry, okGender, okLevel } = SC; // 기록의 모양(만들기·옮기기·점검)은 session.js
+const { EX, GOALS, MINUTES, VIEWS, REGIONS, T, LEVELS, MODES } = SC;
+const { fresh, planSec, makeEntry, okGender, okLevel, okMode } = SC; // 기록의 모양(만들기·옮기기·점검)은 session.js
 const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
@@ -55,7 +55,7 @@ function demo() {
 function parse(raw) {
   let r = null;
   try { r = SC.readState(JSON.parse(raw), Golf.clean); } catch (e) {}
-  if (r && r.state.demo) { const s = r.state; r.state = Object.assign(demo(), { plan: s.plan, min: s.min, level: s.level, voice: s.voice, sound: s.sound, cam: s.cam, profile: s.profile }, s.golf ? { golf: s.golf } : {}); }
+  if (r && r.state.demo) { const s = r.state; r.state = Object.assign(demo(), { plan: s.plan, min: s.min, level: s.level, mode: s.mode, voice: s.voice, sound: s.sound, cam: s.cam, profile: s.profile }, s.golf ? { golf: s.golf } : {}); }
   return r;
 }
 // lastRaw 마지막으로 읽거나 쓴 저장 문자열 / synced 그때의 운동·체크 기록 열쇠: 다른 탭이 그 사이 저장했는지, 이 탭에서 새로 생긴 기록이 무엇인지 가려낸다
@@ -108,8 +108,10 @@ function mergeExt(raw) {
   const golf = tourOpen() || !E.golf ? S.golf : E.golf;
   // 끊긴 운동의 임시 기록: 이 탭이 운동 중이면 이 탭 것, 아니면 그쪽 것을 그대로 둔다(그쪽 탭이 운동 중일 수 있다). 이 탭이 방금 지운 제 것이 되살아나지는 않게
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
-  S = Object.assign(E, { voice: S.voice, sound: S.sound, cam: S.cam, notified: S.notified, min: S.min, level: S.level, plan: S.plan, prog: S.prog, profile: S.profile }, golf ? { golf } : {});
+  const tip = S.tip; // 한 번 보는 알림은 이 탭에서 확인했으면 그쪽 것이 되살아나지 않게
+  S = Object.assign(E, { voice: S.voice, sound: S.sound, cam: S.cam, notified: S.notified, min: S.min, level: S.level, mode: S.mode, plan: S.plan, prog: S.prog, profile: S.profile }, golf ? { golf } : {});
   if (draft) S.draft = draft; else delete S.draft;
+  if (tip) S.tip = tip; else delete S.tip;
   recCache = null;
 }
 // 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
@@ -126,7 +128,7 @@ function save() {
   } catch (e) { if (!saveBad) { saveBad = true; renderTop(); } return false; }
 }
 // 예시 기록에서 내 기록으로: 설정·캐릭터·투어는 이어 간다 (운동 시작, '내 기록으로 시작', 첫 주간 체크가 모두 같은 목록)
-const keepPrefs = () => ({ plan: S.plan, min: S.min, level: S.level, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, ...(S.golf ? { golf: S.golf } : {}) });
+const keepPrefs = () => ({ plan: S.plan, min: S.min, level: S.level, mode: S.mode, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, ...(S.golf ? { golf: S.golf } : {}) });
 function realStart() { if (S.demo) S = Object.assign(fresh(), keepPrefs()); }
 // 바로 투어(골프 게임)와 상태 공유
 Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh: () => { tourClosed(); if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
@@ -134,9 +136,9 @@ let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
 function rec(min) {
-  const m = min || S.min, k = [m, S.level, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
+  const m = min || S.min, k = [m, S.level, S.mode, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
   if (!min && recCache && recCache.k === k) return recCache.r;
-  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), target: target().t, level: S.level });
+  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), target: target().t, level: S.level, mode: S.mode });
   if (!min) recCache = { k, r };
   return r;
 }
@@ -496,6 +498,10 @@ const announce = t => { const el = $('#live'); if (el) { el.textContent = ''; se
 const rad = on => `role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="${on ? 'on' : ''}"`;
 const timeSeg = (cur, attr = 'min') => `<div class="seg" role="radiogroup" aria-label="운동 시간">${MINUTES.map(m => `<button ${rad(m === cur)} data-${attr}="${m}">${minLabel(m)}</button>`).join('')}</div>`;
 const stepInfo = h => { const ex = EX[h.id]; return `${h.sets > 1 ? h.sets + '세트 × ' : ''}${h.sec}초${ex.sides ? ' 좌우' : ''}`; };
+// 루틴 요약 줄: 시간 · 가짓수와 동작 구성(단순 · 일반)
+const recMeta = r => `<div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작 · ${MODES[okMode(r.mode)].name}</span></div>`;
+// 쓰던 사람이 v7을 처음 열었을 때 홈에 한 번 보이는 알림(S.tip): 동작 구성이 단순으로 바뀌었고 어디서 되돌리는지. '확인'을 누르거나 설정에서 직접 고르면 사라진다
+const tipNote = () => (S.tip === 'mode' && !S.demo ? `<div class="tipn" role="status"><p><b>동작 가짓수를 줄였어요</b>쉬운 기본 동작 몇 가지를 반복해요. 예전처럼 하려면 기록 탭 설정의 '동작 구성'에서 '일반'을 골라요.</p><button class="btn ghost" id="tipOk">확인</button></div>` : '');
 // 난이도 3칸 선택: 홈·루틴 시트·운동 안내 어디서 바꿔도 같은 설정(S.level)이 바뀐다
 const lvSeg = (extra = '') => `<div class="seg lv" role="radiogroup" aria-label="난이도">${SC.LEVEL_KEYS.map(l => `<button ${rad(l === S.level)} data-lv="${l}"${extra}>${LEVELS[l].name}</button>`).join('')}</div>`;
 // 난이도 설명 한 줄: 무엇이 달라지는지 + 바로 투어 성장 배율(이지 ×0.85 · 보통 ×1 · 하드 ×1.15, 숫자는 golf.js의 LVMUL)
@@ -551,11 +557,12 @@ function homeView() {
   </section>
   <section class="today">
     <h2>오늘 몇 분 할까요?</h2>
+    ${tipNote()}
     ${timeSeg(S.min)}
     ${lvPick()}
     <div class="rec">
       <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-        <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
+        ${recMeta(r)}</div>
       ${mixBar(r)}
       <div class="strip">${r.steps.map((h, i) => `<div>${poseSVG(h.id, false, r.level)}<span>${i + 1}. ${xName(h.id, r.level)}</span></div>`).join('')}</div>
       <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
@@ -581,7 +588,7 @@ function routineSheet(restore) {
   const r = rec(), lv = r.level;
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
   <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-    <div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작</span></div></div>
+    ${recMeta(r)}</div>
   ${lvPick()}
   ${camSwitch('camSheet')}
   ${mixBar(r)}
@@ -672,7 +679,7 @@ function statsView() {
   ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
   </section>
   <section class="card"><h2>최근 운동</h2>
-  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
+  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
   </section>
   <section class="card"><h2>운동별 기록</h2>
   <div class="scroll"><table class="extbl"><thead><tr><th>운동</th><th>횟수</th><th>시간</th><th>최고<br>자세</th><th>시간<br>배율</th></tr></thead>
@@ -684,6 +691,7 @@ function statsView() {
   </section>
   ${libSection()}
   <section class="card"><h2>설정</h2>
+  <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">나이에 맞춘 목표 비중</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">바로 투어 캐릭터와 티</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
@@ -916,12 +924,12 @@ function saveDraft() {
 // 앱을 열 때: 끊긴 운동이 남아 있으면 기록으로 옮긴다. 그 운동이 다른 탭에서 아직 진행 중이면(잠금) 그대로 둔다
 async function recoverDraft() {
   if (!S.draft || P || await playHeld() || !S.draft || P) return;
-  const e = SC.draftEntry(S.draft);
+  const e = SC.draftEntry(S.draft), n = S.draft.res.length;
   delete S.draft;
   if (!S.history.some(h => entryKey(h) === entryKey(e))) {
     e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
     addEntry(S.history, e);
-    notice = `지난 운동이 중간에 끊겨 ${e.holes.length}가지까지 기록했어요`;
+    notice = `지난 운동이 중간에 끊겨 ${n}가지까지 기록했어요`;
   }
   save(); recCache = null;
   if (!P && !tourOpen()) route();
@@ -953,9 +961,7 @@ function golfReward() {
 // 중간에 나가도 끝낸 운동까지는 기록한다
 function savePartial() {
   if (!P || P.phase === 'done' || !P.res.length) return;
-  const r = { ...P.r, steps: P.r.steps.slice(0, P.res.length) };
-  const e = makeEntry(ymd(new Date(P.t0)), r, P.res, P.act, Date.now(), P.camMode);
-  e.partial = true;
+  const e = SC.cutEntry(ymd(new Date(P.t0)), P.r, P.res, P.act, Date.now(), P.camMode); // 못 한 운동은 건너뜀으로 적히므로 시간 배율은 그대로
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   delete S.draft;
   S.history.push(e); save();
@@ -1284,6 +1290,11 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); return; }
+  if (d.mode) { // 동작 구성 바꾸기: 추천을 새로 짠다(홈으로 가면 바로 그 구성). 직접 골랐으니 '단순으로 바뀌었어요' 알림도 거둔다
+    S.mode = okMode(d.mode); delete S.tip; save(); recCache = null; pickRadio(t);
+    const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
+    announce(`${MODES[S.mode].name} · ${MODES[S.mode].desc}`); return;
+  }
   if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
   if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
@@ -1312,6 +1323,7 @@ document.addEventListener('click', async e => {
   switch (t.id) {
     case 'demoClear': realStart(); save(); recCache = null; route(); break; // 운동을 시작할 때와 같은 목록을 이어 간다 (카메라·소리 설정, 투어)
     case 'warnOk': if (lost) lostSeen = true; notice = ''; renderTop(); break;
+    case 'tipOk': delete S.tip; save(); route(); break;
     case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
@@ -1401,6 +1413,7 @@ async function importBackup(file, input) {
     const m = r.state;
     if (!prev.demo && prev.history.length && !confirm(`지금 기록(${prev.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?${r.dropped ? `\n(읽을 수 없는 기록 ${r.dropped}개는 빠져요)` : ''}`)) return;
     if (!m.profile.gender) m.profile.gender = prev.profile.gender; // 백업에 캐릭터가 없으면 지금 것
+    if (!Object.keys(MODES).includes(d.mode)) { m.mode = prev.mode; if (!prev.demo) delete m.tip; } // 동작 구성이 없는 옛 백업: 지금 고른 구성 그대로 (처음 쓰는 기기라면 단순으로 바뀌었다고 알린다)
     m.demo = false; delete m.draft;
     S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
     try { homeView(); statsView(); } finally { dry = false; }
