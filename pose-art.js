@@ -468,7 +468,7 @@ window.PoseArt = (() => {
       const J = solve(M, vecAt(M.keys, i / 8, tmpV), false);
       for (const k of PTS) if (k !== 'hd' && k !== 'nb') { inc(J[k], k[0] === 'a' ? 7 : 6); if (p && FLOOR - J.q[k][1] < 9) { const z = J[k][2] * p; d0 = Math.min(d0, z); d1 = Math.max(d1, z); } }
       x0 = Math.min(x0, J.hd[0] - (M.st.front ? 11 : 14)); x1 = Math.max(x1, J.hd[0] + (M.st.front ? 11 : 14)); y0 = Math.min(y0, J.hd[1] - 13); // 머리는 챙까지 넉넉히
-      if (M.R.f) for (const q of (M.st.front ? ponyFront(J) : ponyNodes(J))) inc(q, 3);
+      if (M.R.f) for (const q of (M.st.back ? ponyBack(J) : M.st.front ? ponyFront(J) : ponyNodes(J))) inc(q, 3);
     }
     for (const [kind, o] of M.P.props || []) { if (kind === 'wall') inc([o.x + (o.side || 1) * 5, FLOOR - 20], 5); if (o.from) inc(o.from, 4); if (Array.isArray(o.b)) inc(o.b, 3); }
     if (!M.bad) for (const a of arrowsOf(M, false)) for (const q of a.pts) inc(q, 3.5);
