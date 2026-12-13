@@ -6,7 +6,8 @@
 (() => {
   const SC = window.SC;
   const { EX, GOALS, POS, STEPS, LEVELS, lvKey, exAt } = SC;
-  const T = { PREP: 5, SWITCH: 5, RATE: 8 }; // 준비 · 좌우 전환 · 체감 고르기(초). 세트 사이 휴식은 난이도별(LEVELS[lv].rest)
+  // 준비 · 새 동작의 준비(그림과 설명을 보고 따라 할 시간) · 좌우 전환 · 체감 고르기(초). 세트 사이 휴식은 난이도별(LEVELS[lv].rest)
+  const T = { PREP: 5, PREP_NEW: 15, SWITCH: 5, RATE: 8 };
   // 운동 목적의 기본 비중: 전방경사 교정이 1순위
   const TARGET = { pelvis: 0.4, mobility: 0.35, strength: 0.25 };
   // 나이에 맞춘 추천 비중. 30대 이후 근육량이 10년마다 줄고(근감소) 회전 가동성도 떨어지므로
@@ -34,9 +35,11 @@
 
   /* ---------- 시간 계산 ---------- */
   const restOf = lv => LEVELS[lvKey(lv)].rest; // 세트 사이 휴식: 이지 15 · 보통 10 · 하드 8초
-  function stepCost(h, lv) {
+  // 운동 하나에 드는 시간(초). fresh = 새 동작(준비가 길다). 추천 엔진은 언제나 fresh 없이 센다: 고른 시간 ±3%의 약속은 익히기 덤을 뺀 루틴에 대한 것이다
+  const prepSec = fresh => (fresh ? T.PREP_NEW : T.PREP);
+  function stepCost(h, lv, fresh) {
     const ex = EX[h.id], f = ex.sides ? 2 : 1;
-    return T.PREP + T.RATE + h.sets * (h.sec * f + (ex.sides ? T.SWITCH : 0)) + (h.sets - 1) * restOf(lv);
+    return prepSec(fresh) + T.RATE + h.sets * (h.sec * f + (ex.sides ? T.SWITCH : 0)) + (h.sets - 1) * restOf(lv);
   }
   const workSec = h => h.sets * h.sec * (EX[h.id].sides ? 2 : 1);
   // 유지 시간 = 기본 시간 × 체감 배율 (힘들면 짧게, 쉬우면 길게) × 난이도 배율 (보통 1.15, 하드 1.3, 운동별로 다를 수 있음)
@@ -514,6 +517,65 @@
     return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
   }
 
+  /* ---------- 새 동작 (자세 익히기) ----------
+   * 그 동작을 끝까지 한 적이 NEW_N번(2번) 미만이면 '새 동작'이다. 루틴에 표시하고, 시작 전에 미리 익힐 수 있고, 운동 중에는 준비 시간이 길다(T.PREP_NEW).
+   * 세는 것: 기록에 남은 운동 가운데 끝낸 것(체감 쉬움 · 적당 · 힘듦). '못 끝냄' · 건너뜀 · 중간에 끝나 하지 못한 운동은 세지 않는다.
+   * 변형 동작(하드의 '한 발 브릿지'처럼 이름과 자세가 달라지는 것)은 따로 센다: 기본 동작을 여러 번 했어도 그 변형이 처음이면 새 동작이고, 거꾸로도 같다.
+   *   이지와 보통은 같은 동작(템포만 다르다)이라 함께 센다. 난이도가 없는 옛 기록은 이지.
+   * 도감에 없는 id와 교체된 운동(retired)은 새 동작이 아니다: 추천에 나오지 않으니 익힐 일이 없다. 기록에 남은 그런 id도 세지 않고 지나간다. */
+  const NEW_N = 2;
+  const known = id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(EX, id); // 'constructor'처럼 물려받는 이름은 운동이 아니다
+  const moveKey = (id, lv) => (exAt(id, lv).variant ? id + '@' + lvKey(lv) : id); // 같은 동작으로 세는 단위: 변형이면 그 난이도의 것만
+  // 동작별로 끝낸 횟수 { 동작 열쇠: 횟수 }
+  function doneCount(history) {
+    const n = {};
+    for (const e of history || []) for (const h of (e && e.holes) || []) {
+      if (!h || !known(h.id) || h.d >= 2 || h.skip) continue;
+      const k = moveKey(h.id, e.lv); n[k] = (n[k] || 0) + 1;
+    }
+    return n;
+  }
+  // 그 난이도에서 이 동작이 새 동작인가. n = 미리 세어 둔 횟수(doneCount)가 있으면 넘긴다
+  const isNew = (history, id, lv, n) => known(id) && !EX[id].retired && ((n || doneCount(history))[moveKey(id, lv)] || 0) < NEW_N;
+  // 루틴의 새 동작 id들: 루틴 순서대로, 같은 동작은 한 번만
+  function newMoves(history, steps, lv) {
+    const n = doneCount(history);
+    return [...new Set((steps || []).map(h => h.id))].filter(id => isNew(history, id, lv, n));
+  }
+  // 익히기 덤까지 넣은 계획 시간(초).
+  //   est 루틴 시간: 고른 시간 ±3%의 약속은 이 값에 대한 것이다 (recommend의 est와 같다)
+  //   extra 새 동작의 긴 준비로 더 걸리는 시간: 새 동작인 운동마다 T.PREP_NEW − T.PREP초 / total = est + extra / fresh 새 동작 id들
+  function planned(history, steps, lv) {
+    const fresh = newMoves(history, steps, lv), est = totalOf(steps, lv);
+    const total = steps.reduce((s, h) => s + stepCost(h, lv, fresh.includes(h.id)), 0);
+    return { est, extra: total - est, total, fresh };
+  }
+
+  /* 단계별 보기의 자료와 문구 (화면 없이 시험할 수 있게 여기에 둔다. 그리기와 누르기는 app.js) */
+  // 그림 쪽 자료(PoseArt.guide의 결과 g, 없으면 null)를 점검해 단계와 흔한 실수로. n = 그 운동의 설명 줄 수
+  //   steps [{ t 멈출 위치(0 시작 자세 ~ 1 끝 자세), cue 짝이 되는 설명 줄, i 그림 쪽 번호(번호 점·실수 그림을 청할 때 쓴다) }] 3개까지
+  //   bad [{ i, text 흔한 실수, fix 고치는 법 }] 2개까지 / own 그림 쪽이 준 단계인가
+  // 그림 쪽 단계가 없으면(그림 파일 없음 · 빈 목록 · 모양이 틀림) 설명 줄로 만든다: 시작(t 0) · 동작(t 0.5) · 끝(t 1)
+  function guideSteps(n, g) {
+    const list = k => (g && Array.isArray(g[k]) ? g[k].map((v, i) => (v && typeof v === 'object' ? { ...v, i } : null)).filter(Boolean) : []);
+    let steps = list('steps').filter(x => typeof x.t === 'number' && x.t >= 0 && x.t <= 1 && Number.isInteger(x.cue) && x.cue >= 0 && x.cue < n).slice(0, 3).map(x => ({ t: x.t, cue: x.cue, i: x.i }));
+    const own = steps.length > 0;
+    if (!own) steps = [0, 0.5, 1].slice(0, Math.max(0, Math.min(3, n))).map((t, i) => ({ t, cue: i, i }));
+    const bad = list('bad').filter(x => typeof x.text === 'string' && x.text && typeof x.fix === 'string').slice(0, 2).map(x => ({ i: x.i, text: x.text, fix: x.fix }));
+    return { steps, bad, own };
+  }
+  // 단계 칩의 이름: 세 단계면 시작 · 동작 · 끝, 아니면 멈추는 위치로
+  const stepName = (steps, i) => (steps.length === 3 ? ['시작', '동작', '끝'][i] : steps[i].t <= 0.05 ? '시작' : steps[i].t >= 0.95 ? '끝' : '동작');
+  // 그림이 움직이는 동안 밝힐 단계: 구간 sg(0 시작 자세 · 1 가는 중 · 2 끝에서 멈춤 · 3 돌아오는 중) → 단계 번호, 없으면 −1. n = 단계 수
+  const stepAt = (sg, n) => (!(n > 0) ? -1 : sg === 0 ? 0 : sg === 2 ? n - 1 : (sg === 1 || sg === 3) && n >= 3 ? 1 : -1);
+  // 운동을 소개하는 음성. 해 본 동작: 이름 · 카메라 방향 · (보통·하드) 그 난이도의 반복·템포.
+  // 새 동작(fresh): 반복·템포 대신 설명의 앞 두 줄(시작 자세 · 움직임)을 읽어 준다 → 긴 준비 시간(T.PREP_NEW)에 그림을 보며 들을 수 있는 길이
+  function introText(id, lv, sec, fresh) {
+    const x = exAt(id, lv), head = `${x.name}. `, view = `${SC.VIEWS[x.view]}으로 준비하세요.`;
+    if (fresh) return `${head}새 동작이에요. ${view} ${x.cues.slice(0, 2).join('. ')}.`;
+    return head + view + (lvKey(lv) === 'easy' ? '' : ' ' + SC.repText(id, lv, sec).replace(/ · /g, ', ') + '.');
+  }
+
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
    * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, mode, plan, prog, history[], checks[], profile, golf?, draft?, tip? }
@@ -657,6 +719,7 @@
     } catch (e) { return null; }
   }
 
-  Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
+  Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
+    NEW_N, moveKey, doneCount, isNew, newMoves, planned, guideSteps, stepName, stepAt, introText,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okGender, okLevel, okMode });
 })();

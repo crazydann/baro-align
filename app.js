@@ -135,10 +135,13 @@ Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh:
 let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
+// 예시 기록(S.demo)은 내가 한 운동이 아니다: 추천은 빈 기록으로 짠다. 시작하면 예시가 지워지므로(realStart), 그래야 미리 본 루틴(과 미리 익힌 새 동작)이
+// 내 첫 기록의 루틴과 같고, 단순 구성에서 다음 날에도 같은 주의 같은 동작이 이어진다
 function rec(min) {
-  const m = min || S.min, k = [m, S.level, S.mode, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
+  const m = min || S.min, mine = S.demo ? { history: [], checks: [], prog: {} } : S;
+  const k = [m, S.level, S.mode, S.demo, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), S.profile.birth].join('|');
   if (!min && recCache && recCache.k === k) return recCache.r;
-  const r = SC.recommend({ history: S.history, checks: S.checks, prog: S.prog, minutes: m, today: today(), target: target().t, level: S.level, mode: S.mode });
+  const r = SC.recommend({ history: mine.history, checks: mine.checks, prog: mine.prog, minutes: m, today: today(), target: target().t, level: S.level, mode: S.mode });
   if (!min) recCache = { k, r };
   return r;
 }
@@ -204,6 +207,7 @@ function arrowPath(a, b) { // 살짝 휜 화살표, 끝을 관절 앞에서 멈�
 // 큰 막대 그림이 위쪽 빈 곳을 얼마나 잘라 내는지 (그 운동이 움직이는 범위의 맨 위에서 22만큼 위까지 보인다)
 const topY = ex => Math.max(0, Math.min(...[ex.A, ex.B].flatMap(f => Object.values(f).map(q => q[1]))) - 22);
 // lv: 난이도. 변형 동작이면 그 자세로 그리고, 큰 그림(live)은 그 난이도의 템포로 움직인다 (없으면 이지 = 기본 동작)
+// live: 큰 그림이 놓이는 자리 ('play' 운동 화면 · 'lrn' 익히기 화면). 작은 그림은 false
 // bare: 큰 그림을 단계 표시·문구 없이 svg만 (캐릭터 그림을 그리지 못해 그 자리만 막대 그림으로 바꿀 때)
 function poseSVG(id, live, lv, bare) {
   const ex = SC.exAt(id, lv), f = frame(ex, live ? 0 : 1), d = paths(f);
@@ -221,10 +225,13 @@ function poseSVG(id, live, lv, bare) {
     <path class="far" d="${d.far}"/><path class="spine" d="${d.spine}"/><path class="near" d="${d.near}"/>
     <path class="club" d="${d.club}"/><circle class="head" r="9" cx="${f.H[0]}" cy="${f.H[1]}"/></svg>`;
   if (!live || bare) return svg;
-  return pwrap(svg, ex);
+  return pwrap(svg, ex, live);
 }
-// 큰 그림의 틀: 그림 + 단계(또는 템포) 표시 + 지금 할 것 한 줄. 막대 그림과 캐릭터 그림이 같은 틀을 쓴다
-const pwrap = (fig, ex) => `<div class="pwrap">${fig}${pcap(ex)}<p class="pcue">${ex.cues[0]}</p></div>`;
+// 큰 그림의 틀. 막대 그림과 캐릭터 그림이 같은 틀을 쓴다
+//   운동 화면('play'): 그림 + 단계(또는 템포) 표시 + 지금 할 것 한 줄. 그림은 누르면 단계별 보기가 열리는 버튼이다
+//   익히기 화면('lrn'): 그림 + 템포 표시(보통·하드의 반복 운동만). 단계와 설명은 그림 아래에 따로 있다(lrnView)
+const pwrap = (fig, ex, at) => (at === 'lrn' ? `<div class="pwrap">${fig}${ex.lv !== 'easy' && ex.tp ? pcap(ex) : ''}</div>`
+  : `<div class="pwrap"><button class="figb" id="figBtn" aria-label="${ex.name} 동작 · 단계별로 보기 (운동은 멈춰요)">${fig}<span class="figh" aria-hidden="true">단계별 보기</span></button>${pcap(ex)}<p class="pcue">${ex.cues[0]}</p></div>`);
 // 그림 아래 표시: 이지와 버티기 운동은 지금처럼 ① 시작 자세 ② 동작.
 // 보통·하드의 반복 운동은 템포를 '올리기 2초 · 멈춤 2초 · 내리기 4초'로 보여 주고 지금 구간을 밝힌다 (1초 미만 구간은 생략)
 function pcap(ex) {
@@ -269,38 +276,43 @@ function poseFig(id, live, lv) {
   if (!artHas(id, lv)) return poseSVG(id, live, lv);
   const ex = SC.exAt(id, lv), ar = live ? figAr(id, lv) : 200 / 130;
   const cv = `<canvas class="pose pfig${live ? ' live' : ''}" data-ex="${id}" data-lv="${ex.lv}" width="200" height="${Math.round(200 / ar)}" role="img" aria-label="${ex.name} 동작"${live ? ` style="--ar:${ar};--sr:${(200 / (130 - topY(ex))).toFixed(3)}"` : ''}></canvas>`;
-  return live ? pwrap(cv, ex) : cv;
+  return live ? pwrap(cv, ex, live) : cv;
 }
 const figGender = () => (S.profile.gender === 'f' ? 'f' : 'm'); // 설정의 성별, 고르지 않았으면 남
 // 그림 둘레가 어두운가: 운동 화면은 기기 테마와 상관없이 늘 어둡다(곧 시작할 '다음 운동' 칸만 밝은 라임색). 그 밖에는 기기 테마를 따른다
 const figDark = cv => (cv.closest('.nextup.soon') ? false : cv.closest('.play') ? true : dk.matches);
 const figs = new Set(); // 화면에 올린 캔버스 그림
 // 그리지 못한 캔버스는 그 자리에서 막대 그림으로 바꾼다
+// (흔한 실수 그림은 막대 그림으로 대신할 수 없다: 그림만 빼고 글은 남긴다)
 function figFail(cv) {
   const id = cv.dataset.ex, lv = cv.dataset.lv;
-  artBad.add(artKey(id, lv)); figs.delete(cv);
+  figs.delete(cv);
   if (cv._io) cv._io.unobserve(cv);
-  cv.outerHTML = poseSVG(id, cv.classList.contains('live'), lv, true);
+  if (cv.dataset.bad != null) cv.remove();
+  else { artBad.add(artKey(id, lv)); cv.outerHTML = poseSVG(id, cv.classList.contains('live'), lv, true); }
   cv.width = cv.height = 0;
 }
 // 작은 그림 한 장 (끝 자세). 같은 테마·성별·크기로 이미 그렸으면 그대로 둔다
+// data-bad가 붙은 캔버스는 그 운동의 흔한 실수 자세(guide().bad의 그 번호)를 그린다
 function figPaint(cv) {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!cv.isConnected || !w || !h) return; // 화면에 자리가 없는 캔버스는 그리지 않는다 (figWatch가 자리가 생긴 것만 넘긴다)
   const gender = figGender(), dark = figDark(cv), key = [gender, dark, w, h, window.devicePixelRatio].join();
   if (cv._k === key) return;
+  const bad = cv.dataset.bad == null ? null : +cv.dataset.bad;
   let ok = false;
-  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'thumb', dark }, 1); } catch (e) {}
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'thumb', dark, bad }, 1); } catch (e) {}
   if (ok) cv._k = key; else figFail(cv);
 }
 // 큰 그림 한 장: t 위치(0 시작 자세 ~ 1 끝 자세), k 몇 번째 반복인지(0부터), side 좌우 운동의 두 번째 쪽이면 1
-function figLive(cv, t, k, side) {
+// step 단계별 보기에서 고른 단계(그림 쪽 단계 번호: 몸의 그 부위에 번호 점을 찍는다). 고르지 않았으면 null
+function figLive(cv, t, k, side, step = null) {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
-  const gender = figGender(), dark = figDark(cv), key = [t.toFixed(3), k, side, gender, dark, w, h, window.devicePixelRatio].join();
-  if (cv._k === key) return; // 멈춰 있는 구간·줄어든 움직임: 같은 장을 다시 그리지 않는다
+  const gender = figGender(), dark = figDark(cv), key = [t.toFixed(3), k, side, step, gender, dark, w, h, window.devicePixelRatio].join();
+  if (cv._k === key) return; // 멈춰 있는 구간·줄어든 움직임·고른 단계: 같은 장을 다시 그리지 않는다
   let ok = false;
-  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'live', marks: true, dark, side }, t, k); } catch (e) {}
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'live', marks: true, dark, side, step }, t, k); } catch (e) {}
   if (ok) cv._k = key; else figFail(cv);
 }
 // 작은 그림을 언제 그릴지: 지금 보이는 것(가장자리에서 240px 안)은 바로, 나머지는 보이려 할 때.
@@ -345,7 +357,7 @@ function cycle(ms, tp) {
 // 이 루프는 움직일 것이 있을 때만 돈다: 운동 중이거나 화면에 큰 안내 그림(.pose.live: 막대 그림 svg 또는 캐릭터 그림 canvas)이 있을 때.
 // 홈·기록·투어처럼 움직일 것이 없으면 멈춰 있다가, 시트를 열거나 운동을 시작하면 animKick()으로 다시 돈다 (가만히 둔 화면에서 초당 60번 깨어나지 않게)
 let lastTs = 0, animOn = false;
-function animKick() { if (!animOn) { animOn = true; requestAnimationFrame(animate); } }
+function animKick() { if (!animOn) { animOn = true; lastTs = performance.now(); requestAnimationFrame(animate); } } // 쉬던 시간이 첫 장의 dt로 들어가지 않게 시계를 지금으로
 function animate(ts) {
   // 운동 중에는 세트가 시작될 때 처음부터 움직이고 일시정지하면 함께 멈춘다 (속도를 따라 하도록). 그 밖에는 계속 되풀이
   const dt = Math.max(0, Math.min(1000, ts - lastTs)); lastTs = ts;
@@ -354,25 +366,41 @@ function animate(ts) {
     const base = (P.total - P.left) * 1000; // 남은 시간과 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐, 화면 밖 시간 돌려줌) 다시 맞춘다
     if (P.at < base - 500 || P.at > base + 1500) P.at = base + 500;
   }
+  // 새 동작의 준비 시간: 그림이 시작 자세부터 절반 속도로 움직인다 (일시정지하면 함께 멈춘다)
+  if (P && P.phase === 'prep' && !P.paused && isFresh()) P.pat = (P.pat || 0) + dt / 2;
   updTempo();
   const live = document.querySelectorAll('.pose.live');
   for (const el of live) {
     if (el.closest('[hidden]')) continue;
-    const art = el.tagName === 'CANVAS', w = el.parentElement, play = w.parentElement.id === 'pPose';
-    const side = play && P ? P.side : 0; // 좌우 운동의 두 번째 쪽: 캐릭터 그림은 좌우를 뒤집어 보여 준다
+    const art = el.tagName === 'CANVAS', w = el.closest('.pwrap'), play = w.parentElement.id === 'pPose';
+    const L = play ? null : w.closest('.lrn'); // 익히기 화면(운동 안내 · 새 동작 미리 익히기 · 운동 중 단계별 보기)의 그림인가
+    const side = play && P ? P.side : L && L.dataset.side ? 1 : 0; // 좌우 운동의 두 번째 쪽: 캐릭터 그림은 좌우를 뒤집어 보여 준다
+    const ex = SC.exAt(el.dataset.ex, el.dataset.lv), tp = ex.tp || SC.TP0;
+    // 익히기 화면에서 단계를 골랐다: 그 자세에서 멈추고(캐릭터 그림은 번호 점까지) 템포 표시는 끈다. 멈춘 그림이라 줄어든 움직임에서도 그대로 보여 준다
+    if (L && L.dataset.step) {
+      const i = +L.dataset.step, ft = +L.dataset.t;
+      if (w.dataset.sg !== 'f' + i) { w.dataset.sg = 'f' + i; w.querySelectorAll('.pcap [data-seg]').forEach(x => x.classList.remove('on')); }
+      if (art) figLive(el, ft, 0, side, L.dataset.dot ? +L.dataset.dot : null);
+      else if (el.dataset.ft !== L.dataset.t) { el.dataset.ft = L.dataset.t; figSvg(el, ex, ft); }
+      continue;
+    }
     if (still.matches && el.dataset.drawn) { if (art) figLive(el, 1, 0, side); continue; } // 줄어든 움직임: 끝 자세 한 장 (테마·크기·쪽이 바뀌면 그 한 장만 다시)
     el.dataset.drawn = 1;
-    const ex = SC.exAt(el.dataset.ex, el.dataset.lv), tp = ex.tp || SC.TP0;
-    const work = !!P && P.phase === 'work' && play, ms = work ? P.at : ts;
+    // 그림의 시계: 운동 중에는 이번 세트에서 움직인 시간. 익히기 화면은 제 시계('천천히'면 절반 속도, '움직여 보기'를 누르면 처음부터).
+    // 새 동작의 준비 시간에는 그 준비의 시계(P.pat: 절반 속도, 시작 자세부터). 그 밖에는 화면의 시계 그대로
+    const work = !!P && P.phase === 'work' && play;
+    const ms = work ? P.at : L ? (L._ms = (L._ms || 0) + dt * (L.dataset.slow ? 0.5 : 1)) : play && P && P.phase === 'prep' && isFresh() ? P.pat || 0 : ts;
     const [t, sg] = still.matches ? [1, 2] : cycle(ms, tp), ph = sg === 1 || sg === 2 ? 1 : 0;
     const key = sg + (work ? 'w' : '');
-    if (w.classList.contains('pwrap') && w.dataset.sg !== key) { // 단계 표시와 안내 문구를 동작에 맞춰 바꿈
+    if (w.dataset.sg !== key) { // 단계 표시와 안내 문구를 동작에 맞춰 바꿈
       w.dataset.sg = key;
-      const cap = w.querySelector('.pcap');
-      if (!cap.classList.contains('tp')) cap.querySelectorAll('span:not(.hint)').forEach((x, i) => x.classList.toggle('on', i === ph));
+      const cap = w.querySelector('.pcap'), cue = w.querySelector('.pcue');
+      if (!cap) {} // 익히기 화면의 이지·버티기 운동: 단계 칩이 그 자리를 대신한다
+      else if (!cap.classList.contains('tp')) cap.querySelectorAll('span:not(.hint)').forEach((x, i) => x.classList.toggle('on', i === ph));
       else if (cap.querySelector(`[data-seg*="${sg}"]`)) cap.querySelectorAll('[data-seg]').forEach(x => x.classList.toggle('on', x.dataset.seg.includes(sg))); // 짧은 구간은 앞 표시를 그대로 둠
       // 운동 중에는 그 난이도의 요령 한 줄을 계속 보여 준다 (이지는 지금처럼 동작에 맞춰 바뀜)
-      w.querySelector('.pcue').textContent = work && ex.cue ? ex.cue : ex.cues[ph] || ex.cues[0];
+      if (cue) cue.textContent = work && ex.cue ? ex.cue : ex.cues[ph] || ex.cues[0];
+      if (L) lrnMark(L, still.matches ? -1 : sg); // 익히기 화면: 지금 구간에 맞는 단계와 설명 줄을 밝힌다
     }
     const rn = w.querySelector('.rn');
     if (rn) { // 템포대로 했을 때 지금 몇 번째인지
@@ -382,14 +410,18 @@ function animate(ts) {
     }
     // 캐릭터 그림: 같은 위치 t로 한 장. k = 안내 그림이 몇 바퀴째인지 (번갈아 하는 동작은 그림 쪽이 홀수 바퀴에 반대쪽을 보여 준다)
     if (art) { figLive(el, t, still.matches ? 0 : Math.floor(ms / 1000 / tp.reduce((x, y) => x + y, 0)), side); continue; }
-    const f = frame(ex, t), d = paths(f);
-    el.querySelector('.far').setAttribute('d', d.far);
-    el.querySelector('.near').setAttribute('d', d.near);
-    el.querySelector('.spine').setAttribute('d', d.spine);
-    el.querySelector('.club').setAttribute('d', d.club);
-    const h = el.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
+    figSvg(el, ex, t);
   }
   if (live.length || (P && P.phase !== 'done')) requestAnimationFrame(animate); else animOn = false;
+}
+// 막대 그림을 t 위치의 자세로 (0 시작 자세 ~ 1 끝 자세)
+function figSvg(el, ex, t) {
+  const f = frame(ex, t), d = paths(f);
+  el.querySelector('.far').setAttribute('d', d.far);
+  el.querySelector('.near').setAttribute('d', d.near);
+  el.querySelector('.spine').setAttribute('d', d.spine);
+  el.querySelector('.club').setAttribute('d', d.club);
+  const h = el.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
 }
 // 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 남은 초를 크게.
 // 카메라 모드에서는 안내 그림이 작아져 템포 칩이 안 보이므로 카메라 위에, 카메라가 없을 때는 그림 왼쪽 위에 띄운다 (2~3m 떨어져서도 속도를 따라 하게)
@@ -594,8 +626,14 @@ const announce = t => { const el = $('#live'); if (el) { el.textContent = ''; se
 const rad = on => `role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="${on ? 'on' : ''}"`;
 const timeSeg = (cur, attr = 'min') => `<div class="seg" role="radiogroup" aria-label="운동 시간">${MINUTES.map(m => `<button ${rad(m === cur)} data-${attr}="${m}">${minLabel(m)}</button>`).join('')}</div>`;
 const stepInfo = h => { const ex = EX[h.id]; return `${h.sets > 1 ? h.sets + '세트 × ' : ''}${h.sec}초${ex.sides ? ' 좌우' : ''}`; };
-// 루틴 요약 줄: 시간 · 가짓수와 동작 구성(단순 · 일반)
-const recMeta = r => `<div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작 · ${MODES[okMode(r.mode)].name}</span></div>`;
+/* 새 동작: 끝까지 한 적이 2번 미만인 동작(그 난이도의 변형 기준, 세는 법은 session.js의 '새 동작'). 예시 기록은 내가 한 운동이 아니므로 세지 않는다 */
+const myHist = () => (S.demo ? [] : S.history);
+// 이 루틴의 계획 시간: est 루틴 시간 · extra 새 동작의 긴 준비로 더 걸리는 시간(초) · fresh 새 동작 id들
+const planOf = r => SC.planned(myHist(), r.steps, r.level);
+const newTag = on => (on ? '<i class="nt">새 동작</i>' : '');
+// 루틴 요약 줄: 시간 · 가짓수와 동작 구성(단순 · 일반). 새 동작이 있으면 준비가 길어져 더 걸리는 시간을 그 아래에 조용히 적는다
+// (위의 'N분'은 익히기 덤을 뺀 루틴 시간이다: 고른 시간 ±3%의 약속은 그 값에 대한 것)
+const recMeta = (r, pl = planOf(r)) => `<div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작 · ${MODES[okMode(r.mode)].name}</span></div>${pl.extra ? `<p class="xtra">새 동작이 있어 ${pl.extra}초쯤 더 걸려요</p>` : ''}`;
 // 쓰던 사람이 v7을 처음 열었을 때 홈에 한 번 보이는 알림(S.tip): 동작 구성이 단순으로 바뀌었고 어디서 되돌리는지. '확인'을 누르거나 설정에서 직접 고르면 사라진다
 const tipNote = () => (S.tip === 'mode' && !S.demo ? `<div class="tipn" role="status"><p><b>동작 가짓수를 줄였어요</b>쉬운 기본 동작 몇 가지를 반복해요. 예전처럼 하려면 기록 탭 설정의 '동작 구성'에서 '일반'을 골라요.</p><button class="btn ghost" id="tipOk">확인</button></div>` : '');
 // 난이도 3칸 선택: 홈·루틴 시트·운동 안내 어디서 바꿔도 같은 설정(S.level)이 바뀐다
@@ -681,17 +719,82 @@ function goalWeek() {
 /* ---------- 루틴 ---------- */
 // 오늘 루틴 전체 순서 (홈의 '자세히'에서 아래로부터 올라오는 시트)
 function routineSheet(restore) {
-  const r = rec(), lv = r.level;
+  const r = rec(), lv = r.level, pl = planOf(r), nw = pl.fresh;
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
   <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-    ${recMeta(r)}</div>
+    ${recMeta(r, pl)}</div>
   ${lvPick()}
   ${camSwitch('camSheet')}
   ${mixBar(r)}
   <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${stepInfo(h)}</span>${lv === 'easy' ? '' : `<span class="rp">${SC.repText(h.id, lv, h.sec)}</span>`}<span>${gTag(h.id)}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
+  ${nw.length ? `<div class="lrnc"><p><b>처음 하는 동작이 있어요</b>시작하기 전에 그림으로 한 번 보고 가요.</p><button class="btn ghost" data-learn="0" data-from="routine">새 동작 ${nw.length}개 미리 익히기</button></div>` : ''}
+  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${stepInfo(h)}</span>${lv === 'easy' ? '' : `<span class="rp">${SC.repText(h.id, lv, h.sec)}</span>`}<span>${gTag(h.id)}${newTag(nw.includes(h.id))}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
   <div class="go2 stick">${startBtn()}</div>`, restore ? routineTop : 0);
 }
+/* ---------- 자세 익히기 ----------
+ * 단계별 보기(lrnView): 큰 그림 아래 단계 ①②③. 단계를 누르면 그 자세에서 멈추고 그 설명 줄이 밝아진다. '움직여 보기'(또는 같은 단계를 한 번 더)를 누르면 다시 움직인다.
+ * '천천히'를 켜면 절반 속도. 그림 쪽이 흔한 실수를 주면 '이러면 안 돼요'에 그 자세와 고치는 법을 보여 준다.
+ * 세 곳이 같은 화면을 쓴다: 운동 안내(도감·루틴에서 여는 시트) · 새 동작 미리 익히기(루틴의 새 동작만 차례로) · 운동 중 그림을 눌렀을 때.
+ * 그림 파일이 없어도 된다: 단계는 설명 줄로 만들고(시작 · 동작 · 끝) 막대 그림이 그 자세에서 멈춘다. 흔한 실수는 그림 쪽 자료라 그때는 나오지 않는다. */
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 익히기 자료: 그림 쪽이 주는 단계와 흔한 실수(PoseArt.guide). 점검하고 모자란 것을 채우는 일은 session.js(SC.guideSteps): 그림 쪽 단계가 없으면 설명 줄로 만든다
+// 돌려주는 값 { steps [{ t, cue, i }], bad [{ i, text, fix }], own 그림 쪽이 준 단계인가(번호 점을 찍을 수 있다) }
+function guideOf(id, lv) {
+  let g = null;
+  try { if (artHas(id, lv) && typeof window.PoseArt.guide === 'function') g = window.PoseArt.guide(id, SC.lvKey(lv)); } catch (e) {}
+  const o = SC.guideSteps(SC.exAt(id, lv).cues.length, g);
+  return { steps: o.steps, own: o.own, bad: o.bad.map(x => ({ i: x.i, text: esc(x.text), fix: esc(x.fix) })) };
+}
+let lrnSlow = false; // '천천히': 화면을 넘겨도 고른 그대로 (저장하지는 않는다). 새 동작을 익히러 들어올 때는 켜 둔다
+// side: 운동 중 좌우 운동의 두 번째 쪽에서 열었으면 1 (캐릭터 그림을 그쪽으로 뒤집어 보여 준다)
+function lrnView(id, lv, side) {
+  const ex = SC.exAt(id, lv), g = guideOf(id, lv);
+  return `<div class="lrn"${lrnSlow ? ' data-slow="1"' : ''}${side ? ' data-side="1"' : ''}>
+    <div class="pv">${poseFig(id, 'lrn', lv)}</div>
+    <div class="seg lsteps" style="--n:${g.steps.length}" role="radiogroup" aria-label="단계별 보기">${g.steps.map((x, i) => `<button ${rad(false)} data-lstep="${i}" data-t="${x.t}" data-cue="${x.cue}"${g.own ? ` data-dot="${x.i}"` : ''}><i>${i + 1}</i>${SC.stepName(g.steps, i)}</button>`).join('')}<button ${rad(true)} data-lstep="go">움직여 보기</button></div>
+    <div class="lslow"><small>단계를 누르면 그 자세에서 멈춰요</small><span id="lslowT">천천히</span><button class="sw" role="switch" data-lslow aria-checked="${lrnSlow}" aria-labelledby="lslowT"></button></div>
+    <ol class="lcues">${ex.cues.map(x => (x === ex.cue ? `<li class="lvc"><span>${lvTag(ex.lv)}${x}</span></li>` : `<li>${x}</li>`)).join('')}</ol>
+    ${g.bad.length ? `<div class="lbad"><h3>이러면 안 돼요</h3>${g.bad.map(b => `<div class="lbi"><canvas class="pose pfig" data-ex="${id}" data-lv="${ex.lv}" data-bad="${b.i}" width="200" height="130" role="img" aria-label="잘못된 자세: ${b.text}"></canvas><p><b>${b.text}</b><span>${b.fix}</span></p></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+// 지금 보여 주는 단계의 설명 줄을 밝히고, 움직이는 동안에는 그 단계의 칩에도 표시한다.
+// sg = 움직이는 그림의 구간(0 시작 자세 · 1 가는 중 · 2 끝에서 멈춤 · 3 돌아오는 중, −1 표시 없음). 단계를 골라 멈췄으면 그 단계가 먼저다
+function lrnMark(L, sg) {
+  const chips = [...L.querySelectorAll('.lsteps [data-t]')], n = chips.length, fz = L.dataset.step;
+  const i = fz ? +fz : SC.stepAt(sg, n);
+  chips.forEach((b, k) => b.classList.toggle('now', !fz && k === i));
+  const cue = chips[i] ? +chips[i].dataset.cue : -1;
+  L.querySelectorAll('.lcues li').forEach((li, k) => li.classList.toggle('on', k === cue));
+}
+// 단계 칩을 눌렀다: 그 단계에서 멈춘다. '움직여 보기'나 이미 고른 단계를 다시 누르면 처음부터 움직인다
+function lrnPick(b) {
+  const L = b.closest('.lrn'); if (!L) return;
+  const go = b.dataset.lstep === 'go' || b.getAttribute('aria-checked') === 'true', on = go ? L.querySelector('[data-lstep="go"]') : b;
+  if (go) { delete L.dataset.step; delete L.dataset.t; delete L.dataset.dot; L._ms = 0; }
+  else { L.dataset.step = b.dataset.lstep; L.dataset.t = b.dataset.t; if (b.dataset.dot != null) L.dataset.dot = b.dataset.dot; else delete L.dataset.dot; }
+  for (const x of L.querySelectorAll('[data-lstep]')) { x.classList.toggle('on', x === on); x.setAttribute('aria-checked', x === on); x.tabIndex = x === on ? 0 : -1; }
+  for (const el of L.querySelectorAll('.pose.live')) { delete el.dataset.drawn; delete el.dataset.ft; }
+  const w = L.querySelector('.pwrap'); if (w) delete w.dataset.sg;
+  lrnMark(L, -1);
+  const li = go ? null : L.querySelectorAll('.lcues li')[+b.dataset.cue];
+  announce(go ? '움직여 보기' : `${+b.dataset.lstep + 1}단계 · ${li ? li.textContent : ''}`);
+  if (document.activeElement === b && on !== b) on.focus({ preventScroll: true });
+  animKick();
+}
+// 새 동작 미리 익히기: 오늘 루틴의 새 동작만 차례로 넘겨 본다. 마지막 동작에서는 '다음' 자리에 시작 버튼이 온다
+function learnSheet(i) {
+  const r = rec(), lv = r.level, ids = planOf(r).fresh;
+  if (!ids.length) return routineSheet(true);
+  i = Math.max(0, Math.min(ids.length - 1, i | 0));
+  const id = ids[i], e = SC.exAt(id, lv), h = r.steps.find(x => x.id === id), last = i === ids.length - 1;
+  openSheet(`<button class="back" data-routine aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button><button class="close" data-close aria-label="닫기">닫기</button>
+    <p class="lpos"><b>새 동작 미리 익히기</b><span aria-label="${ids.length}개 가운데 ${i + 1}번째">${i + 1} / ${ids.length}</span></p>
+    <h2 class="lname">${e.name}</h2><p class="ltags">${gTag(id)}${vTag(id)}<span class="lrp">${SC.repText(id, lv, h.sec)}</span></p>
+    ${lrnView(id, lv)}
+    <div class="go2 stick">${i ? `<button class="btn ghost" data-learn="${i - 1}">이전</button>` : ''}${last ? startBtn() : `<button class="btn big" data-learn="${i + 1}">다음</button>`}</div>`);
+  announce(`새 동작 ${ids.length}개 가운데 ${i + 1}번째 · ${e.name}`);
+}
+
 // 운동 도감 (기록 탭 맨 아래): 접힌 한 줄로 있다가 누르면 그 자리에서 펼쳐진다(details/summary: 키보드·화면 읽기 프로그램이 펼침 상태를 안다).
 // 기록 탭을 다시 열면 접혀 있다(libOpen은 route가 탭을 바꿀 때 끈다). 같은 탭 안에서 다시 그릴 때(운동 안내를 닫음, 목적 칩)는 펼친 그대로
 let libF = 'all', libOpen = false;
@@ -713,13 +816,13 @@ function libFill() { const b = $('#libBody'); if (!b) return; b.innerHTML = libO
 function exSheet(id, back) {
   const lv = S.level, e = SC.exAt(id, lv), step = back ? rec().steps.find(h => h.id === id) : null;
   const sec = step ? step.sec : SC.holdSec(id, lv, S.prog[id] || 1); // 루틴에서 열었으면 그 루틴의 시간, 아니면 내 체감 배율 기준
+  // 순서: 그림 → 단계 → 설명 → (흔한 실수) → 나머지(반복·폰 위치·왜 하는지·근거)
   openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
-    ${gTag(id)}${vTag(id)}<h2 style="margin:8px 0 0">${e.name}</h2>${e.variant ? `<p class="vof">${e.base} · ${LEVELS[lv].name} 변형</p>` : ''}
+    ${gTag(id)}${vTag(id)}${newTag(!!step && SC.isNew(myHist(), id, lv))}<h2 style="margin:8px 0 0">${e.name}</h2>${e.variant ? `<p class="vof">${e.base} · ${LEVELS[lv].name} 변형</p>` : ''}
     ${lvSeg(` data-ex="${id}"${back ? ' data-back="routine"' : ''}`)}
-    <div class="pv">${poseFig(id, true, lv)}</div>
-    <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
+    ${lrnView(id, lv)}
     <p class="reps"><b>${SC.repText(id, lv, sec)}</b></p>
-    <ol>${e.cues.map(x => `<li${x === e.cue ? ' class="lvc"' : ''}>${x}</li>`).join('')}</ol>
+    <div class="cgrow">${camGuide(id)}<p>${camText(id)}</p></div>
     <p class="note" style="margin-top:4px">${e.why}</p>
     ${e.ev ? `<p class="ev"><span class="evl ${e.ev.lv}">근거 ${e.ev.lv} · ${SC.EV_LV[e.ev.lv]}</span> ${e.ev.t}</p>` : ''}
 `);
@@ -841,7 +944,13 @@ function permText() {
 /* ---------- 시트 ---------- */
 let routineTop = 0;
 function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; figScan(); animKick(); }
-function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (P) figScan(); else route(); }
+// 운동 화면 위에 열었던 단계별 보기를 닫으면 멈춘 운동으로 돌아간다: 운동 화면을 다시 쓸 수 있게 하고 초점은 '계속' 버튼으로 (스페이스·엔터로 바로 이어 가게)
+function closeSheet() {
+  $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
+  if (!P) return route();
+  $('#play').inert = false; figScan();
+  const b = $('#pause'); if (b && P.paused) try { b.focus({ preventScroll: true }); } catch (e) {}
+}
 
 /* ---------- 라우팅 ---------- */
 const ROUTES = Object.assign(Object.create(null), { home: homeView, stats: statsView }); // 물려받는 이름(#toString, #__proto__)이 화면 이름으로 읽히지 않게
@@ -897,7 +1006,15 @@ const nextStep = () => P.r.steps[P.i + 1] || null;
 // 지금 운동을 이 루틴의 난이도로 본 것 (변형 이름·자세·요령·템포)
 const curX = () => SC.exAt(cur().id, P.lv);
 // 운동 소개 음성: 보통·하드는 변형 이름과 그 난이도의 반복·템포를 함께 읽어 준다
-const introSay = () => { const h = cur(), x = curX(); return `${x.name}. ${VIEWS[x.view]}으로 준비하세요.${P.lv === 'easy' ? '' : ' ' + SC.repText(h.id, P.lv, h.sec).replace(/ · /g, ', ') + '.'}`; };
+// (새 동작은 반복·템포 대신 설명의 앞 두 줄을 읽어 준다: 문구는 session.js의 SC.introText)
+const introSay = () => SC.introText(cur().id, P.lv, cur().sec, isFresh());
+// 지금 운동이 새 동작인가 (운동을 시작할 때의 기록 기준: 같은 운동 안에서는 바뀌지 않는다)
+const isFresh = () => !!P && !!P.fresh && P.fresh.has(cur().id);
+// 이 운동의 준비 시간(초): 새 동작은 길게
+const prepNow = () => SC.prepSec(isFresh());
+// 새 동작의 긴 준비 가운데 앞부분(보통 준비 시간이 남을 때까지): 그림과 설명을 보는 시간.
+// 카메라 모드에서도 이 동안은 카메라 없이 하는 것처럼 큰 그림을 보여 주고 인식을 기다리지 않는다. 그 뒤(남은 T.PREP초)부터는 지금처럼 몸이 인식돼야 시작한다
+const learning = () => !!P && P.phase === 'prep' && P.left > T.PREP;
 // 운동 중인 탭이 잡고 있는 잠금(Web Locks): 탭이 닫히거나 죽으면 저절로 풀린다.
 // 다른 탭이 이 운동의 임시 기록을 '끊긴 운동'으로 잘못 되살리지 않게 하는 표시
 let lockWant = false, lockFree = null;
@@ -917,8 +1034,10 @@ function startSession(r) {
   // camMode 카메라 모드: 시작할 때 정한다. 카메라 없이 시작한 운동은 중간에 켤 수 없다 (카메라로 시작했으면 껐다 다시 켤 수 있음)
   // carry 이번 운동에서 카메라를 끄기 전까지 쌓인 인정 시간·반복 / seg 이번 세트가 시작될 때의 값 (화면에는 세트별로 보여 줌)
   // act 운동이 실제로 흘러간 시간(초): 타이머가 간 1초마다 +1. 일시정지·화면 꺼짐·카메라 인식 대기는 세지 않는다 → 기록의 '운동 시간'(dur)
+  // fresh 이 루틴의 새 동작(시작할 때의 내 기록 기준) / learned 새 동작의 긴 준비로 실제로 더 쓴 시간(초): 결과 화면에 적는다
   P = { r, lv: SC.lvKey(r.level), rest: SC.restOf(r.level), at: 0, act: 0, i: 0, set: 1, side: 0, phase: 'prep', left: T.PREP, total: T.PREP, paused: false, res: [], quit: false, t0: Date.now(), cam: null, camState: 'off', camFile: false, fb: null, lastSay: 0, lastErr: '', hinted: false,
-    camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '' };
+    camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '', fresh: new Set(SC.newMoves(S.history, r.steps, r.level)), learned: 0 };
+  P.left = P.total = prepNow(); P.pat = 0;
   myT0 = P.t0; holdPlay();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   document.body.style.overflow = 'hidden';
@@ -939,7 +1058,7 @@ function clearAuto() { if (!P) return; if (P.autoPaused) { P.paused = false; P.a
 const camGate = () => !!P && (P.camState === 'on' || P.camState === 'loading');
 // 카메라가 켜져 있는데 5초 넘게 영상이 들어오지 않으면(멈춘 카메라) 기다리지 않고 시간대로 진행한다: 카메라 때문에 운동이 막히지 않게
 const camStalled = () => P.camState === 'on' && !!P.frameAt && Date.now() - P.frameAt > 5000;
-const waiting = () => camGate() && !camStalled() && (P.phase === 'prep' || P.phase === 'switch') && !P.ready;
+const waiting = () => camGate() && !camStalled() && (P.phase === 'prep' || P.phase === 'switch') && !P.ready && !learning();
 // 몸은 보이는데 시작 자세가 아닐 때는 그렇게 알려 준다
 const needPose = () => !!P && !!P.fb && !!P.seen && !!P.fb.ok && P.fb.start === false;
 const waitText = () => P.phase === 'switch' ? '반대쪽 자세를 잡으면 시작' : needPose() ? '시작 자세를 잡으면 시작' : '자리 잡으면 시작';
@@ -966,10 +1085,14 @@ function tick() {
     if (P.waitSec === 10 || P.waitSec % 20 === 0) waitNudge(); // 10초, 20초, 그 뒤로는 20초마다
     setTxt($('#pPhase'), waitText()); updTimer(); return;
   }
+  const lrn = learning();
   P.act++; P.left--;
+  if (lrn) P.learned++;
   if (P.left > 0 && P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
   if (P.phase === 'work' && isLastWork() && P.left === 10 && !P.hinted) hintNext();
-  if (P.left <= 0) advance(); else updTimer();
+  if (P.left <= 0) advance();
+  else if (lrn && !learning() && camGate()) updPlay(); // 익히는 시간이 끝났다: 카메라 화면으로 바꾸고 여기서부터는 인식을 기다린다
+  else updTimer();
 }
 // 기다림이 길어지면 알려 준다 (누워 있거나 멀리 있어 화면을 못 봐도 알 수 있게): 낮은 소리 두 번 + (음성) 지금 고칠 것 한 줄.
 // 20초부터는 '바로 시작'을 밝히고, 카메라 위 큰 칸도 '바로 시작' 버튼으로 바뀐다 (updBig). 몸이 아예 안 보일 때만 '인식이 안 되면' 안내를 몇 초 띄운다
@@ -1015,7 +1138,7 @@ function rate(d, skip) {
   P.cres = null; clearAuto();
   if (P.i + 1 >= P.r.steps.length) return finish();
   saveDraft();
-  P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = T.PREP; P.hinted = false; P.fb = null; P.ready = false; P.okSince = 0;
+  P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = prepNow(); P.pat = 0; P.hinted = false; P.fb = null; P.ready = false; P.okSince = 0;
   P.carry = { vt: 0, reps: 0, rej: 0 }; P.seg = { vt: 0, reps: 0 }; P.lastReps = 0; P.lastRej = 0; P.rejAt = 0; P.camRetry = 0;
   if (P.cam) camSet(false);
   say(`${P.i + 1}번째, ${introSay()}`);
@@ -1050,7 +1173,7 @@ function finish() {
   delete S.draft;
   S.history.push(e); const saved = save(); dropPlay();
   if (saved) askPersist();
-  P.phase = 'done'; P.result = { e, f: formOf(e), changes, saved, ...golfReward() };
+  P.phase = 'done'; P.result = { e, f: formOf(e), changes, saved, learned: P.learned, fresh: P.fresh.size, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
@@ -1090,9 +1213,25 @@ async function wake(on) {
 function exitPlay() {
   wake(false); clearTimeout(audioOff); releaseAudio(); camStop(); clearInterval(timer); clearTimeout(camNoteT); dropPlay(); P = null;
   if (S.draft && S.draft.t0 === myT0) { delete S.draft; save(); } // 나갈 때는 임시 기록을 남기지 않는다 (끝낸 운동은 savePartial이 이미 기록)
-  $('#play').hidden = true; $('#play').innerHTML = ''; document.body.style.overflow = '';
+  $('#play').hidden = true; $('#play').inert = false; $('#play').innerHTML = ''; document.body.style.overflow = '';
   if (extPending) pullExt();
   route();
+}
+
+// 운동 중에 그림을 눌렀다: 일시정지 버튼을 누른 것처럼 멈추고, 단계별 보기를 운동 화면 위에 연다.
+// 닫으면 멈춘 운동 화면으로 돌아가고, 지금처럼 '계속'(또는 스페이스)을 눌러야 이어진다. 카메라는 그대로 켜 둔다(멈춘 동안에는 인정이 쌓이지 않는다)
+function playLearn() {
+  if (!P || P.phase === 'rate' || P.phase === 'done' || !$('#sheet').hidden) return;
+  if (!P.paused || P.autoPaused) { P.paused = true; P.autoPaused = false; resetSeen(); updPlay(); }
+  const h = cur(), ex = curX();
+  if (isFresh()) lrnSlow = true; // 새 동작은 천천히 보여 준다
+  openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
+    <p class="lpos"><b>단계별 보기</b><span>운동은 멈춰 있어요</span></p>
+    <h2 class="lname">${ex.name}</h2><p class="ltags">${gTag(h.id)}${vTag(h.id)}${ex.sides ? `<span class="vt">${sideName()}</span>` : ''}<span class="lrp">${SC.repText(h.id, P.lv, h.sec)}</span></p>
+    ${lrnView(h.id, P.lv, P.side)}
+    <div class="go2 stick"><button class="btn big" data-close>운동으로 돌아가기</button></div>`);
+  $('#play').inert = true; // 보는 동안 밑의 운동 화면은 누를 수도 초점을 줄 수도 없게
+  const b = $('#sheetBody .close'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
 }
 
 const RING = 2 * Math.PI * 48;
@@ -1127,13 +1266,13 @@ function updPlay() {
   $('#pCount').textContent = `${P.i + 1}/${n}`;
   $('#pMain').hidden = rt; $('#pRate').hidden = !rt;
   if (rt) return renderRate();
-  $('#pSub').innerHTML = `${lvTag(P.lv)}${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}`;
+  $('#pSub').innerHTML = `${lvTag(P.lv)}${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}${newTag(isFresh())}`;
   $('#pName').textContent = ex.name;
-  if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseFig(h.id, true, P.lv); figScan(); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
+  if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseFig(h.id, 'play', P.lv); figScan(); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
   $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   $('#pSide').textContent = ex.sides ? sideName() : '';
   $('#pSide').hidden = !ex.sides;
-  setTxt($('#pPhase'), P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? waitText() : { prep: '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase]);
+  setTxt($('#pPhase'), P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? waitText() : { prep: isFresh() ? '새 동작 · 천천히 보고 준비' : '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase]);
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
   // 원형 버튼: 아이콘 + 아래 글자
@@ -1156,7 +1295,7 @@ function updNext() {
   const n = nextStep(), h = cur(), soon = P.hinted || P.phase === 'rest';
   el.classList.toggle('soon', soon);
   if (P.phase === 'rest') { el.innerHTML = `<div><small>다음 세트 ${P.set}/${h.sets}</small><b>${xName(h.id, P.lv)}</b><span>숨 고르기</span></div>`; figScan(); return; }
-  el.innerHTML = n ? `${poseFig(n.id, false, P.lv)}<div><small>${soon ? '곧 시작 · 미리 준비하세요' : '다음 운동'}</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]} · ${stepInfo(n)}</span></div>` : `<div><small>마지막 운동</small><b>끝나면 오늘 결과가 나와요</b></div>`;
+  el.innerHTML = n ? `${poseFig(n.id, false, P.lv)}<div><small>${soon ? '곧 시작 · 미리 준비하세요' : '다음 운동'}${P.fresh.has(n.id) ? ' · 새 동작' : ''}</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]} · ${stepInfo(n)}</span></div>` : `<div><small>마지막 운동</small><b>끝나면 오늘 결과가 나와요</b></div>`;
   figScan();
 }
 function renderRate() {
@@ -1165,7 +1304,7 @@ function renderRate() {
     ${r.form != null || r.reps || P.camMode ? `<div class="tiles">${P.camMode ? `<div><b>${Math.round(r.vt || 0)}<small>/${planSec(h)}초</small></b>카메라 인정</div>` : ''}<div><b>${r.form ?? '–'}${r.form != null ? '점' : ''}</b>자세 점수</div>${Coach.REPS.includes(h.id) ? `<div><b>${r.reps ?? 0}회</b>${P.camMode ? '인정된 반복' : '반복 (자동)'}</div>` : ''}</div>` : ''}
     <div class="rgrid">${RATE.map(x => `<button data-rate="${x.d}"${x.d === 0 ? ' class="def"' : ''}><b>${x.name}</b><span>${x.label}</span></button>`).join('')}</div>
     <p class="rauto" id="rAuto">${P.rateHold ? '직접 골라 주세요 ' : `${P.rateLeft}초 뒤 자동으로 넘어가요 `}${P.rateHold ? '' : '<button class="lnk" id="rateHold">멈추기</button>'}</p>
-    ${n ? `<div class="nextup soon" style="margin-top:16px">${poseFig(n.id, false, P.lv)}<div><small>다음 · ${P.i + 2}번째</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
+    ${n ? `<div class="nextup soon" style="margin-top:16px">${poseFig(n.id, false, P.lv)}<div><small>다음 · ${P.i + 2}번째${P.fresh.has(n.id) ? ' · 새 동작' : ''}</small><b>${xName(n.id, P.lv)}</b><span>${VIEWS[EX[n.id].view]}으로 준비 · ${stepInfo(n)}</span></div></div>` : ''}`;
   figScan();
 }
 
@@ -1216,11 +1355,11 @@ function camStop() {
 }
 function renderCam() {
   if (!P || !$('#camBox')) return;
-  const st = P.camState, on = st === 'on' || st === 'loading';
-  $('#camBox').hidden = !on;
+  const st = P.camState, on = st === 'on' || st === 'loading', show = on && !learning(); // 새 동작을 익히는 동안에는 카메라가 켜져 있어도 큰 그림을 보여 준다
+  $('#camBox').hidden = !show;
   $('#camBox').classList.toggle('mirror', !P.camFile);
-  $('#pPose').classList.toggle('inset', on);
-  $('#pStage').classList.toggle('camon', on);
+  $('#pPose').classList.toggle('inset', show);
+  $('#pStage').classList.toggle('camon', show);
   if (!P.camMode) return renderFb(); // 카메라 없이 시작: 카메라 버튼 자체가 없다
   $('#camBtn').textContent = on ? '카메라 끄기' : '카메라 다시 켜기';
   $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
@@ -1239,7 +1378,7 @@ function renderFb() {
   const vt = P.camMode ? `<em class="vsec${P.camState === 'on' && !P.camFile ? '' : ' off'}">${live ? `인정 ${Math.floor(Math.min(planSec(cur()), camTot().vt))}초` : P.camFile && P.camState !== 'off' ? '영상 연습 · 인정 안 됨' : P.camState === 'off' ? '인정 멈춤' : '인정 멈춤 · 코인만 안 쌓여요'}</em>` : '';
   // 카메라가 켜져 있을 때(타이머가 옆으로 놓임)만 인정·점수를 윗줄로 나눈다. 꺼져 있으면 예전처럼 한 줄로 이어 버튼 줄이 밀리지 않게
   const line = a => { const top = [vt, ...a].filter(Boolean).join(' · '), h = top ? top + (vt && camGate() ? '<br>' : ' · ') + reps : reps; if (P.repsHtml !== h) { P.repsHtml = h; $('#pReps').innerHTML = h; } };
-  if (!fb) { el.hidden = true; return line([]); }
+  if (!fb || (learning() && !fb.note)) { el.hidden = true; if (fb) recSignal(fb, id); return line([]); } // 새 동작을 익히는 동안에는 카메라 안내를 띄우지 않는다 (인식 표시도 내린다)
   el.hidden = false;
   // 인정 안 된 반복: 이유를 2.5초 동안 보여 준다
   const rej = P.phase === 'work' && P.rejAt && Date.now() - P.rejAt < 2500;
@@ -1265,7 +1404,7 @@ const SIG_TXT = { none: '몸이 안 보여요', warn: '위치 조정', bad: '자
 const HINT_TXT = { body: '전신이 보이게', far: '더 가까이', near: '조금 뒤로' };
 const IDLE_TXT = { pose: '자세 잡기', move: '동작 시작', deep: '끝까지', back: '돌아오기' }; // 반복 운동인데 그 운동을 하고 있지 않을 때 (Coach의 idle)
 function recSignal(fb, id) {
-  const on = P.camState === 'on' && !fb.wait, pl = $('#play');
+  const on = P.camState === 'on' && !fb.wait && !learning(), pl = $('#play'); // 새 동작을 익히는 동안에는 인식을 보지 않는다(소리·음성도 없다): 설명을 듣는 시간
   pl.classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none');
   $('#pSig').hidden = !on;
   if (!on) return updBig();
@@ -1332,7 +1471,7 @@ function recSignal(fb, id) {
 // 카메라를 켜면 타이머가 화면 아래로 밀리므로, 카메라 위에 큰 숫자(반복 수 또는 남은 초)를 띄운다
 function updBig() {
   const el = $('#pBig'); if (!el || !P) return;
-  const on = P.camState === 'on' && P.phase !== 'rate';
+  const on = P.camState === 'on' && P.phase !== 'rate' && !learning();
   el.hidden = !on; if (!on) return;
   // 운동 중에는 '인정된 것'을 크게: 반복 운동은 이번 세트의 인정된 반복 수(보통·하드는 목표와 함께), 그 밖에는 자세가 맞은 시간(초)
   const id = cur().id, fb = P.fb, work = P.phase === 'work' && fb && !fb.wait, tot = camTot();
@@ -1365,6 +1504,7 @@ function renderResult() {
     <p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[lv].name} · ${e.date.replace(/-/g, '.')}</p>
     ${P.result.saved === false ? '<p class="savebad" role="alert">이 운동을 저장하지 못했어요 · 저장 공간을 확인하고, 기록 탭에서 백업을 내보내 주세요</p>' : ''}
     <div class="tiles"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}${f != null ? `<div><b>${f}점</b>자세 점수</div>` : ''}${reps ? `<div><b>${reps}회</b>${e.cam ? '인정된 반복' : '자동 카운트'}</div>` : ''}<div><b>${streak()}일</b>연속</div></div>
+    ${P.result.learned > 0 ? `<p class="dim lrnr">새 동작 ${P.result.fresh}개를 익히느라 준비가 ${P.result.learned}초 길었어요 · 운동 시간에 들어 있어요</p>` : ''}
     ${got || ups.length ? `<button class="golfcta" data-golf><span><small>바로 투어</small><b>${got ? got + ' 받음' : '능력치가 올랐어요'}</b>${ups.length ? `<span class="ups">${ups.map(u => `<i>${STAT_NAME[u.k]} ${u.from}<s>→</s>${u.to}<u>${GOALS[STAT_FROM[u.k]]}</u></i>`).join('')}</span>` : ''}${grow ? `<em class="grow">${grow}</em>` : ''}<em>지금 공 ${ballsNow}개 · 라운드 하러 가기</em></span><i aria-hidden="true">⛳</i></button>` : ''}
     <h2>목적별로 쓴 시간</h2>
     <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
@@ -1403,6 +1543,19 @@ document.addEventListener('click', async e => {
     const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
     if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
     announce(`${MODES[S.mode].name} · ${MODES[S.mode].desc}`); return;
+  }
+  if (d.lstep) { lrnPick(t); return; }
+  if ('lslow' in d) { // 천천히: 절반 속도. 다음에 여는 익히기 화면에도 그대로
+    lrnSlow = !lrnSlow; t.setAttribute('aria-checked', lrnSlow);
+    const L = t.closest('.lrn'); if (L) { if (lrnSlow) L.dataset.slow = 1; else delete L.dataset.slow; }
+    return;
+  }
+  if (d.learn) { // 새 동작 미리 익히기: 루틴에서 들어올 때는 보던 위치를 기억하고 천천히 보여 준다. 넘길 때 키보드 초점은 다음(마지막에서는 시작) 버튼에
+    if (d.from) { routineTop = $('#sheetBody').scrollTop; lrnSlow = true; }
+    const had = document.activeElement === t;
+    learnSheet(+d.learn);
+    if (had) { const b = $('#sheetBody .go2 .btn.big'); if (b) b.focus({ preventScroll: true }); }
+    return;
   }
   if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
   if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
@@ -1445,6 +1598,7 @@ document.addEventListener('click', async e => {
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); break;
+    case 'figBtn': playLearn(); break;
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': case 'bigGo': P.left = 0; advance(); break;
     case 'home': exitPlay(); location.hash = '#home'; break;
@@ -1549,7 +1703,8 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); n.focus(); n.click();
   }
   // 스페이스 = 일시정지. 운동 화면의 버튼에 초점이 있으면 그 버튼이 눌리는 것이 먼저다(그대로 둔다)
-  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
+  // 단계별 보기가 운동 화면을 덮고 있는 동안에는 받지 않는다 (보는 사이에 밑에서 운동이 다시 흐르지 않게)
+  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && $('#sheet').hidden && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
 // 앱으로 돌아왔을 때: 알림 확인, 화면 켜짐 유지 다시 요청, 멈춘 안내음 다시 켜기, 새 버전 확인.

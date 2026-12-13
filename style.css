@@ -664,3 +664,57 @@ canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--a
 @media (max-height:760px){.stage canvas.pose.live{width:min(100%,calc(28vh*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54)))}}
 /* 카메라가 켜지면 왼쪽 아래 작은 칸으로: 높이는 42px(위의 안내 줄에 닿지 않는 높이)까지, 선 자세처럼 막대 그림이 그보다 컸던 운동은 그 막대 그림 높이까지 */
 #pPose.inset canvas.pose.live{width:min(100%,calc(72px*var(--ar,1.54)),max(calc(42px*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54))));border-radius:8px}
+
+/* v7 자세 익히기 */
+/* '새 동작' 표시: 끝까지 한 적이 2번 미만인 동작 (루틴 시트 · 운동 안내 · 운동 화면 공통, 밝은·어두운 바탕 모두에서 읽히는 라임) */
+.nt{display:inline-block;font-style:normal;font-size:12px;font-weight:700;line-height:1.5;border-radius:6px;padding:1px 7px;margin-left:2px;background:var(--vial);color:#1a2600;white-space:nowrap}
+.xtra{font-size:13px;color:var(--soft);margin-top:6px}
+/* 루틴 시트의 '미리 익히기' 칸 */
+.lrnc{display:flex;flex-direction:column;gap:10px;background:var(--card);border-radius:18px;padding:14px;margin-top:10px}
+.lrnc p{font-size:14px;line-height:1.5;color:var(--soft)}
+.lrnc b{display:block;font-size:15px;color:var(--ink)}
+.lrnc .btn{width:100%}
+/* 단계별 보기: 그림 → 단계 ①②③ · 움직여 보기 → 천천히 → 설명 줄 → 이러면 안 돼요 */
+.lrn{margin-top:12px;clear:both}
+.sheet .lrn .pv{margin:0 0 10px;padding:6px 10px}
+.seg.lsteps{grid-template-columns:repeat(var(--n,3),minmax(0,1fr)) minmax(0,1.5fr)}
+.seg.lsteps button{font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 2px}
+.lsteps i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--ink);font-style:normal;font-size:12px;font-weight:800;transition:background .2s,box-shadow .2s}
+.lsteps .on i{background:var(--vial);color:#1a2600}
+.lsteps .now i{box-shadow:0 0 0 2.5px var(--vial)} /* 움직이는 동안: 지금 지나는 단계 */
+.lslow{display:flex;align-items:center;gap:10px;margin:8px 2px 0;font-size:14px;font-weight:700;min-height:44px}
+.lslow small{flex:1;font-size:13px;font-weight:400;color:var(--soft)}
+.sheet .lcues{list-style:none;counter-reset:lc;padding:0;margin:4px 0 0;line-height:1.45}
+.lcues li{counter-increment:lc;display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:12px;font-size:15px;transition:background .2s}
+.lcues li::before{content:counter(lc);flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--card);font-size:12px;font-weight:800}
+.lcues li.on{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--line);font-weight:700}
+.lcues li.on::before{background:var(--vial);color:#1a2600}
+.sheet .lcues li.lvc{font-weight:400} /* 그 난이도에서 덧붙는 요령: 굵게 하지 않고 난이도 표시를 앞에 (굵은 줄 = 지금 보는 단계) */
+.lcues .lvb{margin-right:6px}
+.lbad{margin-top:12px;background:var(--surface);border-radius:16px;padding:12px 14px}
+.lbad h3{font-size:15px;color:var(--hot);margin-bottom:10px}
+.lbi{display:flex;gap:12px;align-items:center}
+.lbi+.lbi{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.lbi canvas{flex:none;width:min(148px,44%);background:var(--card);border-radius:12px} /* 틀린 곳이 보일 만큼 크게 */
+.lbi p{display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.45}
+.lbi b::before{content:"✕";color:var(--hot);margin-right:6px}
+.lbi span{color:var(--soft)}
+.lbi span::before{content:"→";margin-right:6px}
+/* 미리 익히기 · 운동 중 단계별 보기의 머리: 무엇을 보는 중인지와 몇 번째인지 */
+.lpos{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px}
+.lpos b{color:var(--blue)}
+.lpos span{font-weight:700;font-variant-numeric:tabular-nums;color:var(--soft);background:var(--card);border-radius:999px;padding:2px 10px}
+.sheet .lname{margin:2px 0 6px;font-size:21px}
+.ltags{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;font-size:13px}
+.lrp{color:var(--soft);margin-left:2px}
+/* 운동 화면의 그림은 누르면 단계별 보기가 열리는 버튼이다 (운동은 멈춘다).
+   카메라가 켜져 작아졌을 때는 그림 크기를 그대로 두고 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 38~42px라서: 넓히면 46px 이상) */
+.figb{display:block;width:100%;padding:0;position:relative;border-radius:14px}
+.figh{position:absolute;right:8px;bottom:8px;font-size:12px;font-weight:700;line-height:1;background:#000000a8;color:#fff;border-radius:999px;padding:6px 10px;pointer-events:none}
+#pPose.inset .figh{display:none}
+#pPose.inset .figb{border-radius:8px}
+#pPose.inset .figb::after{content:"";position:absolute;inset:-4px}
+.camrow{pointer-events:none}.camrow>*{pointer-events:auto} /* 버튼 줄의 빈 곳이 그 밑의 작은 그림을 가리지 않게 (누르면 단계별 보기) */
+.lrnr{font-size:13px;margin-top:10px}
+.phead .nt{margin-left:8px}
+@media (prefers-reduced-motion:reduce){.lcues li,.lsteps i{transition:none}}
