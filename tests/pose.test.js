@@ -5,9 +5,9 @@ const D = path.join(__dirname, '..');
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m); if (!c) fail++; };
 
 // 가짜 2D 문맥: 어떤 메서드를 불러도 받아 주고 횟수를 센다. 값을 넣는 것도 그냥 받는다
-// __sig = 부른 차례와 숫자 인자로 만든 서명(같은 그림이면 같다: 자리만 다른 그림도 가려낸다), __log = 번호 점(arc)의 자리와 채우는 색의 차례
+// __sig = 부른 차례와 숫자 인자로 만든 서명(같은 그림이면 같다: 자리만 다른 그림도 가려낸다), __log = 번호 점(arc)의 자리와 채우는 색의 차례, 옮긴 자리(translate), 둥근 네모(roundRect: 방의 매트 앞면)
 function fakeCtx() {
-  const calls = {}, grad = { addColorStop() {} }, log = { arc: [], fs: [], alpha: [] }; let sig = 7;
+  const calls = {}, grad = { addColorStop() {} }, log = { arc: [], fs: [], alpha: [], tr: [], rr: [] }; let sig = 7;
   const c = new Proxy({}, {
     get(t, k) {
       if (k === '__calls') return calls; if (k === '__log') return log; if (k === '__sig') return sig;
@@ -16,7 +16,7 @@ function fakeCtx() {
       return (...a) => {
         calls[k] = (calls[k] || 0) + 1; sig = (sig * 33 + k.length * 7 + k.charCodeAt(0)) | 0; if (k === 'setTransform' && a[0] < 0) calls.__flip = (calls.__flip || 0) + 1;
         for (const x of a) if (typeof x === 'number') { if (x !== x) calls.__nan = (calls.__nan || 0) + 1; else sig = (sig * 31 + Math.round(x * 64)) | 0; }
-        if (k === 'arc') log.arc.push(a.slice(0, 3)); if (k === 'stroke' || k === 'fill') log.alpha.push(t.globalAlpha == null ? 1 : t.globalAlpha);
+        if (k === 'arc') log.arc.push(a.slice(0, 3)); if (k === 'translate') log.tr.push(a.slice(0, 2)); if (k === 'roundRect') log.rr.push(a.slice(0, 4)); if (k === 'stroke' || k === 'fill') log.alpha.push(t.globalAlpha == null ? 1 : t.globalAlpha);
         return k.startsWith('create') ? grad : undefined;
       };
     },
@@ -390,17 +390,41 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(each(g => { const b = at('address', g, 1), s = at('address', g, 1, 'easy', 0), h = at('address', g, 1, 'easy', 1); return b.q.hip[0] - s.q.hip[0] > 6 && dist(s.q.an, b.q.an) < 1e-6 && Math.hypot(h.hd[0] - b.hd[0], h.hd[1] - b.hd[1]) > 5 && dist(h.q.hip, b.q.hip) < 1e-6; }), '어드레스 회전의 흔한 실수: sway는 골반이 6 이상 옆으로(발은 제자리), head는 머리가 5 이상 움직임(골반은 제자리)');
   // 한발 밸런스: 든 무릎이 앞으로(카메라 반대쪽) 올라간다. 하드는 선 발을 그대로 둔 채 든 발을 앞 → 옆 → 뒤로, 바닥에 닿지 않게
   ok(each(g => { const b = at('singleLeg', g, 1), s = b.M.R.s; return b.q.k[2] < -18 * s && b.q.an[1] < b.q.an2[1] - 12 * s && Math.abs(b.q.h1[1] - b.q.h2[1]) < 1e-6; }), '한발 밸런스: 든 무릎이 앞으로 18 이상, 발은 12 이상 올라가고 골반선은 수평');
-  ok(each(g => { const a = at('singleLeg', g, 0, 'hard'), f = at('singleLeg', g, 0.42, 'hard'), b = at('singleLeg', g, 1, 'hard'), s = a.M.R.s, h = a.M.R.h.ank; let low = 99;
-    for (let i = 0; i <= 20; i++) { const J = at('singleLeg', g, i / 20, 'hard'); low = Math.min(low, H(J, 'an') - h); if (dist(J.q.an2, a.q.an2) > 1e-6 || Math.abs(J.q.h1[1] - J.q.h2[1]) > 1e-6) return false; }
+  ok(each(g => { const a = at('singleLeg', g, 0, 'hard'), f = at('singleLeg', g, 0.42, 'hard'), b = at('singleLeg', g, 1, 'hard'), s = a.M.R.s, h = a.M.R.h.ank, up = J => J.an2[1] - J.an[1]; let low = 99, scr = 99; // up = 화면에서 든 발목이 선 발목보다 높은 만큼
+    for (let i = 0; i <= 20; i++) { const J = at('singleLeg', g, i / 20, 'hard'); low = Math.min(low, H(J, 'an') - h); scr = Math.min(scr, up(J)); if (dist(J.q.an2, a.q.an2) > 1e-6 || Math.abs(J.q.h1[1] - J.q.h2[1]) > 1e-6) return false; }
     return [f, b].every(J => dist(J.q.h1, J.q.an) > leg(J) * 0.97) && dist(a.q.an, at('singleLeg', g, 1).q.an) < 1e-6 && low > 8.5 * s && f.q.an[2] < -15 * s && Math.abs(f.q.an[0] - f.q.h1[0]) < 6
-      && b.q.an[0] - b.q.h1[0] > 18 * s && Math.abs(b.q.an[2]) < 5 && b.an[0] - b.an2[0] > 25 * s && f.an[1] < f.an2[1] - 6 && Math.abs(b.q.an[0] - SC.exAt('singleLeg', 'hard').B.F1[0]) < 6 && Math.abs(b.q.an[1] - SC.exAt('singleLeg', 'hard').B.F1[1]) < 6; }),
-  '한발 밸런스 발 뻗기: 기본의 끝 자세에서 시작, 선 발은 제자리·골반선 수평, 든 발이 앞(-15) → 옆(18)으로 편 채 움직이고 내내 바닥에서 8.5 넘게 떠 있음(닿지 않게). 끝 자세는 data.js의 B처럼 옆으로 뻗은 것');
+      && scr > 12 * s && up(at('singleLeg', g, 0.8, 'hard')) - up(b) < 2.5 * s // 화면에서도 내내 떠 있고, 끝에 가서 바닥 높이로 내려앉지 않는다
+      && b.q.an[0] - b.q.h1[0] > 18 * s && Math.abs(b.an[2] - b.h1[2]) < 5 && -b.q.an[2] < (b.q.an[0] - b.q.h1[0]) * 0.7 // 끝 자세의 다리는 화면과 나란하고(돌려 세운 몸에서 잰 깊이), 몸으로는 옆에서 35도 안쪽 앞
+      && b.an[0] - b.an2[0] > 25 * s && f.an[1] < f.an2[1] - 6 && Math.abs(b.q.an[0] - SC.exAt('singleLeg', 'hard').B.F1[0]) < 6 && Math.abs(b.q.an[1] - SC.exAt('singleLeg', 'hard').B.F1[1]) < 6; }),
+  '한발 밸런스 발 뻗기: 기본의 끝 자세에서 시작, 선 발은 제자리·골반선 수평, 든 발이 앞(-15) → 옆(18)으로 편 채 움직이고 내내 바닥에서 8.5 넘게 떠 있음(닿지 않게). 화면에서도 내내 선 발보다 12 넘게 높고 마지막 1/5 동안 2.5 넘게 내려가지 않음(끝 자세가 바닥을 디딘 발로 보이지 않게). 끝 자세의 다리는 화면과 나란한 옆(몸으로는 옆에서 35도 안쪽 앞), data.js의 B와 6 안');
+  { // 실수 자세(하드)도 든 발이 화면에서 선 발보다 뚜렷이 높다
+    ok(each(g => [0, 1].every(i => { const x = at('singleLeg', g, 1, 'hard', i); return x.an2[1] - x.an[1] > 9 * x.M.R.s && H(x, 'an') - x.M.R.h.ank > 8.5 * x.M.R.s; })), '한발 밸런스 발 뻗기의 흔한 실수 자세 둘: 든 발이 화면에서 선 발보다 9 넘게 높음(바닥을 디딘 것처럼 보이지 않음)');
+  }
   // 팔로프: 끝 자세에서 두 팔이 곧게 펴짐 / 90/90 하드: 손이 가슴 앞에 모여 바닥에서 떨어져 있음
   ok(each(g => ['easy', 'hard'].every(lv => { const a = at('pallof', g, 0, lv), b = at('pallof', g, 1, lv), band = (a.M.P.props || []).find(p => p[0] === 'band'), R = a.M.R, ring = [100 + (band[1].from[0] - 100) * R.s, _.FLOOR + (band[1].from[1] - _.FLOOR) * R.s];
     const hand = J => [(J.wr[0] + J.wr2[0]) / 2, (J.wr[1] + J.wr2[1]) / 2], h0 = hand(a), h1 = hand(b), ang = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI, cross = J => Math.abs(ang(ring, hand(J)) - ang(h0, h1)); // 화면에서 밴드(고리 → 손)와 미는 방향(손이 간 길)이 엇갈린 각도
+    const frac = J => { const sy = (J.s[1] + J.s2[1]) / 2; return (hand(J)[1] - sy) / ((J.h1[1] + J.h2[1]) / 2 - sy); }; // 화면에서 손의 높이: 0 = 어깨선, 1 = 골반선
     return dist(b.q.s, b.q.wr) > arm(b) * 0.96 && dist(b.q.s2, b.q.wr2) > arm(b) * 0.96 && dist(a.q.s, a.q.wr) < arm(a) * 0.5 && dist(b.q.wr, b.q.wr2) < 6 && dist(a.q.wr, a.q.wr2) < 6
-      && h1[0] - h0[0] > 6 * R.s && h1[1] - h0[1] > 5 * R.s && cross(a) > 30 && cross(b) > 30 && Math.abs(ang(ring, h0)) < 12 && Math.abs(ang(ring, h1)) < 12 && Math.hypot(h1[0] - ring[0], h1[1] - ring[1]) > Math.hypot(h0[0] - ring[0], h0[1] - ring[1]) + 5; })),
-  '팔로프: 가슴 앞에 모은 두 손(서로 6 안, 팔 길이의 절반 안)을 두 팔이 곧게 펴질 때까지(96% 이상) 민다. 화면에서 밴드는 가로(12도 안)로 남고 미는 방향은 그것과 30도 넘게 엇갈림(오른쪽 아래로), 밴드는 늘어남');
+      && b.q.wr[2] - a.q.wr[2] > 20 * R.s && Math.abs(b.q.wr[1] - a.q.wr[1]) < 2 && Math.abs(b.q.wr[0] - a.q.wr[0]) < 1 // 진짜 움직임은 똑바로 앞으로(카메라 쪽)
+      && h1[0] - h0[0] > 5 * R.s && h1[1] - h0[1] > 0 && h1[1] - h0[1] < (h1[0] - h0[0]) * 0.6 && frac(a) < 0.4 && frac(b) < 0.5 && hand(b)[1] < b.w[1] - 5 * R.s // 화면에서: 오른쪽으로 가되 31도 넘게 내려가지 않고, 끝에서도 가슴 높이(허리띠보다 5 넘게 위)
+      && cross(a) > 18 && cross(b) > 18 && Math.abs(ang(ring, h0)) < 12 && Math.abs(ang(ring, h1)) < 12 && Math.abs(ring[1] - h0[1]) < 4 * R.s && Math.hypot(h1[0] - ring[0], h1[1] - ring[1]) > Math.hypot(h0[0] - ring[0], h0[1] - ring[1]) + 5; })),
+  '팔로프: 가슴 앞에 모은 두 손(서로 6 안, 팔 길이의 절반 안)을 두 팔이 곧게 펴질 때까지(96% 이상) 똑바로 앞으로 민다. 화면에서 손은 끝까지 가슴 높이(어깨선~골반선의 절반 위, 허리띠보다 5 넘게 위)이고 31도 넘게 내려가지 않음. 밴드는 가슴 높이의 고리에서 가로(12도 안)로 오고 미는 방향과 18도 넘게 엇갈림, 밴드는 늘어남');
+  { // '앞으로(카메라 쪽)'를 보여 주는 것들: 다가오며 커지는 주먹(near), 손목 자리에 겹쳐 그린 주먹, 손 밑 바닥의 그림자(drop), 굵어지는 화살표(grow), 주먹을 물들이지 않는 빛
+    const M = _.moveOf('pallof', 'easy', 'm'), J = t => _.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false), a = J(0), b = J(1), R = M.R, pk = p => 1 + p[2] / 85 * b.near;
+    const draw = (spec, t) => { const cv = fakeCanvas(330, 250); PA.paint(cv, Object.assign({ kind: 'live', marks: false }, spec), t); return cv.ctx.__log; };
+    const dropA = (id, t) => { const m = _.moveOf(id, 'easy', 'm'), j = _.solve(m, _.vecAt(m.keys, t, new Array(_.NV)), false), z = (j.wr[1] + j.wr2[1]) / 2 - (j.q.wr[1] + j.q.wr2[1]) / 2; return 0.85 * Math.min(1, Math.max(0, (z - 1.5) / 3)); };
+    const hasA = (id, t, x) => draw({ id }, t).alpha.some(v => Math.abs(v - x) < 1e-9), back = lg => lg.tr.filter(p => p[1] === 0 && p[0] < -0.5 && p[0] > -3).length; // 주먹을 손목 쪽으로 당겨 놓은 횟수
+    ok(b.near > 1.4 && pk(b.wr) > 1.45 && pk(b.wr2) > 1.45 && pk(a.wr) < 1.25 && pk(b.wr) > pk(a.wr) + 0.3, `팔로프: 다가온 주먹은 ${pk(b.wr).toFixed(2)}배로 크게(시작 자세 ${pk(a.wr).toFixed(2)}배)`);
+    ok(back(draw({ id: 'pallof' }, 1)) >= 2 && back(draw({ id: 'singleLeg' }, 0)) === 0 && back(draw({ id: 'bridge' }, 1)) === 0, '카메라 쪽으로 뻗은 팔의 주먹은 손목 자리에 겹쳐 그림(앞·뒷모습에서 아래팔이 짧아 보일 때만). 늘어뜨린 팔·옆모습의 손은 그대로');
+    ok(M.P.drop === 'wr+wr2' && dropA('pallof', 1) === 0.85 && hasA('pallof', 1, 0.85) && dropA('pallof', 0) < 0.2 && !hasA('address', 0, 0.85) && !hasA('singleLeg', 1, 0.85) && _.fitOf(M).d1 > (b.wr[1] - b.q.wr[1]) + 2, '팔로프: 내민 손 밑의 바닥(발 앞)에 그림자를 따로 그리고 매트도 거기까지 넓어짐. 손이 가슴에 있을 때는 거의 없음. 다른 동작에는 없음');
+    const ar = _.arrowsOf(M, false)[0], p0 = ar.pts[0], p1 = ar.pts[ar.pts.length - 1], dn = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI, gl = _.glows(M, b), hc = [(b.wr[0] + b.wr2[0]) / 2, (b.wr[1] + b.wr2[1]) / 2];
+    ok(ar.grow > 1.5 && dn > 0 && dn < 31 && _.arrowsOf(_.moveOf('bridge', 'easy', 'm'), false).every(x => !(x.grow > 1)), `팔로프의 화살표는 머리 쪽으로 굵어지고(${ar.grow}배) 화면에서 ${dn.toFixed(0)}도만 내려감. 다른 동작의 화살표는 그대로`);
+    { // 아래팔이 카메라 쪽을 지나는 동안(화면에서 점처럼 짧아진다) 손의 방향이 한 장에 홱 돌지 않는다
+      let jump = 0; for (const g of GS) { const m = _.moveOf('pallof', 'easy', g); let pv = null; for (let i = 0; i <= 100; i++) { const j = _.solve(m, _.vecAt(m.keys, i / 100, new Array(_.NV)), false); if (pv) for (const k of ['hN', 'hF']) jump = Math.max(jump, Math.abs(((j[k] - pv[k] + 540) % 360) - 180)); pv = j; } }
+      ok(jump < 12, `팔로프: 미는 동안 손의 방향이 1/100마다 ${jump.toFixed(1)}도 넘게 돌지 않음(아래팔이 카메라를 향하는 순간에도)`);
+    }
+    ok(gl.length === 2 && gl[0].p[0] > b.w[0] + 5 && gl[1].p[0] < b.w[0] - 5 && gl.every(x => Math.abs(x.p[1] - b.w[1]) < 3 && Math.hypot(x.p[0] - hc[0], x.p[1] - hc[1]) > 5.5), '팔로프: 힘 주는 곳의 빛은 허리띠 바로 위의 양 옆구리에(내민 주먹 한가운데를 물들이지 않음)');
+  }
   ok(each(g => { const a = at('pallof', g, 0), h = at('pallof', g, 0, 'hard'); return Math.abs(h.q.an[0] - h.q.an2[0]) < Math.abs(a.q.an[0] - a.q.an2[0]) * 0.5; }) && each(g => { const h = at('hip9090', g, 0, 'hard'); return H(h, 'wr') > 20 && H(h, 'wr2') > 20 && dist(h.q.wr, h.q.wr2) < 6 && H(at('hip9090', g, 0), 'wr') < 4; }), '팔로프 하드는 두 발 사이가 절반 아래로, 90/90 하드는 두 손이 바닥에서 떨어져 가슴 앞에 모임(기본은 바닥을 짚음)');
 }
 
@@ -453,6 +477,30 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     cv.clientWidth = 300; PA.paint(cv, Object.assign({ dark: true }, sp), 0.5, 1); const n7 = n(); PA.free(); PA.paint(cv, Object.assign({ dark: true }, sp), 0.5, 1); const n8 = n();
     ok(r2 === true && r3 === true && r4 === true && n1 > 50 && n2 === n1 && n3 > n2 + 50 && n4 > n3 + 50 && n5 > n4 + 50 && n6 === n5 && n7 > n6 + 50 && n8 > n7 + 50, '같은 캔버스·같은 인자로 다시 부르면 그리지 않고 true, 무엇이든 바뀌면(t · 홀짝 · 테마 · 크기 · free) 다시 그림');
     const th = fakeCanvas(86, 56); PA.paint(th, { id: 'bridge' }, 1); const t1 = Object.values(th.ctx.__calls).reduce((a, b) => a + b, 0); PA.paint(th, { id: 'bridge' }, 1); ok(Object.values(th.ctx.__calls).reduce((a, b) => a + b, 0) === t1, '작은 그림도 같은 캔버스에 다시 그리지 않음');
+  }
+  { // 밖에서 캔버스를 새로 잡으면(canvas.width를 다시 넣음 · 문맥을 잃었다 되찾음 → 문맥의 속성이 처음 값으로 돌아간다) 그림이 지워졌으므로 같은 인자여도 다시 그린다
+    const n = cv => Object.values(cv.ctx.__calls).reduce((a, b) => a + b, 0), reset = cv => { cv.ctx.miterLimit = 10; }; // 진짜 캔버스에서는 브라우저가 되돌려 놓는 값
+    const cv = fakeCanvas(390, 240), sp = { id: 'bridge', kind: 'live' }; PA.paint(cv, sp, 1); const a = n(cv); PA.paint(cv, sp, 1); const b = n(cv); reset(cv); const r = PA.paint(cv, sp, 1), c = n(cv); PA.paint(cv, sp, 1); const d = n(cv);
+    const th = fakeCanvas(86, 56), st = { id: 'bridge', kind: 'thumb' }; PA.paint(th, st, 1); PA.paint(th, st, 1); const e = n(th); reset(th); const r2 = PA.paint(th, st, 1), f = n(th), im = th.ctx.__calls.drawImage || 0; PA.paint(th, st, 1); const g = n(th);
+    ok(b === a && r === true && c > b + 50 && d === c && r2 === true && f > e && im >= 1 && g === f, '캔버스를 새로 잡아 그림이 지워졌으면(문맥의 표시가 사라짐) 같은 인자여도 다시 그리고, 그 뒤에는 다시 건너뜀(큰 그림·작은 그림)');
+  }
+  { // 좌우를 뒤집은 큰 그림: 방은 뒤집지 않지만, 벽 앞에서 잘린 매트는 뒤집힌 벽을 따라 거울상의 자리에 놓인다(매트가 벽 밑으로 파고들지 않게). 벽이 없는 동작의 매트는 그대로
+    PA.free(); const W = 330, H = 250, mat = (id, side) => { const m0 = made.length, cv = fakeCanvas(W, H); PA.paint(cv, { id, kind: 'live', side }, 1); const room = made.slice(m0).find(c => c.ctx.__log.rr.length); return room ? room.ctx.__log.rr[0] : null; };
+    const a = mat('pallof', 0), b = mat('pallof', 1), c0 = mat('bridge', 0), c1 = mat('bridge', 1), M = _.moveOf('pallof', 'easy', 'm'), V = _.viewOf(M, W, H, 'live'), wall = M.P.props.find(p => p[0] === 'wall')[1].x, wx = V.ox + wall * V.s;
+    ok(a && b && c0 && c1 === null && Math.abs(a[2] - b[2]) < 0.01 && Math.abs((b[0] + b[2] / 2) - (W - (a[0] + a[2] / 2))) < 0.01 && a[0] > wx - 4 * V.s && b[0] + b[2] < W - wx + 4 * V.s && Math.abs(a[0] + a[2] / 2 - W / 2) > 5,
+      '뒤집은 그림(side: 1)의 매트는 뒤집힌 벽 앞에서 끝남(팔로프의 둘째 쪽). 벽이 없는 동작은 뒤집어도 같은 방 배경을 그대로 씀(새로 만들지 않음)');
+  }
+  { // CSS로 크기를 준 캔버스를 마침 옛 안쪽 크기와 똑같이 키워도(2배 기기에서 2배로, 3배 기기에서 3배로) 'CSS 크기가 없는 캔버스'로 잘못 보지 않고 새 크기 × 화소 비율로 다시 잡는다
+    const grow = (dpr, kind, w, h, k) => { win.devicePixelRatio = dpr; const cv = fakeCanvas(w, h), sp = { id: 'bridge', kind }; PA.paint(cv, sp, 1); const a = cv.width + 'x' + cv.height; cv.clientWidth = w * k; cv.clientHeight = h * k; const r = PA.paint(cv, sp, 0.5); return a + '>' + cv.width + 'x' + cv.height + (r ? '' : '!'); };
+    const got = [grow(2, 'live', 195, 150, 2), grow(3, 'live', 195, 150, 2), grow(2, 'thumb', 80, 52, 2), grow(3, 'thumb', 80, 52, 3), grow(2, 'live', 200, 150, 1.5)].join(' '); win.devicePixelRatio = 3;
+    ok(got === '390x300>780x600 390x300>780x600 160x104>320x208 240x156>720x468 400x300>600x450', 'CSS 크기를 옛 안쪽 크기와 똑같이 키운 캔버스도 새 크기 × 화소 비율로 그림(흐려지지 않음): ' + got);
+    // CSS 크기가 없는 캔버스는 padding이 있어도 불어나지 않고, 나중에 CSS 크기를 주면 그 크기를 따른다
+    win.getComputedStyle = () => ({ paddingLeft: '10px', paddingRight: '10px', paddingTop: '5px', paddingBottom: '5px' });
+    const c1 = fakeCtx(), lp = { width: 300, height: 150, get clientWidth() { return this.width + 20; }, get clientHeight() { return this.height + 10; }, getContext: () => c1 }, s1 = []; for (let i = 0; i < 4; i++) { PA.paint(lp, { id: 'bridge', kind: 'thumb' }, i / 3); s1.push(lp.width + 'x' + lp.height); }
+    delete win.getComputedStyle;
+    const c2 = fakeCtx(), lz = { width: 300, height: 150, css: null, get clientWidth() { return this.css ? this.css[0] : this.width; }, get clientHeight() { return this.css ? this.css[1] : this.height; }, getContext: () => c2 }, s2 = [];
+    for (let i = 0; i < 2; i++) { PA.paint(lz, { id: 'bridge', kind: 'thumb' }, i); s2.push(lz.width + 'x' + lz.height); } lz.css = [200, 100]; for (let i = 0; i < 2; i++) { PA.paint(lz, { id: 'bridge', kind: 'thumb' }, i / 2); s2.push(lz.width + 'x' + lz.height); }
+    ok(s1.every(x => x === '900x450') && s2.join(' ') === '900x450 900x450 600x300 600x300', 'CSS 크기가 없는 캔버스: padding이 있어도 불어나지 않고(' + s1.join(' ') + '), 나중에 CSS 크기를 주면 그 크기를 따름(' + s2.join(' ') + ')');
   }
   { // 작은 그림은 그림째 기억: 목록을 다시 만들어 새 캔버스에 같은 그림을 그리면 붙이기(drawImage) 한 번으로 끝난다. 큰 그림·움직이는 중간 자세는 기억하지 않는다
     PA.free(); const T = (spec, t) => { const cv = fakeCanvas(86, 56), r = PA.paint(cv, spec, t); return Object.assign({ r, n: Object.values(cv.ctx.__calls).reduce((a, b) => a + b, 0) }, cv.ctx.__calls); };
