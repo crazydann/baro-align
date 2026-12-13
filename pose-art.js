@@ -39,6 +39,7 @@ window.PoseArt = (() => {
     f: { s: 0.955, arm: [2.45, 1.85, 2, 1.45], slv: [3.2, 2.9, 0.34], leg: [5.1, 3.1, 3.3, 2], sht: [5.6, 4.9, 0.42], neck: 2.05, hand: 2.1, tor: [[5.3, 5.2], [4.6, 4.4], [5.5, 5], [6.8, 5.6], [4.9, 5.2]], pv: [5.3, 6.6, 5.8], sh: [3.25, 0.5], fw: { sh: 7.7, hp: 5.9, drop: 2, tor: [6.2, 5.3, 6.3, 7.4], leg: [4.7, 2.9, 3.1, 1.95] } }
   };
   const HEAD_R = 8.4; // 머리(모자 포함)를 바닥에 뉘었을 때 중심의 높이
+  const STANCE = 28;  // 넓게 디딘 두 발 사이의 거리(옆모습에서 무릎을 넘길 때: roll)
   const PD = 85;      // 앞·뒷모습의 원근: 카메라 쪽으로 PD만큼 다가오면 두 배로 보인다(팔다리 굵기·손·발에만 쓴다)
   const RIG = {};
   for (const g of ['m', 'f']) {
@@ -139,6 +140,7 @@ window.PoseArt = (() => {
   //   허리를 보여 줘야 하는 동작(ppt · breath9090)은 팔이 허리를 가리지 않게 손을 배·갈비뼈에 얹는다(팔꿈치가 옆으로 벌어져 짧아 보이는 팔: z)
   //   옆모습의 IK 팔다리에 쓰는 roll(이 구역에서 엔진에 더한 것): lN: { to: [x, y], roll: 0 } → B에 { roll: 62 }.
   //     발(손)과 뿌리는 제자리에 두고 무릎(팔꿈치)만 카메라 쪽이나 반대쪽으로 그 각도만큼 넘긴다. 화면에서는 무릎이 낮아지고 다리가 짧아 보인다(3차원 길이는 그대로)
+  //     두 다리가 모두 IK이고 반대쪽 발을 화면에서 띄워 적었으면(넓게 디딘 발: 먼 발을 옆으로 12·위로 2.4), 넘어가는 무릎이 그 발 쪽으로 기운다(+ = 안쪽, - = 바깥쪽)
   const SUPINE = {
     // 골반 후방경사 드릴: 무릎을 세우고 누워, 허리 밑이 떠 있는 것(A)에서 골반을 말아 허리를 바닥에 붙인다(B). 엉덩이는 바닥에 그대로
     // 허리 밑 공간과 허리띠가 보이도록 손은 갈비뼈 아래(배)에 얹는다: 팔꿈치는 옆으로 벌어져 바닥에 닿으므로 옆에서 보면 팔이 짧다(z)
@@ -482,7 +484,12 @@ window.PoseArt = (() => {
       }
       const r = ik(J[a], to, l1, l2, st.bend[src(n)]); J[m] = r[0]; J[e] = r[1];
       const rl = v[DEP[src(n)] + 1] * RAD; // roll: 끝(발·손)과 뿌리는 제자리에 두고 가운데 관절만 그 둘을 잇는 축 둘레로 넘긴다 → 화면에서는 축 쪽으로 낮아지고 마디가 짧아 보인다(셋째 값 = 깊이, 3차원 길이는 그대로)
-      if (rl) { const f = ik(J[a], to, l1, l2, 0)[0], cr = Math.cos(rl); J[m] = [lerp(f[0], r[0][0], cr), lerp(f[1], r[0][1], cr), Math.hypot(r[0][0] - f[0], r[0][1] - f[1]) * Math.sin(rl)]; }
+      if (rl) {
+        const f = ik(J[a], to, l1, l2, 0)[0], cr = Math.cos(rl), z = Math.hypot(r[0][0] - f[0], r[0][1] - f[1]) * Math.sin(rl), p = [lerp(f[0], r[0][0], cr), lerp(f[1], r[0][1], cr), z];
+        // 두 발을 넓게 디딘 것을 살짝 비스듬히 본 그림(반대쪽 발을 화면에서 옆·위로 띄워 적은 것)이면, 넘어가는 무릎도 깊이만큼 반대쪽 발 쪽으로 옮겨 그린다. 진짜 자리는 J.q에 남긴다
+        const o = src(n[0] + (n[1] === 'N' ? 'F' : 'N')), k = n[0] === 'l' && st.ik[o] ? z / STANCE : 0;
+        (J._q || (J._q = {}))[m] = p; J[m] = [p[0] + (v[LIMB[o]] - to[0]) * k, p[1] + (v[LIMB[o] + 1] - to[1]) * k, z];
+      }
     }
     // 머리가 바닥 밑으로 내려가면(누운 자세, 머리 크기는 남녀가 같다) 바닥 위에 얹는다: 목 두 마디를 다시 놓는다
     if (J.hd[1] > FLOOR - HEAD_R) { const r = ik(J.c, [J.hd[0], FLOOR - HEAD_R], L.nk, L.hd, (J.nb[0] - J.c[0]) * (J.hd[1] - J.c[1]) - (J.nb[1] - J.c[1]) * (J.hd[0] - J.c[0]) > 0 ? -1 : 1); J.nb = r[0]; J.hd = r[1]; }
@@ -490,7 +497,7 @@ window.PoseArt = (() => {
       const p = st.pitch, yw = v[38] * RAD, cy = Math.cos(yw), sy = Math.sin(yw), x0 = J.hip[0], q = {};
       for (const k of PTS) { const z = Z[k] || 0, dx = J[k][0] - x0, zz = z * cy - dx * sy; q[k] = [J[k][0], J[k][1], z]; J[k] = [x0 + dx * cy + z * sy, J[k][1] + zz * p, zz]; }
       J.q = q;
-    } else J.q = J;
+    } else J.q = J._q ? Object.assign({}, J, J._q) : J;
     // 손·발 방향: 비웠으면 아래팔을 따르고, 발은 정강이와 직각(앞·뒷모습의 발은 비우면 발끝이 카메라 쪽: NaN으로 둔다)
     const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 3;
     const end = (n, s, m, e, foot) => { const a = v[LIMB[src(n)] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); return foot ? NaN : far(J[m], J[e]) ? ang(J[m], J[e]) : ang(J[s], J[e]); };

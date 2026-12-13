@@ -160,9 +160,13 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
       if (!(A.M.alt && start && end && still && other && ar[0].length === 2 && ar[1].length === 2)) bad.push(`deadbug/${g} 시작 ${start} 끝 ${end} 몸통 ${still} 반대쪽 ${other} 화살표 ${ar.map(x => x.length)}`);
       if (!(up(at('deadbug', 'easy', g, 1, false, 0).J, 'w') - up(b, 'w') > 2)) bad.push(`deadbug/${g} 실수 arch`);
     }
-    { // 와이퍼(고관절 내회전): 발·골반은 제자리, 가까운 무릎만 넘어감 → 화면에서는 무릎이 낮아지고 다리가 짧아 보이지만(roll) 3차원 길이는 그대로. 먼 다리는 서 있음. 홀수 번에는 먼 무릎
-      const A = at('hipIR', 'easy', g, 0), a = A.J, b = at('hipIR', 'easy', g, 1).J, s = at('hipIR', 'easy', g, 1, true).J, flat = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (!(A.M.alt && dist(a.an, b.an) < 1e-6 && dist(a.hip, b.hip) < 1e-6 && dist(a.k2, b.k2) < 1e-6 && (a.k[2] || 0) === 0 && b.k[1] - a.k[1] > 6 && b.k[2] > 10 && flat(b.hip, b.k) < L.th * 0.9 && Math.abs(dist(b.hip, b.k) / L.th - 1) < 1e-9 && Math.abs(dist(b.k, b.an) / L.sh - 1) < 1e-9 && b.an2[0] - b.an[0] > 8 * R.s && dist(s.k2, b.k) < 1e-6 && dist(s.k, b.k2) < 1e-6)) bad.push(`hipIR/${g}`);
+    { // 와이퍼(고관절 내회전): 발·골반은 제자리, 가까운 무릎만 안쪽으로 넘어감(roll). 진짜 자리(J.q)에서는 무릎이 낮아지고 깊이 쪽으로 가서 옆에서 보면 다리가 짧지만 3차원 길이는 그대로.
+      // 그림(J)에서는 넓게 디딘 반대쪽 발(화면 오른쪽·위) 쪽으로 무릎이 기운다. 먼 다리는 서 있음. 홀수 번에는 먼 무릎
+      const A = at('hipIR', 'easy', g, 0), a = A.J, b = at('hipIR', 'easy', g, 1).J, s = at('hipIR', 'easy', g, 1, true).J, q = b.q, flat = (p, r) => Math.hypot(p[0] - r[0], p[1] - r[1]);
+      const fixed = dist(a.an, b.an) < 1e-6 && dist(a.hip, b.hip) < 1e-6 && dist(a.k2, b.k2) < 1e-6 && a.q === a && b.an2[0] - b.an[0] > 8 * R.s;
+      const real = q.k[1] - a.k[1] > 6 && q.k[2] > 10 && flat(q.hip, q.k) < L.th * 0.9 && Math.abs(dist(q.hip, q.k) / L.th - 1) < 1e-9 && Math.abs(dist(q.k, q.an) / L.sh - 1) < 1e-9;
+      const drawn = b.k[0] - q.k[0] > 4 * R.s && b.k[1] < q.k[1] && b.k[1] - a.k[1] > 6 && flat(b.hip, b.k) < L.th * 1.02 && flat(b.k, b.an) < L.sh * 1.02;
+      if (!(A.M.alt && fixed && real && drawn && dist(s.k2, b.k) < 1e-6 && dist(s.k, b.k2) < 1e-6)) bad.push(`hipIR/${g} 제자리 ${fixed} 진짜 ${real} 그림 ${drawn}`);
       if (!(up(at('hipIR', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 2.5)) bad.push(`hipIR/${g} 실수 rotate: 골반이 뜨지 않음`);
     }
   }
