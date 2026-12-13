@@ -122,6 +122,49 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   delete _.POSES.__k; PA.free();
 }
 
+// 5-3) 무릎 꿇거나 선 동작(옆모습): 설명(cues)의 시작·끝 자세와 맞는가
+{
+  const KS = ['hipFlexor', 'wgs', 'splitSquat', 'hinge', 'wallSit', 'sldl', 'wrist'];
+  const at = (id, g, t, lv = 'easy', bad) => { const M = _.moveOf(id, lv, g, bad); return Object.assign(_.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false), { M }); };
+  const bend = (a, b, c) => { const v = Math.atan2(a[1] - b[1], a[0] - b[0]) - Math.atan2(c[1] - b[1], c[0] - b[0]); return Math.abs(((v * 180 / Math.PI + 540) % 360) - 180); }; // 관절 b에서 잰 각도(펴면 180)
+  const aim = (a, b) => Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI, each = fn => GS.every(g => fn(g));
+  ok(KS.every(id => LVS.every(lv => PA.has(id, lv) && PA.guide(id, lv).steps.length === 3 && PA.guide(id, lv).bad.length >= 1 && !_.moveOf(id, lv, 'm').st.front)), '무릎·선 동작 일곱 가지: 모든 난이도에 옆모습 자세, 단계 3개, 흔한 실수 1개 이상');
+  ok(PA.guide('splitSquat').bad.map(b => b.key).join() === 'upright,arch' && PA.guide('wallSit').bad.map(b => b.key).join() === 'sitLower,arch' && PA.guide('sldl').bad.map(b => b.key).join() === 'round,squat' && PA.guide('wgs').bad.map(b => b.key).join() === 'backKnee,round' && PA.guide('wrist').bad[0].key === 'elbow' && PA.guide('hipFlexor').bad.map(b => b.key).join() === 'arch,upright', '실수 이름이 카메라 코치와 같음(splitSquat upright · wallSit sitLower · sldl round · wgs backKnee · wrist elbow · hipFlexor upright)');
+  // 스플릿 스쿼트: 두 발은 제자리, 골반이 수직으로 내려가 뒷무릎이 바닥 바로 위에서 멈춘다. 상체는 곧게, 앞 정강이는 수직
+  ok(each(g => { const a = at('splitSquat', g, 0), b = at('splitSquat', g, 1), gap = _.FLOOR - b.k2[1] - b.M.R.B.leg[1];
+    return dist(a.an, b.an) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && b.hip[1] - a.hip[1] > 10 && Math.abs(b.hip[0] - a.hip[0]) < 0.5 && gap > 1 && gap < 6 && Math.abs(b.c[0] - b.hip[0]) < 3 && Math.abs(b.k[0] - b.an[0]) < 2 && b.an[0] - b.an2[0] > 40; }),
+  '스플릿 스쿼트: 발은 제자리, 골반이 10 이상 수직으로 내려가고 뒷무릎은 바닥에서 1~6 위, 상체는 곧게, 앞 정강이는 수직');
+  // 벽 기대 앉기: 벽은 등 뒤, 골반이 벽을 따라 내려가 무릎이 90도 가까이. 어떤 관절도 벽 안으로 들어가지 않는다
+  ok(each(g => { const a = at('wallSit', g, 0), b = at('wallSit', g, 1), w = b.wall, k = bend(b.hip, b.k, b.an), M = b.M;
+    return (M.P.props || []).some(p => p[0] === 'wall' && p[1].side === -1) && w && w[1] === -1 && Math.abs(a.hip[0] - b.hip[0]) < 1e-6 && b.hip[1] - a.hip[1] > 12 && k > 82 && k < 100 && Math.abs(b.k[0] - b.an[0]) < 2
+      && [a, b].every(j => ['hip', 'w', 'r', 'c', 'hd', 'e', 'wr'].every(q => j[q][0] > w[0] + 1) && Math.abs(j.hip[0] - M.R.B.pv[1] - w[0]) < 1.5 && Math.abs(j.hd[0] - 8.3 - w[0]) < 1.2); }),
+  '벽 기대 앉기: 벽이 등 뒤에 있고 골반이 벽을 따라 12 이상 내려가 무릎 82~100도, 정강이는 수직, 엉덩이와 뒤통수가 벽에 닿음(벽을 뚫지 않음)');
+  ok(each(g => at('wallSit', g, 1, 'easy', 0).hip[1] < at('wallSit', g, 1).hip[1] - 6 && bend(at('wallSit', g, 1, 'easy', 0).hip, at('wallSit', g, 1, 'easy', 0).k, at('wallSit', g, 1, 'easy', 0).an) > 115), '벽 기대 앉기의 흔한 실수(sitLower): 덜 내려가 무릎이 115도보다 펴져 있음');
+  // 한발 힙힌지: 디딘 발은 제자리, 든 발이 뒤로 올라가고 상체와 뒷다리가 한 줄
+  ok(each(g => { const a = at('sldl', g, 0), b = at('sldl', g, 1), line = Math.abs(((aim(b.an2, b.hip) - aim(b.hip, b.c) + 540) % 360) - 180);
+    return dist(a.an, b.an) < 1e-6 && a.an2[1] - b.an2[1] > 15 && line < 10 && bend(b.hip, b.k2, b.an2) > 170 && bend(b.hip, b.k, b.an) > 150 && aim(b.hip, b.c) < 40 && a.hip[0] - b.hip[0] > 3; }),
+  '한발 힙힌지: 디딘 발은 제자리(무릎은 살짝만), 든 발이 15 이상 올라가고 상체와 뒷다리가 한 줄(10도 안), 엉덩이는 뒤로');
+  // 월드 그레이티스트: 뒷무릎은 편 채, 먼 손은 바닥에 그대로, 가까운 팔이 카메라 쪽으로 돌아(가운데에서 짧아 보임) 하늘로
+  ok(each(g => { const a = at('wgs', g, 0), m = at('wgs', g, 0.5), b = at('wgs', g, 1), L = b.M.R.L, arm = L.ua + L.fa;
+    return [a, m, b].every(j => bend(j.hip, j.k2, j.an2) > 165 && dist(j.wr2, a.wr2) < 1e-6 && dist(j.an, a.an) < 1e-6 && dist(j.an2, a.an2) < 1e-6) && Math.abs(_.FLOOR - a.wr[1] - b.M.R.h.wrist) < 0.6 && Math.abs(_.FLOOR - a.wr2[1] - b.M.R.h.wrist) < 1e-6
+      && Math.hypot(m.wr[0] - m.s[0], m.wr[1] - m.s[1]) < arm * 0.2 && Math.abs(dist(m.s, m.e) - L.ua) < 1e-6 && Math.abs(dist(m.e, m.wr) - L.fa) < 1e-6 && b.wr.length === 2 && b.s[1] - b.wr[1] > arm * 0.95 && b.wr[1] < b.hd[1] - 12 && a.hip[1] > a.k[1] && Math.abs(a.k[0] - a.an[0]) < 2; }),
+  '월드 그레이티스트: 뒷무릎을 편 깊은 런지, 먼 손·두 발은 제자리, 가까운 팔은 가운데에서 카메라 쪽을 향해 짧아 보이다가(3차원 길이는 그대로) 머리 위로 곧게');
+  ok(each(g => bend(at('wgs', g, 1, 'easy', 0).hip, at('wgs', g, 1, 'easy', 0).k2, at('wgs', g, 1, 'easy', 0).an2) < 130), '월드 그레이티스트의 흔한 실수(backKnee): 뒷무릎이 굽어 있음');
+  // 손목 스트레치: 뻗은 팔은 팔꿈치를 편 채 제자리, 손끝이 몸 쪽으로 젖혀지고, 반대 손이 그 손가락까지 올라온다
+  ok(each(g => { const a = at('wrist', g, 0), b = at('wrist', g, 1), tip = [b.wr[0] + Math.cos(b.hN * Math.PI / 180) * 6, b.wr[1] - Math.sin(b.hN * Math.PI / 180) * 6];
+    return dist(a.wr, b.wr) < 1e-6 && bend(b.s, b.e, b.wr) > 175 && Math.abs(b.wr[1] - b.s[1]) < 5 && b.wr[0] - b.s[0] > 28 * b.M.R.s && b.hN - a.hN > 25 && a.hN > 45 && b.hN < 125 && dist(b.wr2, tip) < 7 && a.wr2[1] - b.wr2[1] > 25 && b.flatN === 1; }),
+  '손목 스트레치: 앞으로 뻗은 팔(팔꿈치 175도 이상)은 제자리, 손끝이 25도 이상 몸 쪽으로 젖혀지고 반대 손이 손가락까지 올라옴');
+  ok(each(g => bend(at('wrist', g, 1, 'easy', 0).s, at('wrist', g, 1, 'easy', 0).e, at('wrist', g, 1, 'easy', 0).wr) < 140), '손목 스트레치의 흔한 실수(elbow): 팔꿈치가 굽어 있음');
+  // 굴곡근 스트레치: 가운데(0.5)까지 골반을 말고(허리띠가 12도 이상 돈다) 앞으로 밀며, 그 뒤 꿇은 쪽 팔을 위로
+  ok(each(g => { const a = at('hipFlexor', g, 0), m = at('hipFlexor', g, 0.5), b = at('hipFlexor', g, 1);
+    return aim(m.hip, m.w) - aim(a.hip, a.w) > 12 && m.hip[0] - a.hip[0] > 3 && dist(a.k, b.k) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && m.wr[1] > m.s[1] + 20 && b.wr[1] < b.hd[1] - 10 && Math.abs(a.k2[0] - a.an2[0]) < 3; }),
+  '굴곡근 스트레치: 꿇은 무릎·앞발은 제자리, 가운데까지 골반이 12도 이상 말리며 앞으로, 그 뒤 팔이 머리 위로. 시작 자세의 앞 정강이는 수직');
+  // 힙힌지: 발은 제자리, 엉덩이가 뒤로, 등은 곧게(허리·등 마디가 8도 안에서 한 줄), 무릎은 살짝만. 하드는 손이 머리 뒤에
+  ok(each(g => ['easy', 'hard'].every(lv => { const a = at('hinge', g, 0, lv), b = at('hinge', g, 1, lv);
+    return dist(a.an, b.an) < 1e-6 && a.hip[0] - b.hip[0] > 5 && Math.abs(aim(b.w, b.r) - aim(b.r, b.c)) < 8 && aim(b.hip, b.c) < 45 && bend(b.hip, b.k, b.an) > 150 && (lv === 'easy' || (dist(a.wr, a.hd) < 9 && dist(b.wr, b.hd) < 9 && a.wr[0] < a.hd[0])); })),
+  '힙힌지: 발은 제자리, 엉덩이가 5 이상 뒤로, 등은 곧게 45도 아래로 숙이고 무릎은 150도 이상. 하드는 손이 머리 뒤에 머문다');
+}
+
 // 6) 그리기: 자세가 있으면 true, 없거나 그릴 수 없으면 false. 어떤 경우에도 throw 없음
 {
   let threw = 0, notTrue = [], sized = [], nan = 0, n = 0;
