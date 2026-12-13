@@ -226,14 +226,15 @@ function poseSVG(id, live, lv, bare) {
     <path class="far" d="${d.far}"/><path class="spine" d="${d.spine}"/><path class="near" d="${d.near}"/>
     <path class="club" d="${d.club}"/><circle class="head" r="9" cx="${f.H[0]}" cy="${f.H[1]}"/></svg>`;
   if (!live || bare) return svg;
-  return pwrap(svg, ex, live);
+  return pwrap(svg, ex, live, 200 / (130 - topY(ex)));
 }
-// 큰 그림의 틀. 막대 그림과 캐릭터 그림이 같은 틀을 쓴다
-//   운동 화면('play'): 그림 + 단계(또는 템포) 표시 + 지금 할 것 한 줄. 그림은 누르면 단계별 보기가 열리는 버튼이다
+// 큰 그림의 틀. 막대 그림과 캐릭터 그림이 같은 틀을 쓴다. ar = 그림 상자의 가로÷세로(--ar: 운동 화면은 이 값으로 상자 높이를 정한다)
+//   운동 화면('play'): 그림 + 단계(또는 템포) 표시 + 지금 할 것 한 줄. 그림은 누르면 단계별 보기가 열리는 버튼이다.
+//     그림 위에는 아무것도 얹지 않는다: '단계별 보기' 표시는 그림 밖(바로 아래 줄의 오른쪽)에 두고, 그것도 누르면 열린다
 //   익히기 화면('lrn'): 그림 + 템포 표시(보통·하드의 반복 운동만) + 지금 보는 단계의 설명 한 줄(.lnow: 작은 화면에서도 그림과 설명이 함께 보이게.
 //     아래 목록의 같은 줄을 한 번 더 보여 주는 것이라 화면 읽기 프로그램에는 숨긴다). 단계와 설명 목록은 그림 아래에 따로 있다(lrnView)
-const pwrap = (fig, ex, at) => (at === 'lrn' ? `<div class="pwrap">${fig}${ex.lv !== 'easy' && ex.tp ? pcap(ex) : ''}<p class="lnow" aria-hidden="true"></p></div>`
-  : `<div class="pwrap"><button class="figb" id="figBtn" aria-label="${ex.name} 동작 · 단계별로 보기 (운동은 멈춰요)">${fig}<span class="figh" aria-hidden="true">단계별 보기</span></button>${pcap(ex)}<p class="pcue">${ex.cues[0]}</p></div>`);
+const pwrap = (fig, ex, at, ar) => (at === 'lrn' ? `<div class="pwrap" style="--ar:${(+ar).toFixed(3)}">${fig}${ex.lv !== 'easy' && ex.tp ? pcap(ex) : ''}<p class="lnow" aria-hidden="true"></p></div>`
+  : `<div class="pwrap" style="--ar:${(+ar).toFixed(3)}"><button class="figb" id="figBtn" aria-label="${ex.name} 동작 · 단계별로 보기 (운동은 멈춰요)">${fig}</button><div class="pmeta">${pcap(ex)}<button class="figh" id="figBtn2" tabindex="-1" aria-hidden="true">단계별 보기<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div><p class="pcue">${ex.cues[0]}</p></div>`);
 // 그림 아래 표시: 이지와 버티기 운동은 지금처럼 ① 시작 자세 ② 동작.
 // 보통·하드의 반복 운동은 템포를 '올리기 2초 · 멈춤 2초 · 내리기 4초'로 보여 주고 지금 구간을 밝힌다 (1초 미만 구간은 생략)
 // 그림이 절반 속도로 움직이는 동안(천천히 · 새 동작의 준비)에는 초를 감추고 '절반 속도'라고 적는다(.half): 4초에 움직이는 그림 옆에 '2초'가 떠 있지 않게
@@ -259,8 +260,14 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 /* ---------- 캐릭터 그림 ----------
  * 그림 파일(pose-art.js = window.PoseArt)이 있으면 막대 그림 자리에 캔버스를 두고 바로 투어의 캐릭터로 자세를 그린다.
  * 그림 파일이 없거나, 그 운동의 자세가 들어 있지 않거나(has), 그리지 못하면(paint가 false를 주거나 오류) 그 자리는 지금의 막대 그림(poseSVG)이다.
- * 작은 그림(목록·다음 운동): 화면에 보이거나 곧 보일 때 한 번만 그린다. 테마·성별·크기가 바뀌면 다시 그린다.
- * 큰 그림(운동 안내·운동 중): animate()가 템포에 맞춰 그린다. 바뀐 것이 없는 프레임에는 그리지 않는다. */
+ * 작은 그림(목록·다음 운동): 화면에 보이거나 곧 보일 때 그린다. 테마·성별·크기가 바뀌면 다시 그린다.
+ * 큰 그림(운동 안내·운동 중): animate()가 템포에 맞춰 그린다.
+ * 그림 쪽과의 약속(pose-art.js '밖에서 쓰는 것'):
+ *   · 캔버스는 그림 쪽만 그린다. 앱은 지우거나 덧그리지 않고, 화면에서 빠진 캔버스의 크기를 0으로 줄여 메모리를 돌려줄 뿐이다.
+ *   · '같은 장이면 다시 그리지 않기'는 그림 쪽에 맡긴다(같은 캔버스에 같은 인자면 그리지 않고 true). 앱이 따로 기억해 두고 건너뛰지 않는다:
+ *     그림 쪽은 캔버스가 새로 잡힌 것(비워짐)을 알아채고 다시 그리지만, 앱이 먼저 건너뛰면 빈 캔버스가 그대로 남는다.
+ *   · 큰 그림은 화소 비율 2까지만 쓴다(그림 쪽이 정한다). 안쪽 크기(canvas.width·height)는 앱이 넣지 않는다.
+ *   · 앱으로 돌아왔을 때(화면이 꺼졌다 켜짐 · 다른 앱에 다녀옴)는 그림 쪽 기억을 비우고 보이는 그림을 다시 그린다: 그 사이 브라우저가 캔버스를 비웠어도 빈 칸으로 남지 않게. */
 const dk = matchMedia('(prefers-color-scheme: dark)');
 const artBad = new Set(); // 한 번 그리지 못한 운동(난이도별): 앱을 다시 열 때까지 막대 그림으로 둔다 (캔버스가 떴다가 바뀌는 일을 되풀이하지 않게)
 const artKey = (id, lv) => id + '|' + SC.lvKey(lv);
@@ -279,7 +286,7 @@ function poseFig(id, live, lv) {
   if (!artHas(id, lv)) return poseSVG(id, live, lv);
   const ex = SC.exAt(id, lv), ar = live ? figAr(id, lv) : 200 / 130;
   const cv = `<canvas class="pose pfig${live ? ' live' : ''}" data-ex="${id}" data-lv="${ex.lv}" width="200" height="${Math.round(200 / ar)}" role="img" aria-label="${ex.name} 동작"${live ? ` style="--ar:${ar};--sr:${(200 / (130 - topY(ex))).toFixed(3)}"` : ''}></canvas>`;
-  return live ? pwrap(cv, ex, live) : cv;
+  return live ? pwrap(cv, ex, live, ar) : cv;
 }
 const figGender = () => (S.profile.gender === 'f' ? 'f' : 'm'); // 설정의 성별, 고르지 않았으면 남
 // 그림 둘레가 어두운가: 운동 화면은 기기 테마와 상관없이 늘 어둡다(곧 시작할 '다음 운동' 칸만 밝은 라임색). 그 밖에는 기기 테마를 따른다
@@ -295,40 +302,41 @@ function figFail(cv) {
   else { artBad.add(artKey(id, lv)); cv.outerHTML = poseSVG(id, cv.classList.contains('live'), lv, true); }
   cv.width = cv.height = 0;
 }
-// 작은 그림 한 장 (끝 자세). 같은 테마·성별·크기로 이미 그렸으면 그대로 둔다
-// data-bad가 붙은 캔버스는 그 운동의 흔한 실수 자세(guide().bad의 그 번호)를 그린다
+// 작은 그림 한 장 (끝 자세). 같은 테마·성별·크기로 이미 그렸으면 그림 쪽이 그대로 둔다
+// data-bad가 붙은 캔버스는 그 운동의 흔한 실수 자세(guide().bad의 그 번호)를 그린다 (그 번호의 실수가 없으면 그림 쪽이 false를 준다 → 그림만 빼고 글은 남긴다)
 function figPaint(cv) {
-  const w = cv.clientWidth, h = cv.clientHeight;
-  if (!cv.isConnected || !w || !h) return; // 화면에 자리가 없는 캔버스는 그리지 않는다 (figWatch가 자리가 생긴 것만 넘긴다)
-  const gender = figGender(), dark = figDark(cv), key = [gender, dark, w, h, window.devicePixelRatio].join();
-  if (cv._k === key) return;
+  if (!cv.isConnected || !cv.clientWidth || !cv.clientHeight) return; // 화면에 자리가 없는 캔버스는 그리지 않는다 (figWatch가 자리가 생긴 것만 넘긴다)
   const bad = cv.dataset.bad == null ? null : +cv.dataset.bad;
   let ok = false;
-  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'thumb', dark, bad }, 1); } catch (e) {}
-  if (ok) cv._k = key; else figFail(cv);
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender: figGender(), kind: 'thumb', dark: figDark(cv), bad }, 1); } catch (e) {}
+  if (!ok) figFail(cv);
 }
 // 큰 그림 한 장: t 위치(0 시작 자세 ~ 1 끝 자세), k 몇 번째 반복인지(0부터), side 좌우 운동의 두 번째 쪽이면 1
-// step 단계별 보기에서 고른 단계(그림 쪽 단계 번호: 몸의 그 부위에 번호 점을 찍는다). 고르지 않았으면 null
-function figLive(cv, t, k, side, step = null) {
-  const w = cv.clientWidth, h = cv.clientHeight;
-  if (!w || !h) return;
-  const gender = figGender(), dark = figDark(cv), key = [t.toFixed(3), k, side, step, gender, dark, w, h, window.devicePixelRatio].join();
-  if (cv._k === key) return; // 멈춰 있는 구간·줄어든 움직임·고른 단계: 같은 장을 다시 그리지 않는다
+// step 단계별 보기에서 고른 단계(그림 쪽 단계 번호: 몸의 그 부위에 번호 점을 찍는다). 고르지 않았으면 null. 번호 점이 화살표·빛에 묻히지 않게 그 장에는 표시(marks)를 끈다
+// one 줄어든 움직임에서 보여 주는 멈춘 그림 한 장인가: 그림 쪽이 화살표를 진하게 두고 반대쪽 끝 자세를 윤곽으로 겹쳐, 한 장으로도 어디서 어디로 움직이는지 보인다
+// 멈춰 있는 구간처럼 같은 장을 되풀이해 청해도 된다(그림 쪽이 그리지 않고 넘긴다). t는 1/1000까지만: 눈에 보이지 않는 차이로 다시 그리지 않게
+function figLive(cv, t, k, side, step = null, one = false) {
+  if (!cv.clientWidth || !cv.clientHeight) return; // 자리가 없는 동안(닫히는 시트 등)에는 청하지 않는다: 그림 쪽이 false를 주어 막대 그림으로 바뀌는 일이 없게
   let ok = false;
-  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender, kind: 'live', marks: true, dark, side, step }, t, k); } catch (e) {}
-  if (ok) cv._k = key; else figFail(cv);
+  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender: figGender(), kind: 'live', marks: step == null, dark: figDark(cv), side, step, still: one }, Math.round(t * 1000) / 1000, k); } catch (e) {}
+  if (!ok) figFail(cv);
 }
-// 작은 그림을 언제 그릴지: 지금 보이는 것(가장자리에서 240px 안)은 바로, 나머지는 보이려 할 때.
+// 작은 그림을 언제 그릴지: 지금 화면에 보이는 것은 바로(한 박자 비어 보이지 않게), 곧 보일 것(가장자리에서 240px 안)은 다음 프레임부터 한 장씩, 나머지는 보이려 할 때.
 // 지켜보는 눈(IntersectionObserver)은 그림이 든 스크롤 상자마다 하나: 시트, 운동 화면, 홈의 옆으로 넘기는 줄, 그 밖에는 화면
 const figIOs = new WeakMap(), NEAR = 240;
 function figWatch(cv) {
-  const r = cv.getBoundingClientRect();
-  if (r.width && r.bottom > -NEAR && r.top < innerHeight + NEAR && r.right > -NEAR && r.left < innerWidth + NEAR) return figPaint(cv); // 한 박자 비어 보이지 않게 바로
+  const r = cv.getBoundingClientRect(), within = m => r.width && r.bottom > -m && r.top < innerHeight + m && r.right > -m && r.left < innerWidth + m;
+  if (within(0)) return figPaint(cv);
+  if (within(NEAR)) return figSoon(cv);
   const root = cv.closest('.sheet,.play,.strip');
   let io = figIOs.get(root || document);
-  if (!io) figIOs.set(root || document, io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && e.target.clientWidth) { io.unobserve(e.target); figPaint(e.target); } }, { root, rootMargin: NEAR + 'px' }));
+  if (!io) figIOs.set(root || document, io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting && e.target.clientWidth) { io.unobserve(e.target); figSoon(e.target); } }, { root, rootMargin: NEAR + 'px' }));
   cv._io = io; io.observe(cv);
 }
+// 스크롤하다 보이게 된 작은 그림은 한 프레임에 한 장씩 그린다: 한 줄(두세 장)이 한꺼번에 들어와도 느린 기기에서 스크롤이 덜컥거리지 않게
+const figQ = []; let figQOn = false;
+function figSoon(cv) { figQ.push(cv); if (!figQOn) { figQOn = true; requestAnimationFrame(figDrain); } }
+function figDrain() { const cv = figQ.shift(); if (cv) figPaint(cv); if (figQ.length) requestAnimationFrame(figDrain); else figQOn = false; }
 // 화면을 그린 뒤에 부른다: 새로 들어온 캔버스를 맡고, 화면에서 빠진 캔버스는 메모리를 돌려준다(크기 0). 큰 그림이 빠졌으면 그림 쪽 캐시도 비운다
 function figScan() {
   if (!figs.size && !artOn()) return;
@@ -339,12 +347,18 @@ function figScan() {
 }
 // 그림 쪽 캐시 비우기: 큰 그림이 화면에 없고 운동 중도 아닐 때만 (운동 안내를 닫았을 때, 운동 화면에서 나왔을 때, 도감을 접었을 때)
 function figFree() { if (!artOn() || P || document.querySelector('canvas.pfig.live')) return; try { window.PoseArt.free(); } catch (e) {} }
-// 테마·성별·화면 크기가 바뀌었다: 작은 그림은 보이는 것부터 다시, 큰 그림은 다음 프레임에 다시 (바뀐 것이 없는 그림은 그대로 둔다)
-function figRefresh() { for (const cv of figs) if (cv.isConnected && !cv.classList.contains('live')) figWatch(cv); animKick(); }
+// 테마·성별·화면 크기가 바뀌었다: 작은 그림은 보이는 것부터 다시, 큰 그림은 다음 프레임에 다시 (바뀐 것이 없는 그림은 그림 쪽이 그대로 둔다)
+// again: 앱으로 돌아왔다 → 그림 쪽 기억을 비워 모든 그림을 새로 그리게 한다 (뒤에 가 있는 동안 브라우저가 캔버스를 비웠을 수 있다. 비워진 것을 그림 쪽이 늘 알아채지는 못한다)
+function figRefresh(again) {
+  if (!figs.size) return;
+  if (again === true) try { window.PoseArt.free(); } catch (e) {}
+  for (const cv of figs) if (cv.isConnected && !cv.classList.contains('live')) figWatch(cv);
+  animKick();
+}
 let figT = 0;
 const figLater = () => { clearTimeout(figT); figT = setTimeout(figRefresh, 150); }; // 창 크기를 끄는 동안 되풀이해 그리지 않게
 addEventListener('resize', figLater); addEventListener('orientationchange', figLater);
-try { dk.addEventListener('change', figRefresh); } catch (e) { try { dk.addListener(figRefresh); } catch (x) {} } // 옛 사파리는 addListener
+try { dk.addEventListener('change', () => figRefresh()); } catch (e) { try { dk.addListener(() => figRefresh()); } catch (x) {} } // 옛 사파리는 addListener
 // 안내 그림은 그 운동·난이도의 템포 tp = [A→B, B에서 멈춤, B→A, A에서 숨 고르기](초)로 움직인다.
 // 템포가 없는 운동(버티기)과 이지는 기존 4.4초 주기(SC.TP0): 시작 자세 멈춤 → 동작 → 끝에서 멈춤 → 돌아오기
 // 돌려주는 값 [위치 0~1, 구간(0 시작 자세 / 1 가는 중 / 2 끝에서 멈춤 / 3 돌아오는 중)]
@@ -390,7 +404,8 @@ function animate(ts) {
     const work = !!P && P.phase === 'work' && play, prep = play && !!P && P.phase === 'prep' && isFresh();
     /* 줄어든 움직임(기기 설정): 저절로 움직이는 그림은 끝 자세 한 장(quiet). 다만
      *  - 익히기 화면에서 '한 번 움직여 보기'를 직접 눌렀으면 한 바퀴만 보여 주고 시작 자세에서 멈춘다(once)
-     *  - 새 동작의 준비 시간에는 시작 자세와 끝 자세를 2초씩 번갈아 보여 준다(flip: 사이를 잇지 않는다) → 끝 자세만 보고 시작 자세를 모르는 일이 없게 */
+     *  - 새 동작의 준비 시간에는 시작 자세와 끝 자세를 2초씩 번갈아 보여 준다(flip: 사이를 잇지 않는다) → 끝 자세만 보고 시작 자세를 모르는 일이 없게
+     * 캐릭터 그림의 그 한 장(quiet)은 '멈춘 그림 한 장'으로 청한다(figLive의 one): 끝 자세 + 진한 화살표 + 시작 자세 윤곽 */
     const once = still.matches && !!L && !!L.dataset.once, flip = still.matches && prep, quiet = still.matches && !once && !flip;
     // 그림의 시계: 운동 중에는 이번 세트에서 움직인 시간. 익히기 화면은 제 시계('천천히'면 절반 속도, '움직여 보기'를 누르면 처음부터).
     // 새 동작의 준비 시간에는 그 준비의 시계(P.pat: 절반 속도, 시작 자세부터). 그 밖에는 화면의 시계 그대로
@@ -418,7 +433,7 @@ function animate(ts) {
     }
     // 캐릭터 그림: 같은 위치 t로 한 장. k = 안내 그림이 몇 바퀴째인지 (번갈아 하는 동작은 그림 쪽이 홀수 바퀴에 반대쪽을 보여 준다)
     // 같은 장이면 다시 그리지 않는다(figLive가 가려낸다 · 막대 그림은 data-ft)
-    if (art) { figLive(el, t, quiet || flip ? 0 : Math.floor(ms / per), side); continue; }
+    if (art) { figLive(el, t, quiet || flip ? 0 : Math.floor(ms / per), side, null, quiet); continue; }
     const ft = t.toFixed(3);
     if (el.dataset.ft !== ft) { el.dataset.ft = ft; figSvg(el, ex, t); }
   }
@@ -433,19 +448,19 @@ function figSvg(el, ex, t) {
   el.querySelector('.club').setAttribute('d', d.club);
   const h = el.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
 }
-// 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 남은 초를 크게.
-// 카메라 모드에서는 안내 그림이 작아져 템포 칩이 안 보이므로 카메라 위에, 카메라가 없을 때는 그림 왼쪽 위에 띄운다 (2~3m 떨어져서도 속도를 따라 하게)
+// 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 남은 초를 크게 (2~3m 떨어져서도 속도를 따라 하게).
+// 그림을 가리지 않게 그림 밖에 둔다: 카메라가 켜져 있으면 카메라 위(#pTempo), 아니면 남은 시간 옆(#pTempo2). 둘 다 채워 두고 어느 쪽을 보일지는 style.css가 정한다
 function updTempo() {
-  const el = $('#pTempo'); if (!el) return;
+  const el = $('#pTempo'), el2 = $('#pTempo2'); if (!el || !el2) return;
   const ex = P && P.phase === 'work' ? curX() : null, on = !!ex && !!ex.tp && P.lv !== 'easy';
-  if (el.hidden === on) el.hidden = !on;
+  if (el.hidden === on) el.hidden = el2.hidden = !on;
   if (!on) return;
   const [a, b, c, d] = ex.tp, T = a + b + c + d, lead = d * 0.75, u = (P.at / 1000) % T, e1 = lead + a, e2 = e1 + b, e3 = e2 + c;
   // [구간 이름, 남은 초]. 시작 자세에서 쉬는 구간이 1초보다 짧으면 곧 시작할 '가기'를 미리 보여 준다
   const rest = left => (d >= 1 ? ['멈춤', left] : [ex.mv[0], a]);
   const sg = u < lead ? rest(lead - u) : u < e1 ? [ex.mv[0], e1 - u] : u < e2 ? ['멈춤', e2 - u] : u < e3 ? [ex.mv[1], e3 - u] : rest(T - u + lead);
   const n = Math.max(1, Math.ceil(sg[1] - 1e-6)), h = sg[0] + n;
-  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = `<b>${sg[0]}</b><i>${n}</i>`; }
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = el2.innerHTML = `<b>${sg[0]}</b><i>${n}</i>`; }
 }
 
 /* ---------- 수평계 (골반 기울기) ---------- */
@@ -1276,7 +1291,7 @@ function playLearn() {
   if (isFresh()) lrnSlow = true; // 새 동작은 천천히 보여 준다
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
     <p class="lpos"><b>단계별 보기</b><span>운동은 멈춰 있어요</span></p>
-    <h2 class="lname">${ex.name}</h2><p class="ltags">${gTag(h.id)}${vTag(h.id)}${ex.sides ? `<span class="vt">${sideName()}</span>` : ''}<span class="lrp">${SC.repText(h.id, P.lv, h.sec)}</span></p>
+    <h2 class="lname">${ex.name}</h2><p class="ltags">${gTag(h.id)}${vTag(h.id)}${ex.sides ? `<span class="vt">${sideName()}</span>` : ''}</p>
     ${lrnView(h.id, P.lv, P.side)}
     <div class="go2 stick"><button class="btn big" data-close>${P.viewHold ? '이어서 하기' : '운동으로 돌아가기'}</button></div>`);
   $('#play').inert = true; // 보는 동안 밑의 운동 화면은 누를 수도 초점을 줄 수도 없게
@@ -1284,22 +1299,28 @@ function playLearn() {
 }
 
 const RING = 2 * Math.PI * 48;
+// 운동 화면의 뼈대. 첫 화면(.fold)에 이름 · 그림(또는 카메라) · 남은 시간 · 버튼이 모두 들어온다: 그림 상자가 남는 높이만큼 줄어들어 버튼 줄이 화면 밖으로 밀리지 않는다(style.css).
+// 그림 위에는 아무것도 얹지 않는다: 템포 칩과 폰 위치 안내는 남은 시간 옆(.phase)에, 좌우 표시는 이름 줄에, '단계별 보기'는 그림 아래 줄에 둔다.
+// 카메라가 켜져 있을 때 카메라 위에 얹는 것(인식 표시 · 큰 숫자 · 템포 칩 · 안내 줄 · 카메라 버튼)은 .camz 안에서 자리를 잡는다
 function buildPlay() {
   $('#play').innerHTML = `<div class="in">
     <div class="pbar"><button class="x" id="quit">나가기</button><div class="prog" id="pProg"></div><span id="pCount"></span></div>
     <div id="pMain">
+      <div class="fold">
       <div class="phead"><small id="pSub"></small><h1 id="pName"></h1></div>
-      <div class="stage" id="pStage">
-        <div class="cam" id="camBox" hidden><video id="cv" playsinline muted></video><canvas id="cc"></canvas></div>
+      <div class="stage${P.camMode ? '' : ' nocam'}" id="pStage">
+        <div class="camz">
+          <div class="cam" id="camBox" hidden><video id="cv" playsinline muted></video><canvas id="cc"></canvas></div>
+          <div class="sig" id="pSig" hidden></div><div class="bignum" id="pBig" hidden></div><div class="tempo" id="pTempo" aria-hidden="true" hidden></div>
+          <div class="fb" id="pFb" role="status" aria-live="polite" hidden></div>
+          ${P.camMode ? '<div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 연습 (인정 안 됨)<input type="file" id="camFile" accept="video/*" hidden></label></div>' : ''}
+        </div>
         <div id="pPose"></div>
-        <span class="chipv" id="pView"></span><span class="side" id="pSide"></span>
-        <div class="sig" id="pSig" hidden></div><div class="bignum" id="pBig" hidden></div><div class="tempo" id="pTempo" aria-hidden="true" hidden></div>
-        <div class="fb" id="pFb" role="status" aria-live="polite" hidden></div>
-        ${P.camMode ? '<div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 연습 (인정 안 됨)<input type="file" id="camFile" accept="video/*" hidden></label></div>' : ''}
       </div>
       <div class="timer"><div class="ring" id="ring"><svg viewBox="0 0 112 112"><circle class="bgc" cx="56" cy="56" r="48"/><circle class="fg" cx="56" cy="56" r="48" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="0"/></svg><b id="pLeft"></b></div>
-        <div class="phase"><b id="pPhase" aria-live="polite"></b><span id="pReps"></span></div></div>
+        <div class="phase"><span class="chipv" id="pView"></span><div class="tempo" id="pTempo2" aria-hidden="true" hidden></div><b id="pPhase" aria-live="polite"></b><span id="pReps"></span></div></div>
       <div class="ctrl"><button id="skip" aria-label="건너뛰기"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM16 5h3v14h-3z"/></svg><span class="lb">건너뛰기</span></button><button class="main" id="pause"></button><button id="next"></button></div>
+      </div>
       <div class="nextup" id="pNext"></div>
       <ol class="cues" id="pCues"></ol>
       <p class="pwhy" id="pWhy" hidden></p>
@@ -1315,12 +1336,10 @@ function updPlay() {
   $('#pCount').textContent = `${P.i + 1}/${n}`;
   $('#pMain').hidden = rt; $('#pRate').hidden = !rt;
   if (rt) return renderRate();
-  $('#pSub').innerHTML = `${lvTag(P.lv)}${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}${newTag(isFresh())}${chTag(P.changed.has(h.id))}`;
+  $('#pSub').innerHTML = `${lvTag(P.lv)}${GOALS[ex.goal]}${h.sets > 1 ? ` · ${P.set}/${h.sets}세트` : ''}${ex.sides ? `<span class="side" id="pSide">${sideName()}</span>` : ''}${newTag(isFresh())}${chTag(P.changed.has(h.id))}`;
   $('#pName').textContent = ex.name;
   if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseFig(h.id, 'play', P.lv); figScan(); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
   $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
-  $('#pSide').textContent = ex.sides ? sideName() : '';
-  $('#pSide').hidden = !ex.sides;
   setTxt($('#pPhase'), P.resume ? `${P.resume}초 뒤 이어서` : P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? waitText() : { prep: isFresh() ? (still.matches ? '새 동작 · 그림 보고 준비' : '새 동작 · 천천히 보고 준비') : '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase]);
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
@@ -1409,6 +1428,7 @@ function renderCam() {
   $('#camBox').classList.toggle('mirror', !P.camFile);
   $('#pPose').classList.toggle('inset', show);
   $('#pStage').classList.toggle('camon', show);
+  $('#pStage').parentElement.classList.toggle('oncam', show);
   if (!P.camMode) return renderFb(); // 카메라 없이 시작: 카메라 버튼 자체가 없다
   $('#camBtn').textContent = on ? '카메라 끄기' : '카메라 다시 켜기';
   $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
@@ -1648,7 +1668,7 @@ document.addEventListener('click', async e => {
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); updPlay(); break;
-    case 'figBtn': playLearn(); break;
+    case 'figBtn': case 'figBtn2': playLearn(); break;
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': case 'bigGo': P.left = 0; advance(); break;
     case 'home': exitPlay(); location.hash = '#home'; break;
@@ -1763,6 +1783,7 @@ window.addEventListener('hashchange', () => { if (!P) route(); });
 let hiddenAt = 0, hiddenAct = 0, updAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); hiddenAct = P ? P.act : 0; return; }
+  if (hiddenAt && Date.now() - hiddenAt > 3000) figRefresh(true); // 뒤에 가 있던 동안 비워졌을지 모르는 캐릭터 그림을 다시 그린다
   checkReminder();
   if (!P) recoverDraft(); // 다른 탭에서 하던 운동이 그 탭과 함께 사라졌으면 여기서 되살린다
   if (P && P.phase !== 'done') {

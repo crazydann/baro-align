@@ -239,24 +239,15 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .phead{margin-top:12px}
 .phead small{color:var(--vial);font-weight:700}
 .phead h1{font-size:clamp(24px,6vw,32px);margin-top:2px}
-.stage{position:relative;margin:12px -16px 0;background:radial-gradient(120% 90% at 50% 100%,#233a70,#0d1426 70%);padding:8px 16px 0;min-height:180px}
-.stage .pose{max-height:28vh}
-.stage.inwork .chipv{display:none}
-#pPose.inset{position:absolute;left:10px;bottom:10px;width:30%;max-width:150px;background:#0d1426cc;border-radius:10px;padding:2px;z-index:2}
+.stage{position:relative;margin:12px -16px 0;background:radial-gradient(120% 90% at 50% 100%,#233a70,#0d1426 70%);padding:8px 16px 0}
 .cam{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:4/3;max-height:44vh;margin:0 auto}
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .cam.mirror video,.cam.mirror canvas{transform:scaleX(-1)}
-.chipv,.side{position:absolute;top:10px;background:#00000060;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;z-index:3}
-.chipv{position:static;display:flex;gap:10px;align-items:center;border-radius:12px;margin:0 0 8px;background:#ffffff14;padding:6px 10px}
-.chipv small{display:block;font-weight:400;color:#c9d4ea}.chipv .cg{width:72px}.chipv .cg-ph{fill:#0d1426}
-.side{right:16px}
 .pcue{color:inherit}.play .pcap span{background:#ffffff1a;color:#c9d4ea}.play .pcap span.on{background:var(--vial);color:#1a2600}
-#pPose.inset .pcap,#pPose.inset .pcue{display:none}
 /* 멀리서 보이는 인식 표시 */
 .play::after{content:'';position:fixed;inset:0;pointer-events:none;border:12px solid transparent;z-index:30;transition:border-color .25s}
 .play.rec-good::after{border-color:#2fbf71}.play.rec-warn::after{border-color:#f5c518}
 .play.rec-bad::after{border-color:#ef5b3a}.play.rec-none::after{border-color:#6b7690}
-.stage.camon .chipv{display:none}
 .sig{position:absolute;top:66px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:8px;align-items:center;padding:6px 16px;border-radius:999px;font-weight:700;font-size:18px;white-space:nowrap}
 .sig.good{background:#2fbf71;color:#04210f}.sig.warn{background:#f5c518;color:#2a2100}.sig.bad{background:#ef5b3a;color:#fff}.sig.none{background:#6b7690;color:#fff}
 .sig .bars{display:inline-flex;gap:2px;align-items:flex-end;height:16px}.sig .bars em{width:5px;background:currentColor;opacity:.3;border-radius:1px}
@@ -280,7 +271,7 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .phase b{display:block;font-size:22px;color:#fff}
 .phase span{display:block}
 .nextup{display:flex;gap:12px;align-items:center;margin-top:12px;background:#ffffff12;border-radius:14px;padding:8px 12px}
-.nextup .pose{width:72px;flex:none}
+.nextup .pose{width:92px;flex:none}
 .nextup small{color:#a9c1ff;font-weight:700;font-size:13px}
 .nextup b{display:block}
 .nextup span{font-size:14px;color:#a9b6cf}
@@ -393,7 +384,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .meta span{font-size:13px;font-weight:600;color:var(--soft);background:var(--card);border-radius:999px;padding:4px 10px}
 .mix{height:6px;border-radius:3px;margin:16px 0 8px}
 .strip{gap:8px;margin:16px -20px 0;padding:2px 20px 10px}
-.strip div{width:96px;border-radius:16px;padding:8px 8px 10px;font-size:12px;box-shadow:none;background:var(--card)}
+.strip div{width:108px;border-radius:16px;padding:8px 8px 10px;font-size:12px;box-shadow:none;background:var(--card)}
 .strip span{color:var(--ink);font-weight:600;margin-top:4px}
 .whyd{margin-top:6px}
 .whyd summary{list-style:none;cursor:pointer;font-size:14px;font-weight:700;color:var(--soft);padding:8px 0;min-height:36px;display:flex;align-items:center;gap:6px}
@@ -445,21 +436,18 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .phead small{color:var(--vial);letter-spacing:.02em}
 .phead h1{font-size:26px;font-weight:800}
 .stage{background:radial-gradient(90% 70% at 50% 100%,#1d2230,#0b0c0f 72%);margin:8px -20px 0;padding:4px 20px 0}
-.chipv{background:#ffffff0d}
-.timer{flex-direction:column;gap:6px;margin-top:18px}
-.ring{width:176px;height:176px}
 .ring circle{stroke-width:7}
 .ring .bgc{stroke:#ffffff14}
 .ring.prep .fg{stroke:#ffffff99}
-.ring b{font-size:64px;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-.phase{text-align:center}.phase b{font-size:18px}
+.ring b{font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.phase b{font-size:18px}
 .ctrl{display:flex;justify-content:center;align-items:flex-start;gap:28px;margin-top:18px;padding-top:0}
 .ctrl button{width:64px;min-height:64px;height:64px;border-radius:50%;background:#ffffff14;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
 .ctrl button svg{width:22px;height:22px;fill:currentColor}
 .ctrl .main{width:84px;height:84px;background:var(--vial);color:#111318;font-size:13px}
 .ctrl .main svg{width:30px;height:30px}
 .ctrl .lb{position:absolute;top:calc(100% + 6px);white-space:nowrap;font-size:12px;color:#9aa1ad;font-weight:600}
-.nextup{background:#ffffff0d;border-radius:18px;margin-top:40px}
+.nextup{background:#ffffff0d;border-radius:18px}
 .cues li{border-top:1px solid #ffffff12}
 .rgrid button{background:#ffffff0d;border-radius:20px}
 .tiles div{background:#ffffff0d;border-radius:16px}
@@ -530,10 +518,10 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 
 /* v4.2.1 */
 .sheet .steplist li{display:block;padding:0;background:none;box-shadow:none}
-.sitem{display:grid;grid-template-columns:20px 72px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border-radius:18px;background:var(--surface)}
+.sitem{display:grid;grid-template-columns:16px 92px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;padding:10px 10px 10px 12px;border-radius:18px;background:var(--surface)} /* 그림은 92px: 누운 동작끼리도 구별되는 크기 */
 .sitem>div{display:flex;flex-direction:column;gap:2px}.sitem>div>span{font-size:14px;color:var(--soft)}
 .sitem .no{color:var(--soft);font-weight:700;text-align:center}
-.sitem .info{color:var(--soft);display:grid;place-items:center;width:28px}
+.sitem .info{color:var(--soft);display:grid;place-items:center;width:20px}
 .sitem .info svg,.sheet .back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .sheet .back{display:inline-flex;align-items:center;gap:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -600,17 +588,9 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .seg.gen{flex:none;width:128px;grid-template-columns:1fr 1fr}
 .seg.gen button{min-height:36px}
 /* v6 검토 반영 */
-/* 카메라가 켜져 있으면 남은 시간이 카메라 위 큰 숫자로 보이므로, 아래 타이머는 작게 옆으로 놓는다: 버튼 줄('바로 시작')이 첫 화면에 들어온다 */
-.stage.camon~.timer{flex-direction:row;justify-content:center;gap:14px;margin-top:8px}
-.stage.camon~.ctrl{margin-top:12px}
-@media (max-height:700px){.stage.camon~.ctrl .main{width:72px;height:72px}} /* 작은 화면: '일시정지' 글자까지 테두리 안쪽에 */
-.stage.camon~.timer .ring{width:84px;height:84px}
-.stage.camon~.timer .ring b{font-size:32px}
-.stage.camon~.timer .phase{text-align:left;min-width:0}
-/* 템포 표시: 지금 구간 이름 + 남은 초 (카메라 위에서는 큰 숫자 칸의 왼쪽) */
-.tempo{position:absolute;left:16px;top:10px;z-index:4;display:flex;align-items:baseline;gap:8px;background:var(--vial);color:#111318;border-radius:14px;padding:6px 14px;font-weight:800;line-height:1.1}
+/* 템포 표시: 지금 구간 이름 + 남은 초. 자리는 맨 아래 '운동 화면 배치'에서 (카메라 위에서는 큰 숫자 칸의 왼쪽, 카메라가 없으면 남은 시간 옆) */
+.tempo{display:inline-flex;align-items:baseline;gap:8px;background:var(--vial);color:#111318;border-radius:14px;padding:6px 14px;font-weight:800;line-height:1.1}
 .tempo b{font-size:22px}.tempo i{font-style:normal;font-size:28px;font-variant-numeric:tabular-nums}
-.stage.camon .tempo{left:24px;top:110px}
 /* 큰 숫자 칸: 반대쪽 표시, 오래 기다리면 나오는 '바로 시작' 버튼 */
 #pBig em{display:block;font-style:normal;font-size:14px;font-weight:800;color:#111318;background:var(--vial);border-radius:999px;padding:3px 10px;margin:2px 0 6px}
 .bgo{display:block;min-height:56px;padding:0 16px;border-radius:12px;background:var(--vial);color:#111318;font-size:20px;font-weight:800;margin:4px 0;white-space:nowrap}
@@ -660,11 +640,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
    작은 그림은 막대 그림과 같은 200:130. 큰 그림은 그 운동에 맞는 비율(--ar)로, 운동 안내에서는 화면 높이의 44%까지 */
 canvas.pose{display:block;aspect-ratio:200/130}
 canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--ar,1.54)));margin:0 auto;border-radius:14px}
-/* 운동 화면: 막대 그림과 같은 한도(화면 높이의 28%). 키 작은 화면에서는 같은 운동의 막대 그림(--sr)보다 높아지지 않게 폭을 줄인다 → 타이머·버튼 자리가 밀리지 않는다 */
-.stage canvas.pose.live{max-height:none;width:min(100%,calc(28vh*var(--ar,1.54)))}
-@media (max-height:760px){.stage canvas.pose.live{width:min(100%,calc(28vh*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54)))}}
-/* 카메라가 켜지면 왼쪽 아래 작은 칸으로: 높이는 42px(위의 안내 줄에 닿지 않는 높이)까지, 선 자세처럼 막대 그림이 그보다 컸던 운동은 그 막대 그림 높이까지 */
-#pPose.inset canvas.pose.live{width:min(100%,calc(72px*var(--ar,1.54)),max(calc(42px*var(--ar,1.54)),calc(100%*var(--ar,1.54)/var(--sr,1.54))));border-radius:8px}
+/* 운동 화면의 그림 상자는 맨 아래 '운동 화면 배치'에서 정한다 */
 
 /* v7 자세 익히기 */
 /* '새 동작' 표시: 끝까지 한 적이 2번 미만인 동작 (루틴 시트 · 운동 안내 · 운동 화면 공통, 밝은·어두운 바탕 모두에서 읽히는 라임) */
@@ -706,7 +682,9 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .pcap.half span b{display:none}
 .play .pcap .hs{color:#c9d4ea}
 /* 키 작은 화면(아이폰 SE 등): 그림을 조금 줄여 그림 · 설명 한 줄 · 단계 칸이 버튼 줄에 가리지 않고 한 화면에 들어오게 */
-@media (max-height:700px){.lrn canvas.pose.live{width:min(100%,calc(32vh*var(--ar,1.54)))}.lrn svg.pose.live{max-height:32vh}.sheet .lname{font-size:19px;margin-bottom:4px}}
+@media (max-height:700px){.lrn canvas.pose.live{width:min(100%,calc(32vh*var(--ar,1.54)))}.lrn svg.pose.live{max-height:32vh}.sheet .lname{font-size:19px;margin-bottom:4px}
+  /* 아래에 버튼이 붙어 있는 화면(새 동작 미리 익히기 · 운동 중 단계별 보기): 단계 칩과 '천천히' 줄까지 버튼 위에 다 보이게 그림을 조금 더 낮춘다 */
+  .lpos~.lrn canvas.pose.live{width:min(100%,calc(25vh*var(--ar,1.54)))}.lpos~.lrn svg.pose.live{max-height:25vh}}
 .sheet .lcues{list-style:none;counter-reset:lc;padding:0;margin:4px 0 0;line-height:1.45}
 .lcues li{counter-increment:lc;display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:12px;font-size:15px;transition:background .2s}
 .lcues li::before{content:counter(lc);flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--card);font-size:12px;font-weight:800}
@@ -730,14 +708,78 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .sheet .lname{margin:2px 0 6px;font-size:21px}
 .ltags{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;font-size:13px}
 .lrp{color:var(--soft);margin-left:2px}
-/* 운동 화면의 그림은 누르면 단계별 보기가 열리는 버튼이다 (운동은 멈춘다).
-   카메라가 켜져 작아졌을 때는 그림 크기를 그대로 두고 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 38~42px라서: 넓히면 46px 이상) */
-.figb{display:block;width:100%;padding:0;position:relative;border-radius:14px}
-.figh{position:absolute;right:8px;bottom:8px;font-size:12px;font-weight:700;line-height:1;background:#000000a8;color:#fff;border-radius:999px;padding:6px 10px;pointer-events:none}
-#pPose.inset .figh{display:none}
-#pPose.inset .figb{border-radius:8px}
-#pPose.inset .figb::after{content:"";position:absolute;inset:-4px}
+/* 운동 화면의 그림은 누르면 단계별 보기가 열리는 버튼이다 (운동은 멈춘다). 자리와 크기는 맨 아래 '운동 화면 배치'에서 */
 .camrow{pointer-events:none}.camrow>*{pointer-events:auto} /* 버튼 줄의 빈 곳이 그 밑의 작은 그림을 가리지 않게 (누르면 단계별 보기) */
 .lrnr{font-size:13px;margin-top:10px}
 .phead .nt{margin-left:8px}
 @media (prefers-reduced-motion:reduce){.lcues li,.lsteps i{transition:none}}
+
+/* ── 운동 화면 배치 (v7 통합) ──
+   첫 화면(.fold)에 이름 · 그림(또는 카메라) · 남은 시간 · 버튼이 모두 들어온다. .fold는 화면 높이를 넘지 않는 세로 줄이고, 그 안에서 줄어드는 것은 그림 상자(.figb)뿐이다:
+   그림 상자는 화면 폭 × 그 운동의 비율(--ar)만큼 크고 싶어 하고, 자리가 모자라면 높이만 줄어든다 (그림 쪽이 상자 크기에 맞춰 캐릭터를 놓는다 · 막대 그림은 가운데에 맞춰 줄어든다).
+   그림 위에는 아무것도 얹지 않는다: 템포 칩과 폰 위치 안내는 남은 시간 옆에, 좌우 표시는 이름 줄에, '단계별 보기'는 그림 아래 줄에 둔다 */
+.play{--pw:calc(min(100vw,600px) - 16px);--ring:clamp(92px,14vh,128px)}
+.fold{--top:60px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top));padding-bottom:26px} /* 60 = 위 여백 12 + 진행 줄 44 + 아래 숨 4 / 26 = 둥근 버튼 밑의 글자 */
+.fold.oncam{--top:74px} /* 카메라가 켜져 있으면 화면 둘레의 인식 표시 테두리(12px)에 버튼 밑 글자가 가리지 않게 */
+@supports (height:1dvh){.play{--ring:clamp(92px,14dvh,128px)}.fold{max-height:calc(100dvh - var(--top))}}
+.fold>*{flex:none}
+.phead{margin-top:10px}
+.phead small{display:block;line-height:1.5}
+.side{display:inline-block;margin-left:8px;padding:0 9px;border-radius:999px;background:#fff;color:#111318;font-size:12px;font-weight:800;letter-spacing:0;vertical-align:1px}
+.fold>.stage{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:4px 8px 0}
+.fold>.stage.camon{padding:4px 20px 0;--pw:calc(min(100vw,600px) - 40px)} /* 카메라 화면은 인식 표시 테두리(12px) 안쪽에 */
+.camz{position:relative;order:2;flex:none} /* 카메라가 꺼져 있으면 카메라 버튼 줄만 남아 그림 아래로 간다 */
+.stage.camon .camz{order:0}
+#pPose,#pPose>.pwrap{display:contents}
+.figb{display:block;position:relative;width:100%;padding:0;border-radius:14px;overflow:hidden}
+.stage .figb{flex:0 1 auto;height:calc(var(--pw)/var(--ar,1.54));min-height:96px}
+.stage .figb .pose.live{position:absolute;left:0;top:0;width:100%;height:100%;max-height:none;aspect-ratio:auto;margin:0;border-radius:0}
+.pmeta{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 8px;margin-top:6px}
+.pmeta .pcap{flex:1 1 auto;margin-top:0}
+.play .pcap .rn{min-width:2.8em;text-align:right}
+.play .pcap .rn[hidden]{display:block!important;visibility:hidden} /* 준비 동안에도 '1/6' 자리를 비워 둔다: 운동이 시작될 때 줄이 바뀌어 그림이 줄지 않게 */
+.figh{flex:none;margin-left:auto;position:relative;display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 5px 0 11px;border-radius:999px;background:#ffffff14;color:#e6ecf7;font-size:12px;font-weight:700;line-height:1}
+.figh svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.figh::after{content:"";position:absolute;inset:-9px -4px} /* 누를 자리는 44px */
+.play .pcue{flex:none}
+/* 남은 시간: 원은 왼쪽에, 그 옆에 폰 위치 안내(준비) 또는 템포 칩(운동 중) · 지금 단계 · 반복 안내 */
+.timer{display:grid;grid-template-columns:var(--ring) minmax(0,1fr);align-items:center;gap:0 16px;margin-top:12px;min-height:116px;padding:0 6px} /* 116 = 칩 44 + 단계 한 줄 + 반복 안내 두 줄: 준비에서 운동으로 넘어가도 그림 크기가 바뀌지 않게 */
+.ring{width:var(--ring);height:var(--ring)}
+.ring b{font-size:calc(var(--ring)*.38)}
+.phase{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left}
+.phase b{line-height:1.3}
+.phase #pReps{font-size:14px;line-height:1.4}
+.phase .tempo{margin-bottom:4px}
+.phase .chipv{display:flex;gap:8px;align-items:center;min-height:44px;border-radius:12px;margin-bottom:4px;background:#ffffff0d;padding:4px 10px 4px 6px;font-size:12px;font-weight:700;line-height:1.35;color:#fff}
+.chipv small{display:block;font-weight:400;color:#c9d4ea;font-size:12px}.chipv .cg{width:46px;flex:none}.chipv .cg-ph{fill:#0d1426}
+.stage.inwork~.timer .chipv,.stage.camon~.timer .chipv,.stage.camon~.timer .tempo,.stage:not(.camon) .camz .tempo{display:none}
+.ctrl{margin-top:16px}
+.nextup{margin-top:12px}
+/* 카메라가 켜져 있을 때: 남은 시간은 카메라 위 큰 숫자로 보이므로 아래 타이머는 작게. 카메라 위에 얹는 것은 .camz 안에서 자리를 잡는다 */
+.stage.camon~.timer{--ring:84px;grid-template-columns:84px minmax(0,auto);justify-content:center;min-height:0;margin-top:8px}
+.stage.camon~.ctrl{margin-top:12px}
+.camz .tempo{position:absolute;left:4px;top:110px;z-index:4}
+.camz #pBig{right:4px}
+.camz .fb{left:-4px;right:-4px}
+.stage.nocam .camz .fb{bottom:4px} /* 카메라 없이 시작한 운동: 잠깐 띄우는 알림은 그림이 아니라 그 아래 글 줄 위에 */
+.stage.camon .pmeta,.stage.camon .pcue{display:none}
+/* 카메라가 켜져 있을 때의 그림: 키 큰 화면(780px 이상)에서는 카메라 아래에 남는 높이만큼 크게 */
+.stage.camon .figb{margin-top:2px;min-height:64px}
+/* 그보다 작은 화면에서는 카메라 화면의 왼쪽 위 구석에 작은 칸으로: 인식 표시(가운데 위) · 템포 칩(왼쪽 가운데) · 큰 숫자(오른쪽) · 안내 줄(아래) 어느 것에도 가리지 않는 자리.
+   높이는 42px부터 56px(인식 표시에 닿지 않는 높이)까지. 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 42px쯤이라서: 넓히면 46px 이상) */
+@media (max-height:779px){
+  .stage.camon #pPose{display:block;position:absolute;left:26px;top:10px;width:30%;max-width:150px;z-index:2}
+  .stage.camon #pPose>.pwrap{display:block;width:-moz-fit-content;width:fit-content;background:#0d1426cc;border-radius:10px;padding:2px;text-align:left}
+  .stage.camon .figb{width:auto;height:auto;min-height:0;margin:0;border-radius:8px;overflow:visible}
+  .stage.camon .figb::after{content:"";position:absolute;inset:-4px}
+  .stage.camon .figb .pose.live{position:static;height:auto}
+  .stage.camon .figb svg.pose.live{width:86px;max-height:56px}
+  .stage.camon .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:clamp(42px,calc(30vw/var(--sr,1.54)),56px);width:auto;margin:0;border-radius:8px}
+}
+/* 키 작은 화면(아이폰 SE 등): 이름 · 원 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
+@media (max-height:700px){
+  .phead{margin-top:4px}.phead h1{font-size:22px}
+  .play .pcue{font-size:15px;margin:4px 0 0}
+  .ctrl{margin-top:12px}.ctrl .main{width:72px;height:72px}
+  .fold{padding-bottom:24px}
+}
