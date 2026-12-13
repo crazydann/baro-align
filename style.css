@@ -775,6 +775,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .camz #pBig{right:4px}
 .camz .fb{left:-4px;right:-4px}
 .stage.nocam .camz .fb{bottom:4px} /* 카메라 없이 시작한 운동: 잠깐 띄우는 알림은 그림이 아니라 그 아래 글 줄 위에 */
+.cbtn{position:relative}.cbtn::after{content:"";position:absolute;inset:-2px 0} /* 카메라 버튼(높이 40px): 누를 자리는 44px */
 .stage.camon .pmeta,.stage.camon .pcue{display:none}
 /* 카메라가 켜져 있을 때의 그림: 카메라 아래에 110px쯤 남는 화면에서는 그 남는 높이만큼 크게.
    남는 높이 = 화면 높이 − 카메라 화면(폭의 3/4) − 나머지 줄들(이름 · 카메라 버튼 · 남은 시간 · 버튼 줄). 그래서 화면 폭에 따라 문턱이 다르다:
@@ -795,7 +796,12 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .stage.camon .figb .pose.live{position:static;height:auto}
   .stage.camon .figb svg.pose.live{width:86px;max-height:52px}
   .stage.camon .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:clamp(42px,calc(30vw/var(--sr,1.54)),52px);width:auto;margin:0;border-radius:8px}
+  /* 이 배치에서는 첫 화면 안에서 줄어들 것이 없다(그림은 카메라 구석에 있고 카메라 화면은 제 크기 그대로). 그래서 화면이 모자라면(폭 375px에서 높이 628px 아래, 더 넓은 폰은 조금 더 위부터)
+     화면 높이에 가두지 않고 차례로 쌓아 스크롤한다: 가두면 카메라 화면과 카메라 버튼이 남은 시간 위로 겹친다. 다 들어가는 화면에서는 달라지는 것이 없다 */
+  .fold.oncam{max-height:none}.fold.oncam>.stage{flex:none}
 }
+/* 카메라 화면이 250px보다 낮아지는 화면(폭 374px 아래 · 높이 568px 아래): 큰 숫자 칸의 위아래 여백을 줄여 그 밑의 안내 줄에 닿지 않게 */
+@media (max-width:374px),(max-height:568px){.camz #pBig{padding:2px 12px}}
 /* 키 작은 화면(아이폰 SE 등): 이름 · 원 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
 @media (max-height:700px){
   .phead{margin-top:4px}.phead h1{font-size:22px}

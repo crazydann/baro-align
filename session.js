@@ -695,6 +695,10 @@
   const figStays = (id, lv) => !exAt(id, lv).tp && !HOLD_MOVE[moveKey(id, lv)];
   // 가만히 버티는 동작의 운동 중: 세트가 시작되고 ms가 지났을 때 그림이 끝 자세에 닿아 머무는 중인가 (시작 자세에서 d × 0.75초 숨을 고르고 a초에 간 뒤부터)
   const holdAt = (ms, tp) => ms >= (tp[3] * 0.75 + tp[0]) * 1000;
+  // 운동 중 그림의 시계(at, ms)를 남은 시간에서 셈한 지난 시간(base, ms: 1초 단위)에 맞춘다. 1.5초 넘게 어긋났을 때만 base + 0.5초로 옮긴다.
+  // 버튼으로 시작하거나 이어 가면 다음 1초 눈금까지 at이 base보다 1초까지 늦는데, 이를 어긋난 것으로 보면 그림이 한 프레임에 1초를 건너뛴다
+  // (버티기는 자세에 들어가는 한 번뿐인 움직임이 잘리고, 반복 운동은 첫 반복의 1초를 잃는다)
+  const figSync = (at, base) => (at < base - 1500 || at > base + 1500 ? base + 500 : at);
   // 운동을 소개하는 음성. 해 본 동작: 이름 · (보통·하드) 그 난이도의 반복·템포.
   // 새 동작(fresh): 반복·템포 대신 설명의 앞 두 줄(시작 자세 · 움직임)을 읽어 준다 → 긴 준비 시간에 그림을 보며 들을 수 있는 길이
   // 달라진 점(changed): 아는 동작인데 이 난이도에서 하는 법이 달라졌으면 반복·템포 대신 그 요령 한 줄
@@ -881,7 +885,7 @@
   }
 
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
-    NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, introText, isLearning, isWaiting,
+    NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okProfile, bornAt, setBirth, okGender, okLevel, okMode });
 })();

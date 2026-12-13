@@ -391,9 +391,9 @@ function animate(ts) {
   // 운동 중에는 세트가 시작될 때 처음부터 움직이고 일시정지하면 함께 멈춘다 (속도를 따라 하도록). 그 밖에는 계속 되풀이
   const dt = Math.max(0, Math.min(1000, ts - lastTs)); lastTs = ts;
   if (P && P.phase === 'work' && !P.paused) {
-    P.at = (P.at || 0) + dt;
-    const base = (P.total - P.left) * 1000; // 남은 시간과 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐, 화면 밖 시간 돌려줌) 다시 맞춘다
-    if (P.at < base - 500 || P.at > base + 1500) P.at = base + 500;
+    // 남은 시간(1초마다 줄어든다)과 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐, 화면 밖 시간 돌려줌) 다시 맞춘다 (SC.figSync).
+    // '바로 시작'을 누르거나 멈췄다 이어 가면 그림의 시계가 남은 시간보다 1초까지 늦다: 그만큼은 그대로 둔다 (그림이 한 프레임에 1초를 건너뛰지 않게)
+    P.at = SC.figSync((P.at || 0) + dt, (P.total - P.left) * 1000);
   }
   // 새 동작의 준비 시간: 그림이 시작 자세부터 절반 속도로 움직인다 (일시정지하면 함께 멈춘다)
   if (P && P.phase === 'prep' && !P.paused && isFresh()) P.pat = (P.pat || 0) + dt / 2;
@@ -428,8 +428,9 @@ function animate(ts) {
     const stay = work && SC.figStays(ex.id, ex.lv), held = stay && SC.holdAt(ms, tp);
     const [t, sg] = flip ? (Math.floor(ms / 1000) % 2 ? [1, 2] : [0, 0]) : quiet || held ? [1, 2] : cycle(ms, tp);
     // 표시(템포 칸 · 설명 한 줄)가 따르는 구간 cs: 그림과 같다. 다만 줄어든 움직임으로 그림이 멈춰 있는 운동 중의 반복 운동은
-    // 남은 시간 옆 템포 칩(updTempo)과 같은 시계를 따른다: 칩은 '돌아오기'인데 이 줄은 '멈춤'에 서 있지 않게
-    const cs = quiet && work && ex.tp ? cycle(ms, tp)[1] : sg, ph = cs === 1 || cs === 2 ? 1 : 0;
+    // 남은 시간 옆 템포 칩(updTempo)과 같은 시계를 따른다: 칩은 '돌아오기'인데 이 줄은 '멈춤'에 서 있지 않게.
+    // 이지는 템포 칩이 없다(updTempo): 따라갈 것이 없으니 멈춘 그림(끝 자세)과 같은 '② 동작'에 그대로 둔다
+    const cs = quiet && work && ex.tp && ex.lv !== 'easy' ? cycle(ms, tp)[1] : sg, ph = cs === 1 || cs === 2 ? 1 : 0;
     const key = cs + (work ? 'w' : '') + (slow ? 'h' : '') + (quiet ? 'q' : '');
     if (w.dataset.sg !== key) { // 단계 표시와 안내 문구를 동작에 맞춰 바꿈
       w.dataset.sg = key;
