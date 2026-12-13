@@ -323,7 +323,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     return dist(a.an, b.an) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && b.hip[1] - a.hip[1] > 10 && Math.abs(b.hip[0] - a.hip[0]) < 0.5 && gap > 1 && gap < 6 && Math.abs(b.c[0] - b.hip[0]) < 3 && Math.abs(b.k[0] - b.an[0]) < 2 && b.an[0] - b.an2[0] > 40; }),
   '스플릿 스쿼트: 발은 제자리, 골반이 10 이상 수직으로 내려가고 뒷무릎은 바닥에서 1~6 위, 상체는 곧게, 앞 정강이는 수직');
   // 벽 기대 앉기: 벽은 등 뒤, 골반이 벽을 따라 내려간다. 어떤 관절도 벽 안으로 들어가지 않는다.
-  //   이지·보통은 설명대로 '처음엔 높게': 무릎 104~118도(카메라 코치가 앉았다고 보는 125도 아래), 허벅지가 앞으로 비스듬히 내려간다(무릎이 골반보다 5 넘게 낮다)
+  //   이지·보통은 설명대로 '처음엔 높게': 무릎 104~118도(카메라 코치가 앉았다고 보는 140도 아래), 허벅지가 앞으로 비스듬히 내려간다(무릎이 골반보다 5 넘게 낮다)
   //   하드는 요령대로 허벅지가 바닥과 나란할 때까지: 무릎 82~100도, 정강이는 수직. 이름이 같은 동작이라(변형이 아님) 표의 hard 칸에 own을 적어 덮어쓴다
   ok(each(g => ['easy', 'normal', 'hard'].every(lv => { const a = at('wallSit', g, 0, lv), b = at('wallSit', g, 1, lv), w = b.wall, k = bend(b.hip, b.k, b.an), M = b.M, deep = lv === 'hard';
     return (M.P.props || []).some(p => p[0] === 'wall' && p[1].side === -1) && w && w[1] === -1 && Math.abs(a.hip[0] - b.hip[0]) < 1e-6 && M.lv === (deep ? 'hard' : 'easy')

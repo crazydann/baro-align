@@ -54,10 +54,11 @@ window.Coach = (() => {
     hipUp: '골반을 더 들어 일직선으로', legHigh: '다리는 골반 높이까지만', armHigh: '팔은 어깨 높이까지만',
     squat: '무릎 말고 엉덩이를 뒤로 빼요', round: '등을 곧게 펴요', sway: '골반이 옆으로 밀려요 (스웨이)',
     head: '머리를 고정해요', level: '어깨 수평을 유지해요', rotate: '몸통이 돌아가요 · 정면 유지',
-    drop: '골반이 한쪽으로 떨어져요', sitLower: '무릎 90도 가까이 더 내려가요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
+    drop: '골반이 한쪽으로 떨어져요', sitLower: '무릎을 조금 더 굽혀 앉아요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
   };
   const on = (c, k) => c ? [k] : [];
   const kneeA = (P, h, k, a) => ang(P[h], P[k], P[a]);
+  const SIT = 140;
   const RULES = {
     hipFlexor: P => ({ errs: on(lean(P.S, P.H) > 20, 'upright'), st: null }),
     bridge: P => { const a = ang(P.S, P.H, P.K); return { errs: on(dev(P.S, P.H, P.K) < -0.08, 'arch'), st: a > 160 ? 1 : a < 145 ? 0 : null }; },
@@ -96,7 +97,9 @@ window.Coach = (() => {
     },
     // 두 다리가 벌어진 각도(골반 기준)로: 아래 무릎을 굽혀 발목이 조금 떨어져 있어도 '모은 자세'로 본다
     sideAbd: P => { const a = ang(P.la, P.mH, P.ra); return { errs: [], st: a > 25 ? 1 : a < 14 ? 0 : null }; },
-    wallSit: P => ({ errs: on(kneeA(P, 'lh', 'lk', 'la') > 125 && kneeA(P, 'rh', 'rk', 'ra') > 125, 'sitLower'), st: null }),
+    // 벽 앉기로 보는 무릎 각도: SIT(140도) 아래. 설명이 '처음엔 높게, 익숙해지면 90도까지'이고 그림(이지·보통)이 107도쯤이라, 그림보다 조금 높게 앉아도 인정한다.
+    // 벽 앉기의 혈압 연구들이 강도를 무릎 각도 95~135도로 처방한다(각도가 클수록 쉽다) → 135도에 관절 인식 오차만큼 여유. 거의 선 자세(시작 자세가 152도쯤)는 인정하지 않는다
+    wallSit: P => ({ errs: on(kneeA(P, 'lh', 'lk', 'la') > SIT && kneeA(P, 'rh', 'rk', 'ra') > SIT, 'sitLower'), st: null }),
     sldl: P => {
       const h = ang(P.S, P.H, P.K) < ang(P.S, P.H, P.K2) ? ang(P.S, P.H, P.K) : ang(P.S, P.H, P.K2);
       return { errs: on(P.ear.v > 0.5 && ang(P.ear, P.S, P.H) < 135, 'round'), st: h < 120 ? 1 : h > 160 ? 0 : null };
@@ -155,7 +158,7 @@ window.Coach = (() => {
     singleLeg: { pre: upF(15), msg: '똑바로 서 주세요', fix: '한 발을 들어요',
       hold: P => lean(P.mS, P.mH) < 20 && (!seen(P.la, P.ra) || Math.abs(P.la.y - P.ra.y) > 0.12 * P.torso) },
     wallSit: { pre: upS(25), msg: '벽에 등을 대고 서 주세요', fix: '무릎을 굽혀 앉아요',
-      hold: P => lean(P.S, P.H) < 30 && ang(P.H, P.K, P.A) < 130 && P.A.y - P.H.y > 0.4 * dist(P.K, P.A) },
+      hold: P => lean(P.S, P.H) < 30 && ang(P.H, P.K, P.A) < SIT && P.A.y - P.H.y > 0.4 * dist(P.K, P.A) },
     wrist: { pre: upS(25), msg: '서서 한 팔을 앞으로 뻗어요', fix: '한 팔을 앞으로 뻗어요',
       hold: P => lean(P.S, P.H) < 30 && Math.max(Math.abs(P.lw.x - P.ls.x), Math.abs(P.rw.x - P.rs.x)) > 0.35 * P.torso },
     bridge: { pre: horiz, msg: '무릎을 세우고 누워 엉덩이를 내려요' },
