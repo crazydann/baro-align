@@ -465,10 +465,24 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // 시트: 열려 있는 동안 밑의 앱은 꺼 두고 초점을 시트로, 닫으면 연 버튼으로
   ok(/a\.inert = !\$\('#play'\)\.hidden \|\| tourOpen\(\) \|\| !\$\('#sheet'\)\.hidden;/.test(fn('function syncInert(')) && /if \(sh\.hidden\) sheetFrom = openerKey\(document\.activeElement\);/.test(fn('function openSheet(')) && /syncInert\(\);/.test(fn('function openSheet(')) && /const k = sheetFrom; sheetFrom = ''; route\(\);/.test(fn('function closeSheet(')), '시트가 열리면 밑의 앱은 inert · 초점은 시트로, 닫으면 연 버튼으로 돌아감');
   // 운동 화면 배치(style.css): 첫 화면에 가두는 줄들과, 가둘 수 없는 낮은 화면(가로로 돌린 폰)에서 푸는 줄
-  const css = require('fs').readFileSync(D + '/style.css', 'utf8'), low = (css.match(/@media \(max-height:559px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  const css = require('fs').readFileSync(D + '/style.css', 'utf8'), low = (css.match(/@media \(max-height:547px\),\(max-width:374px\) and \(max-height:559px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
   ok(/\.fold\{[^}]*max-height:calc\(100vh - var\(--top\)\)/.test(css) && /\.stage \.figb\{flex:0 1 auto;height:calc\(var\(--pw\)\/var\(--ar,1\.54\)\)/.test(css) && /#pPose,#pPose>\.pwrap\{display:contents\}/.test(css), '운동 화면: 첫 화면(.fold)은 화면 높이까지, 줄어드는 것은 그림 상자');
-  ok(/\.fold\{max-height:none\}/.test(low) && /\.fold>\.stage\{flex:none\}/.test(low) && /\.stage \.figb\{flex:none;/.test(low), '낮은 화면(높이 560px 아래)에서는 첫 화면에 가두지 않고 스크롤 (그림 위로 남은 시간·버튼이 겹치지 않게)');
+  ok(/\.fold\{max-height:none\}/.test(low) && /\.fold>\.stage\{flex:none\}/.test(low) && /\.stage \.figb\{flex:none;/.test(low), '낮은 화면(높이 548px 아래 · 폭 375px보다 좁은 폰은 560px 아래)에서는 첫 화면에 가두지 않고 스크롤 (그림 위로 남은 시간·버튼이 겹치지 않게)');
+  // 카메라 모드(.fold.cm)는 그림 아래에 카메라 버튼 줄이 더 있다: 카메라 화면이 없을 때(익히는 시간 · 카메라 끔)는 그만큼(58px) 높은 화면부터 가둔다
+  const lowCm = (css.match(/@media \(max-height:605px\),\(max-width:374px\) and \(max-height:617px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  ok(/\.fold\.cm\{max-height:none\}/.test(lowCm) && /\.fold\.cm>\.stage\{flex:none\}/.test(lowCm) && /\.fold\.cm>\.stage:not\(\.camon\) \.figb\{flex:none;/.test(lowCm) && /<div class="fold\$\{P\.camMode \? ' cm' : ''\}">/.test(app), '카메라 모드의 낮은 화면(606px 아래 · 좁은 폰은 618px 아래): 카메라 버튼 줄이 남은 시간 위로 겹치지 않게 쌓아 스크롤');
+  ok(/@media \(max-height:559px\)\{\s*\.cam\{max-height:250px\}\s*#pBig b\{font-size:56px\}\s*\}/.test(css), '낮은 화면의 카메라 화면은 250px까지 (그 위에 얹는 것들이 서로 겹치지 않는 높이)');
+  // 카메라를 켠 작은 배치(그림이 카메라 구석에): 첫 화면 안에서 줄어들 것이 없으므로 높이에 가두지 않는다 (가두면 높이 560~630px쯤에서 카메라 화면·버튼이 남은 시간 위로 겹쳤다)
+  const inset = (css.match(/@media \(max-height:764px\),\(min-width:381px\) and \(max-height:779px\),\(min-width:400px\) and \(max-height:806px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  ok(/\.stage\.camon #pPose\{display:block;position:absolute;/.test(inset) && /\.fold\.oncam\{max-height:none\}\.fold\.oncam>\.stage\{flex:none\}/.test(inset), '카메라를 켠 작은 배치에서는 첫 화면에 가두지 않음 (모자라면 차례로 쌓아 스크롤)');
+  ok(/@media \(max-width:374px\),\(max-height:568px\)\{\.camz #pBig\{padding:2px 12px\}\}/.test(css) && /\.cbtn\{position:relative\}\.cbtn::after\{content:"";position:absolute;inset:-2px 0\}/.test(css) && /\.cbtn\{[^}]*min-height:40px/.test(css), '낮은 카메라 화면: 큰 숫자 칸이 안내 줄에 닿지 않게 여백을 줄임 · 카메라 버튼(40px)의 누를 자리는 44px');
   ok(/\.pcap\.tp span>u,\.pcap\.half span>i\{visibility:hidden\}/.test(css) && /<i>\$\{n\} <b>\$\{v\}초<\/b><\/i><u aria-hidden="true">\$\{n\}<\/u>/.test(app) && !/\.pcap\.half span b\{display:none\}/.test(css), '템포 칸: 절반 속도로 초를 감춰도 칸의 폭이 그대로 (준비 → 운동에서 줄이 바뀌지 않음)');
+  // 흐름을 막거나 그림을 틀리게 만드는 줄들 (재확인에서 하나씩 망가뜨려도 시험이 모르고 지나간 것)
+  ok(/renderTop\(\); syncInert\(\); figScan\(\);/.test(fn('function route(')), '화면을 다시 그릴 때마다 syncInert (시트를 닫은 뒤 밑의 앱이 꺼진 채로 남지 않음)');
+  ok(/\$\('#sheet'\)\.hidden = true; \$\('#sheetBody'\)\.innerHTML = '';/.test(fn('function startSession(')), '운동을 시작하면 열려 있던 시트(루틴 · 운동 안내)를 닫음');
+  ok(/P\.phase = 'work'; P\.left = P\.total = h\.sec; P\.at = 0;/.test(fn('function advance(')), '세트가 시작될 때 그림의 시계를 0으로 (버티기의 들어가는 움직임 · 반복 수가 처음부터)');
+  ok(/figLive\(el, t, quiet \|\| flip \|\| stay \? 0 : Math\.floor\(ms \/ per\), side, null, quiet\)/.test(fn('function animate(')), '번갈아 하는 동작(고관절 와이퍼 · 데드버그 · 한 발 브릿지): 그림에 몇 바퀴째인지(k)를 넘겨 홀수 바퀴에 반대쪽');
+  ok(/artOn\(\) && !artBad\.has\(artKey\(id, lv\)\) && !!window\.PoseArt\.has\(/.test(fn('function artHas(')), '한 번 그리지 못한 운동은 다시 캐릭터 그림으로 청하지 않음 (artHas가 artBad를 봄)');
 }
 // 25-1) 안내 그림의 박자와 버티기 (session.js '안내 그림의 박자'): 가만히 버티는 동작은 운동 중에 한 번만 가서 끝 자세에 머문다
 {
@@ -489,7 +503,13 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/tp = SC\.figTp\(ex\.id, ex\.lv\)/.test(an) && /const stay = work && SC\.figStays\(ex\.id, ex\.lv\), held = stay && SC\.holdAt\(ms, tp\);/.test(an) && /quiet \|\| held \? \[1, 2\] : cycle\(ms, tp\)/.test(an) && !/SC\.TP0/.test(code), '화면: 그림의 박자는 SC.figTp, 버티기의 운동 중에는 끝 자세에 머묾(SC.figStays · SC.holdAt). 준비·세트 사이·익히기 화면은 지금처럼 되풀이');
   ok(/stay && cs === 2 \? ex\.cues\[2\] \|\| ex\.cues\[1\]/.test(an) && /② \$\{SC\.figStays\(ex\.id, ex\.lv\) \? '유지' : '동작'\}/.test(code), "버티는 동안의 표시: '② 유지' 칸이 켜지고, 설명 한 줄은 버틸 때 지킬 것(셋째 줄)");
   // 줄어든 움직임: 그림은 멈춘 한 장이지만 템포 칸은 남은 시간 옆 템포 칩과 같은 시계를 따른다
-  ok(/const cs = quiet && work && ex\.tp \? cycle\(ms, tp\)\[1\] : sg/.test(an) && /x\.dataset\.seg\.includes\(cs\)/.test(an), '줄어든 움직임의 운동 중: 템포 칸이 템포 칩과 같은 구간을 밝힘');
+  // 이지는 템포 칩이 없다: 멈춘 그림(끝 자세) 밑의 칸과 설명 줄도 '② 동작'에 그대로 둔다 (그림은 끝 자세인데 '① 시작 자세'가 켜지지 않게)
+  ok(/const cs = quiet && work && ex\.tp && ex\.lv !== 'easy' \? cycle\(ms, tp\)\[1\] : sg/.test(an) && /x\.dataset\.seg\.includes\(cs\)/.test(an) && /on = !!ex && !!ex\.tp && P\.lv !== 'easy'/.test(code), '줄어든 움직임의 운동 중: 템포 칸이 템포 칩과 같은 구간을 밝힘 (보통·하드. 템포 칩이 없는 이지는 그림과 같은 칸에 머묾)');
+  // 그림의 시계를 남은 시간에 맞추기(SC.figSync): 1.5초 넘게 어긋났을 때만. 버튼으로 시작하면 다음 1초 눈금까지 1초 가까이 늦는데 그건 그대로 둔다
+  { const B = 7000, f = SC.figSync;
+    ok([0, -50, -500, -950, -1000, -1499, 500, 999, 1500].every(d => f(B + d, B) === B + d), "그림의 시계: '바로 시작'·이어 가기로 1초까지 늦거나 한 눈금 앞선 것은 그대로 (그림이 건너뛰지 않음)");
+    ok(f(B - 1501, B) === B + 500 && f(B + 1501, B) === B + 500 && f(0, 20000) === 20500 && f(30000, 5000) === 5500, '그림의 시계: 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐 · 화면 밖 시간 돌려줌) 남은 시간에 맞춤');
+    ok(/P\.at = SC\.figSync\(\(P\.at \|\| 0\) \+ dt, \(P\.total - P\.left\) \* 1000\);/.test(an) && !/P\.at < base/.test(an), '화면: 운동 중 그림의 시계는 SC.figSync로 맞춤'); }
   // 난이도 설명 줄의 휴식은 지금 루틴의 값
   ok(/const restText = r => \{ const v = r\.steps\.filter\(h => h\.sets > 1\)\.map\(h => SC\.restIn\(h, r\.level\)\)/.test(code) && /LEVELS\[lv\]\.desc\.replace\(\/휴식 \\d\+초\/, rt\)/.test(code) && LV3.every(lv => /휴식 \d+초/.test(SC.LEVELS[lv].desc)), "난이도 설명 줄의 '휴식 N초'는 추천된 루틴의 세트 사이 휴식으로 바꿔 적음");
 }

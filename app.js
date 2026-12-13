@@ -1343,12 +1343,13 @@ function playLearn() {
 const RING = 2 * Math.PI * 48;
 // 운동 화면의 뼈대. 첫 화면(.fold)에 이름 · 그림(또는 카메라) · 남은 시간 · 버튼이 모두 들어온다: 그림 상자가 남는 높이만큼 줄어들어 버튼 줄이 화면 밖으로 밀리지 않는다(style.css).
 // 그림 위에는 아무것도 얹지 않는다: 템포 칩과 폰 위치 안내는 남은 시간 옆(.phase)에, 좌우 표시는 이름 줄에, '단계별 보기'는 그림 아래 줄에 둔다.
-// 카메라가 켜져 있을 때 카메라 위에 얹는 것(인식 표시 · 큰 숫자 · 템포 칩 · 안내 줄 · 카메라 버튼)은 .camz 안에서 자리를 잡는다
+// 카메라가 켜져 있을 때 카메라 위에 얹는 것(인식 표시 · 큰 숫자 · 템포 칩 · 안내 줄 · 카메라 버튼)은 .camz 안에서 자리를 잡는다.
+// 카메라 모드의 첫 화면은 .fold.cm: 카메라 버튼 줄이 한 줄 더 있어, 첫 화면에 가둘 수 있는 화면 높이가 그만큼 높다(style.css)
 function buildPlay() {
   $('#play').innerHTML = `<div class="in">
     <div class="pbar"><button class="x" id="quit">나가기</button><div class="prog" id="pProg"></div><span id="pCount"></span></div>
     <div id="pMain">
-      <div class="fold">
+      <div class="fold${P.camMode ? ' cm' : ''}">
       <div class="phead"><small id="pSub"></small><h1 id="pName"></h1></div>
       <div class="stage${P.camMode ? '' : ' nocam'}" id="pStage">
         <div class="camz">

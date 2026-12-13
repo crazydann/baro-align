@@ -809,6 +809,10 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(/앞으로/.test(c('singleLeg', 'hard')[1]) && /옆으로/.test(c('singleLeg', 'hard')[1]) && !/뒤/.test(c('singleLeg', 'hard')[1] + SC.exAt('singleLeg', 'hard').reps), '한발 밸런스 발 뻗기: 설명과 반복 안내가 그림처럼 앞·옆만 — ' + c('singleLeg', 'hard')[1]);
   ok(/반대쪽도/.test(c('hipIR').join()) && /번갈아/.test(SC.exAt('hipIR', 'easy').reps + SC.exAt('hipIR', 'normal').reps + SC.exAt('hipIR', 'hard').reps) && _.POSES.hipIR.alt === 1, "고관절 내회전: 설명과 반복 안내가 '좌우 번갈아'이고 그림도 번갈아 함(홀수 번에는 반대쪽 무릎)");
   ok(/높게/.test(c('wallSit')[1]) && !/덜 앉|더 내려/.test(bad('wallSit')), '벽 기대 앉기: 설명이 처음엔 높게 앉으라고 하므로 덜 앉은 것을 실수로 보여 주지 않음 — ' + bad('wallSit'));
+  // 벽 기대 앉기의 둘째 줄은 세 난이도가 함께 쓴다. 하드의 그림은 깊이 앉은 자세(허벅지 수평)라서 '그림처럼 높게'라고 적으면 하드에서 그림과 어긋난다
+  ok(!/그림처럼/.test(c('wallSit')[1]) && c('wallSit', 'hard')[1] === c('wallSit')[1] && _.POSES.wallSit.hard.own === 1, "벽 기대 앉기: 둘째 줄이 '그림처럼'이라고 하지 않음 (하드의 그림은 깊이 앉은 자세) — " + c('wallSit')[1]);
+  // 베어 플랭크 손 떼기: 운동 안내에서 손을 어깨에 대고 버티는 3초 동안 밝혀지는 줄은 셋째 줄(끝 자세의 줄)이다 → 그 줄이 버티는 3초를 말한다
+  ok(/^3초 버틴 뒤/.test(c('bear', 'hard')[2]) && /3초/.test(c('bear', 'hard')[1]) && SC.figTp('bear', 'hard')[1] === 3, '베어 플랭크 손 떼기: 셋째 줄이 버티는 3초부터 말함(그림이 손을 3초 떼고 있는 동안 켜지는 줄) — ' + c('bear', 'hard')[2]);
   ok(/손은 어깨 아래/.test(c('bear')[0]) && /^e/.test(String(_.POSES.bear.steps[0][2][0])), '베어 플랭크의 첫 줄(손은 어깨 아래)은 번호 점이 짚은 팔에 찍힘');
   // 캣카우: 그림의 시작 자세(A)는 등을 둥글게 만 것(보통·하드가 '둥글게 만 채 2초'를 여기서 멈춘다). 그래서 첫 줄이 '네발 자세에서 등을 둥글게 말기', 둘째 줄이 '가슴 열기'이고 번호 점 ①은 둥글게 만 등 위에
   { const J = t => { const M = _.moveOf('catCow', 'easy', 'm'); return _.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false); }, a = J(0), b = J(1), sag = j => j.r[1] - (j.hip[1] + j.c[1]) / 2; // 등 가운데가 골반–목 밑을 잇는 선보다 얼마나 아래인가(+ = 꺾임, − = 둥글게 솟음)
@@ -824,9 +828,9 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
 // 열쇠 = 운동 id(변형 동작은 id@난이도), 값 = 그 설명 첫 세 줄의 지문
 {
   const print = (id, lv) => require('crypto').createHash('sha256').update(SC.exAt(id, lv).cues.slice(0, 3).join('\n')).digest('hex').slice(0, 6);
-  const CUES = { ppt: '630168', 'ppt@hard': 'fc0159', breath9090: 'b27eb9', hipFlexor: 'bb2a56', bridge: '003162', 'bridge@hard': 'ff2cd0', reverseCrunch: '668a70', deadbug: '5c29ac', birdDog: '61617a', bear: 'dd7abf', 'bear@hard': 'dd93f1',
+  const CUES = { ppt: '630168', 'ppt@hard': 'fc0159', breath9090: 'b27eb9', hipFlexor: 'bb2a56', bridge: '003162', 'bridge@hard': 'ff2cd0', reverseCrunch: '668a70', deadbug: '5c29ac', birdDog: '61617a', bear: 'dd7abf', 'bear@hard': '36fe3d',
     plank: '8d6ba1', 'plank@hard': '7eeab9', sidePlank: 'cb26a4', 'sidePlank@hard': '099912', pallof: '3ce6cf', 'pallof@hard': '0c5ace', catCow: '1dc083', singleLeg: '523408', 'singleLeg@hard': '187cb9', splitSquat: 'fda880', proneY: 'f0e4d5',
-    openBook: '3a7567', hip9090: '89c59e', 'hip9090@hard': 'b87735', wgs: 'a4e7cc', hinge: '6c4a38', 'hinge@hard': '3f38b5', address: '928d2c', wrist: '55dcd1', sideAbd: 'fe84fc', wallSit: '72f9bb', sldl: 'a204c0', rockback: '19d8ad',
+    openBook: '3a7567', hip9090: '89c59e', 'hip9090@hard': 'b87735', wgs: 'a4e7cc', hinge: '6c4a38', 'hinge@hard': '3f38b5', address: '928d2c', wrist: '55dcd1', sideAbd: 'fe84fc', wallSit: 'ce54fe', sldl: 'a204c0', rockback: '19d8ad',
     hipIR: '007043', tRot: 'a44272', child: 'a64697' };
   const now = {}; for (const id of Object.keys(SC.EX).filter(id => !SC.EX[id].retired)) for (const lv of LVS) { const x = SC.exAt(id, lv); if (lv === 'easy' || x.variant) now[lv === 'easy' ? id : id + '@' + lv] = print(id, lv); }
   const diff = [...new Set(Object.keys(now).concat(Object.keys(CUES)))].filter(k => now[k] !== CUES[k]);
