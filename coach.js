@@ -54,10 +54,14 @@ window.Coach = (() => {
     hipUp: '골반을 더 들어 일직선으로', legHigh: '다리는 골반 높이까지만', armHigh: '팔은 어깨 높이까지만',
     squat: '무릎 말고 엉덩이를 뒤로 빼요', round: '등을 곧게 펴요', sway: '골반이 옆으로 밀려요 (스웨이)',
     head: '머리를 고정해요', level: '어깨 수평을 유지해요', rotate: '몸통이 돌아가요 · 정면 유지',
-    drop: '골반이 한쪽으로 떨어져요', sitLower: '무릎 90도 가까이 더 내려가요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
+    drop: '골반이 한쪽으로 떨어져요', sitLower: '무릎을 조금 더 굽혀 앉아요', lean: '상체가 옆으로 기울었어요', backKnee: '뒷무릎을 펴요', elbow: '팔꿈치를 펴요'
   };
+  // '버티는 자세에 아직 들어가지 않았다'는 뜻의 오류: 운동 중에만 알린다. 준비·휴식 중에는 그 자세에 들어가기 전(시작 자세: 벽에 기대 선 자세 · 무릎을 내려놓은 네발 자세)이 맞는 자세라서,
+  // 바르게 준비한 사람에게 빨간 '무릎을 조금 더 굽혀 앉아요'를 띄우지 않는다 (세트가 시작되면 바로 알린다)
+  const IN_SET = ['sitLower', 'hover'];
   const on = (c, k) => c ? [k] : [];
   const kneeA = (P, h, k, a) => ang(P[h], P[k], P[a]);
+  const SIT = 140;
   const RULES = {
     hipFlexor: P => ({ errs: on(lean(P.S, P.H) > 20, 'upright'), st: null }),
     bridge: P => { const a = ang(P.S, P.H, P.K); return { errs: on(dev(P.S, P.H, P.K) < -0.08, 'arch'), st: a > 160 ? 1 : a < 145 ? 0 : null }; },
@@ -96,7 +100,9 @@ window.Coach = (() => {
     },
     // 두 다리가 벌어진 각도(골반 기준)로: 아래 무릎을 굽혀 발목이 조금 떨어져 있어도 '모은 자세'로 본다
     sideAbd: P => { const a = ang(P.la, P.mH, P.ra); return { errs: [], st: a > 25 ? 1 : a < 14 ? 0 : null }; },
-    wallSit: P => ({ errs: on(kneeA(P, 'lh', 'lk', 'la') > 125 && kneeA(P, 'rh', 'rk', 'ra') > 125, 'sitLower'), st: null }),
+    // 벽 앉기로 보는 무릎 각도: SIT(140도) 아래. 설명이 '처음엔 높게, 익숙해지면 90도까지'이고 그림(이지·보통)이 107도쯤이라, 그림보다 조금 높게 앉아도 인정한다.
+    // 벽 앉기의 혈압 연구들이 강도를 무릎 각도 95~135도로 처방한다(각도가 클수록 쉽다) → 135도에 관절 인식 오차만큼 여유. 거의 선 자세(시작 자세가 152도쯤)는 인정하지 않는다
+    wallSit: P => ({ errs: on(kneeA(P, 'lh', 'lk', 'la') > SIT && kneeA(P, 'rh', 'rk', 'ra') > SIT, 'sitLower'), st: null }),
     sldl: P => {
       const h = ang(P.S, P.H, P.K) < ang(P.S, P.H, P.K2) ? ang(P.S, P.H, P.K) : ang(P.S, P.H, P.K2);
       return { errs: on(P.ear.v > 0.5 && ang(P.ear, P.S, P.H) < 135, 'round'), st: h < 120 ? 1 : h > 160 ? 0 : null };
@@ -155,7 +161,7 @@ window.Coach = (() => {
     singleLeg: { pre: upF(15), msg: '똑바로 서 주세요', fix: '한 발을 들어요',
       hold: P => lean(P.mS, P.mH) < 20 && (!seen(P.la, P.ra) || Math.abs(P.la.y - P.ra.y) > 0.12 * P.torso) },
     wallSit: { pre: upS(25), msg: '벽에 등을 대고 서 주세요', fix: '무릎을 굽혀 앉아요',
-      hold: P => lean(P.S, P.H) < 30 && ang(P.H, P.K, P.A) < 130 && P.A.y - P.H.y > 0.4 * dist(P.K, P.A) },
+      hold: P => lean(P.S, P.H) < 30 && ang(P.H, P.K, P.A) < SIT && P.A.y - P.H.y > 0.4 * dist(P.K, P.A) },
     wrist: { pre: upS(25), msg: '서서 한 팔을 앞으로 뻗어요', fix: '한 팔을 앞으로 뻗어요',
       hold: P => lean(P.S, P.H) < 30 && Math.max(Math.abs(P.lw.x - P.ls.x), Math.abs(P.rw.x - P.rs.x)) > 0.35 * P.torso },
     bridge: { pre: horiz, msg: '무릎을 세우고 누워 엉덩이를 내려요' },
@@ -301,7 +307,8 @@ window.Coach = (() => {
       const r = rule(P, t.ctx);
       if (r.needBase) return out({ view: v, ok, msg: BASE_MSG, ...x, start: t.on ? null : false, fix: t.on ? null : BASE_MSG }, false); // 가만히 설 때까지 기다림
       for (const k in E) t.err[k] = (t.err[k] || 0) * 0.8 + (r.errs.includes(k) ? 0.2 : 0); // 0.5초 이상 이어지는 오류만
-      const errs = Object.keys(t.err).filter(k => t.err[k] > 0.5).sort((a, b) => t.err[b] - t.err[a]);
+      const all = Object.keys(t.err).filter(k => t.err[k] > 0.5).sort((a, b) => t.err[b] - t.err[a]);
+      const errs = t.on ? all : all.filter(k => !IN_SET.includes(k)); // 알려 줄 오류 (인정 판정은 아래에서 all로: 준비 중에 걸러 낸 오류가 세트 첫머리의 인정으로 새지 않게)
       // 시작 자세 (준비 중에만): 자세 위치가 맞고, 반복 운동은 끝 위치에 가 있지 않을 것. 떨림에 깜빡이지 않게 조금 늦게 바뀐다
       let start = null;
       if (!t.on && (pz.pre || rep)) {
@@ -349,7 +356,7 @@ window.Coach = (() => {
       if (r.st !== null) t.st = r.st;
       const msg = errs.length ? E[errs[0]] : t.on && !posed ? pz.fix || pz.msg : idle ? (idle === 'pose' ? pz.msg || START_MSG : IDLE_MSG[idle]) : sg.hint ? HINT[sg.hint] : '좋아요! 그대로';
       // fix: 시작 자세가 아닐 때 무엇을 고칠지 한 줄 (준비 단계에서 화면이 msg 대신 보여 줌. 휴식 중에는 쓰지 않음)
-      return out({ view: v, ok, msg, errs: errs.map(k => E[k]), ...x, start, fix: start === false ? pz.msg || START_MSG : null, idle, ...(rep && t.on ? { good: !idle } : {}) }, sg.sig >= 2 && !errs.length && posed && moved);
+      return out({ view: v, ok, msg, errs: errs.map(k => E[k]), ...x, start, fix: start === false ? pz.msg || START_MSG : null, idle, ...(rep && t.on ? { good: !idle } : {}) }, sg.sig >= 2 && !all.length && posed && moved);
     };
     t.score = () => t.valid > 10 ? Math.round(t.good / t.valid * 100) : null;
     t.vsec = () => t.vt + pend(t.now); // 지금까지의 인정 시간 (진행 중인 반복 몫 포함)

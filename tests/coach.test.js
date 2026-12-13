@@ -49,6 +49,19 @@ ok(reps('rockback', 2) === 2, 'rockback reps = ' + reps('rockback', 2));
 { const st = f => C.RULES.sideAbd(C.build(lm(f), asp)).st; ok(st(EX.sideAbd.A) === 0 && st(EX.sideAbd.B) === 1, 'side-lying abduction up/down ' + st(EX.sideAbd.A) + '→' + st(EX.sideAbd.B)); }
 o = run('wallSit', EX.wallSit.B); ok(o.ok && o.errs.length === 0, 'wall sit at 90° → ' + o.msg);
 o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit too high → ' + o.msg);
+// 벽 앉기의 깊이: 설명이 '처음엔 높게, 익숙해지면 90도까지'라서 무릎 140도 아래면 앉은 것으로 본다(coach.js의 SIT). 거의 선 자세만 '더 굽혀 앉아요'
+// sitAt(무릎 각도): 발은 제자리, 골반은 벽을 따라 오르내리고(허벅지·정강이 길이 28), 윗몸은 골반과 함께 움직인다
+const sitAt = th => {
+  const B = EX.wallSit.B, d2 = 2 * 784 * (1 - Math.cos(th * Math.PI / 180)), y = 120 - Math.sqrt(d2 - 784), d = Math.sqrt(d2), h = Math.sqrt(784 - d2 / 4), dy = y - B.P[1];
+  const K = [96 + h * (120 - y) / d, (y + 120) / 2 - h * 28 / d], up = k => [B[k][0], B[k][1] + dy];
+  return { H: up('H'), N: up('N'), E1: up('E1'), W1: up('W1'), E2: up('E2'), W2: up('W2'), P: [82, y], K1: K, F1: [110, 120], K2: [K[0] + 2, K[1]], F2: [112, 120] };
+};
+{ const kn = f => { const u = [f.P[0] - f.K1[0], f.P[1] - f.K1[1]], v = [f.F1[0] - f.K1[0], f.F1[1] - f.K1[1]]; return Math.acos((u[0] * v[0] + u[1] * v[1]) / Math.hypot(...u) / Math.hypot(...v)) * 180 / Math.PI; };
+  ok(Math.abs(kn(sitAt(90)) - 90) < 4 && Math.abs(kn(sitAt(135)) - 135) < 4, 'sitAt builds the asked knee angle: ' + kn(sitAt(90)).toFixed(0) + '° · ' + kn(sitAt(135)).toFixed(0) + '°');
+  for (const th of [107, 120, 133]) { o = run('wallSit', sitAt(th)); ok(o.ok && o.errs.length === 0, 'wall sit at ' + th + '° (higher than 90°) is accepted → ' + o.msg); }
+  o = run('wallSit', sitAt(150)); ok(o.errs.includes(C.E.sitLower) && /굽혀/.test(C.E.sitLower) && !/90/.test(C.E.sitLower), 'wall sit at 150° (barely bent) → ' + o.msg);
+  // 기준(SIT 140도)이 시작 자세(152도쯤) 쪽으로 밀려 올라가지 않게: 143도는 아직 앉은 것이 아니다
+  o = run('wallSit', sitAt(143)); ok(o.errs.includes(C.E.sitLower), 'wall sit at 143° is not yet a sit (the limit stays near 140°) → ' + o.msg); }
 // 인식 신호: 전신이 크게 보이면 3, 멀면 '가까이', 안 보이면 0
 {
   const full = front.map(q => ({ ...q, visibility: 0.95 }));
@@ -113,6 +126,16 @@ o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit to
     t = trk('hinge', 'hard', false); o = film(t, [[LYING, 1]]); ok(o.start === false && /서/.test(o.fix), 'hinge: lying down → ' + o.fix);
     o = film(t, [[X('hinge', 'hard').A, 1]]); ok(o.start === true, 'hinge hard variant start pose ok');
     t = trk('wallSit', 'easy', false); o = film(t, [[LYING, 1]]); ok(o.start === false, 'wall sit: lying → not the start pose');
+    // 준비·휴식 중(비활성)에는 '버티는 자세에 아직 안 들어갔다'는 오류(sitLower · hover)를 알리지 않는다: 시작 자세가 맞는 자세다. 세트가 시작되면 바로 알린다
+    for (const [id, key] of [['wallSit', 'sitLower'], ['bear', 'hover']]) {
+      const p = trk(id, 'normal', false); let q = film(p, [[EX[id].A, 3]]);
+      ok(q.ok && q.start === true && !q.errs.length && q.msg === '좋아요! 그대로' && q.vt === 0, id + ': the start pose during prepare is not an error → ' + q.msg);
+      p.active = true; q = film(p, [[EX[id].A, 3]]);
+      ok(q.errs.includes(C.E[key]) && q.msg === C.E[key] && q.good === false && q.vt < 0.2, id + ': once the set starts the same pose is told → ' + q.msg + ' (' + q.vt.toFixed(1) + 's earned)');
+      p.active = false; q = film(p, [[EX[id].A, 2]]);
+      ok(!q.errs.length && q.msg === '좋아요! 그대로', id + ': resting in the start pose between sets is not an error either');
+    }
+    { const p = trk('plank', 'normal', false), q = film(p, [[{ ...EX.plank.B, P: [86, 116] }, 2]]); ok(q.errs.includes(C.E.sag), 'other posture errors are still told during prepare → ' + q.msg); }
     t = trk('hipFlexor', 'easy', false); o = film(t, [[STANDING, 1]]); ok(o.start === false && /무릎/.test(o.fix), 'hip flexor stretch: standing → ' + o.fix);
     t = trk('child', 'easy', false); o = film(t, [[EX.child.A, 1]]); ok(o.ok && o.start === null, 'no rule can judge child pose → start is null (view only)');
     t = trk('bridge', 'normal', false); o = film(t, [[EX.sidePlank.A, 0.5]], 'front'); ok(!o.ok && o.start === null, 'wrong view comes first: ' + o.msg);
@@ -172,6 +195,10 @@ o = run('wallSit', EX.wallSit.A); ok(o.errs.includes(C.E.sitLower), 'wall sit to
     // 벽 앉기: 무릎이 충분히 굽혀졌을 때만 / 한발 서기: 한 발을 들었을 때만
     const w = trk('wallSit', 'easy'); let ow = film(w, [[EX.wallSit.B, 5]]); ok(near(ow.vt, 5, 0.2), 'wall sit at 90° → ' + ow.vt.toFixed(1) + 's');
     ow = film(w, [[EX.wallSit.A, 5]]); ok(ow.vt < 6.3 && ow.good === false, 'wall sit too high adds nothing → ' + ow.msg);
+    { const wh = trk('wallSit', 'easy'); let oh = film(wh, [[sitAt(107), 5]]); ok(near(oh.vt, 5, 0.2) && oh.good === true, 'wall sit at the picture\'s height (107°) earns the time → ' + oh.vt.toFixed(1) + 's');
+      oh = film(wh, [[sitAt(133), 5]]); ok(near(oh.vt, 10, 0.3) && oh.good === true, 'a little higher than the picture (133°) still earns → ' + oh.vt.toFixed(1) + 's');
+      const wl = trk('wallSit', 'easy'); const ol = film(wl, [[sitAt(150), 5]]); ok(ol.vt < 0.5 && ol.good === false, 'barely bent (150°) earns nothing → ' + ol.vt.toFixed(1) + 's · ' + ol.msg);
+      const wm = trk('wallSit', 'easy'); const om = film(wm, [[sitAt(143), 5]]); ok(om.vt < 0.5 && om.good === false, '143° earns nothing either → ' + om.vt.toFixed(1) + 's · ' + om.msg); }
     const s1 = trk('singleLeg', 'easy'); let os = film(s1, [[EX.singleLeg.A, 5]], 'back'); ok(os.vt === 0 && os.good === false, 'both feet down earns nothing → ' + os.msg);
     os = film(s1, [[EX.singleLeg.B, 5]], 'back'); ok(near(os.vt, 5, 0.3), 'one foot up → ' + os.vt.toFixed(1) + 's');
     const sp = trk('sidePlank', 'easy'); let op = film(sp, [[EX.sidePlank.B, 5]], 'front'); ok(near(op.vt, 5, 0.2), 'side plank → ' + op.vt.toFixed(1) + 's');
