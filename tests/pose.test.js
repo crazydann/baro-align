@@ -111,6 +111,64 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   ok(JSON.stringify(c1.ctx.__calls) === JSON.stringify(c2.ctx.__calls) && (c3.ctx.__calls.fill || 0) > 20, 'k는 홀짝만 본다, 번갈지 않는 동작은 k를 무시');
 }
 
+// 5-1a) 누운 동작(ppt · breath9090 · bridge · reverseCrunch · deadbug · hipIR): 시작·끝 자세가 설명(cues)과 맞는지 숫자로 본다
+{
+  const SUP = ['ppt', 'breath9090', 'bridge', 'reverseCrunch', 'deadbug', 'hipIR'];
+  const at = (id, lv, g, t, swap, bad) => { const M = _.moveOf(id, lv, g, bad), v = new Array(_.NV); return { M, J: _.solve(M, _.vecAt(M.keys, t, v), !!swap) }; };
+  const up = (J, k) => _.FLOOR - J[k][1]; // 바닥에서의 높이
+  const dir = (a, b) => Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI, near = (a, b) => Math.abs(((a - b + 540) % 360) - 180); // a에서 b를 보는 방향(도), 두 방향의 차이
+  const turn = (A, B, p, q) => ((dir(B[p], B[q]) - dir(A[p], A[q]) + 540) % 360) - 180; // 그 마디가 A에서 B로 돈 각도(+ = 화면에서 반시계: 누운 몸의 골반이 뒤로 말림)
+  ok(SUP.every(id => LVS.every(lv => PA.has(id, lv))) && SUP.every(id => !_.moveOf(id, 'easy', 'm').st.front), '누운 동작 여섯 가지: 모든 난이도(골반 말고 한 발 떼기 · 한 발 브릿지 포함)가 옆모습으로 들어 있음');
+  ok(SUP.every(id => LVS.every(lv => { const G = PA.guide(id, lv); return G.steps.length === 3 && G.bad.length >= 1; })), '누운 동작은 모두 단계 3개 · 흔한 실수 1개 이상');
+  ok(PA.guide('ppt', 'easy').bad[0].key === 'hipLift' && PA.guide('ppt', 'hard').bad[0].key === 'arch' && PA.guide('bridge', 'easy').bad.map(b => b.key).join() === 'arch,hipUp' && PA.guide('reverseCrunch', 'easy').bad.map(b => b.key).join() === 'arch,swing' && PA.guide('deadbug', 'easy').bad[0].key === 'arch' && PA.guide('hipIR', 'easy').bad[0].key === 'rotate' && PA.guide('breath9090', 'easy').bad[0].key === 'arch', '누운 동작의 실수 이름: 허리가 뜨는 것은 코치와 같은 arch, 브릿지는 arch·hipUp, 와이퍼는 rotate, 새로 지은 것은 hipLift(엉덩이가 뜸)·swing(반동)');
+  const bad = [];
+  for (const g of GS) {
+    const R = _.RIG[g], L = R.L, B = R.B;
+    // 모두 머리가 왼쪽·발이 오른쪽으로 등을 대고 누움: 머리와 등 위쪽이 바닥에
+    for (const id of SUP) for (const lv of ['easy', 'hard']) { const J = at(id, lv, g, 0).J; if (!(J.hd[0] < J.c[0] && J.c[0] < J.hip[0] && up(J, 'hd') < 9.5 && up(J, 'c') < B.tor[4][1] + 1)) bad.push(`${id}/${lv}/${g} 누운 자세가 아님`); }
+    { // 골반 후방경사: 엉덩이·발은 제자리, 골반이 뒤로 20도 넘게 말리고, 떠 있던 허리(2 이상)가 바닥에 닿음
+      const a = at('ppt', 'easy', g, 0).J, b = at('ppt', 'easy', g, 1).J, tw = turn(a, b, 'hip', 'w'), gA = up(a, 'w') - B.tor[0][1], gB = up(b, 'w') - B.tor[0][1];
+      if (!(dist(a.hip, b.hip) < 1e-6 && dist(a.an, b.an) < 1e-6 && Math.abs(up(a, 'hip') - R.h.hip) < 1e-6 && tw > 20 && gA > 2 && Math.abs(gB) < 0.6)) bad.push(`ppt/${g} 골반 ${tw.toFixed(1)}도 · 허리 밑 ${gA.toFixed(2)} → ${gB.toFixed(2)}`);
+      if (!(up(at('ppt', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 4)) bad.push(`ppt/${g} 실수 hipLift: 엉덩이가 뜨지 않음`);
+      // 골반 말고 한 발 떼기: 허리는 처음부터 끝까지 바닥에(끝 자세의 허리 그대로), 가까운 발이 떠서 무릎·고관절 90도, 먼 발은 바닥. 홀수 번에는 먼 발
+      const M = at('ppt', 'hard', g, 0).M, h0 = at('ppt', 'hard', g, 0).J, h1 = at('ppt', 'hard', g, 1).J, hs = at('ppt', 'hard', g, 1, true).J;
+      if (!(M.alt && dist(h0.w, b.w) < 1e-6 && dist(h1.w, b.w) < 1e-6 && dist(h0.an, b.an) < 0.6 && near(dir(h1.hip, h1.k), 90) < 3 && near(dir(h1.k, h1.an), 0) < 3 && up(h1, 'an') > 25 * R.s && Math.abs(up(h1, 'an2') - R.h.ank) < 1e-6 && dist(hs.an2, h1.an) < 1e-6 && dist(hs.an, h1.an2) < 1e-6)) bad.push(`ppt/hard/${g}`);
+      if (!(up(at('ppt', 'hard', g, 1, false, 0).J, 'w') - up(h1, 'w') > 2)) bad.push(`ppt/hard/${g} 실수 arch`);
+    }
+    { // 90/90 벽 호흡: 벽이 있고, 발바닥이 벽에 닿고(발목에서 발바닥까지 3.4), 허벅지는 곧게 위·정강이는 바닥과 나란히. 내쉬면 골반이 말리고 뒤꿈치가 벽을 살짝(2.5 안쪽) 끌어내림
+      const A = at('breath9090', 'easy', g, 0), a = A.J, b = at('breath9090', 'easy', g, 1).J, wall = ((A.M.P.props || []).find(p => p[0] === 'wall') || [0, {}])[1], wx = 100 + (wall.x - 100) * R.s, tw = turn(a, b, 'hip', 'w');
+      if (!(wall.side === 1 && Math.abs(wx - a.an[0] - 3.4 * R.s) < 0.3 && Math.abs(wx - a.an2[0] - 3.4 * R.s) < 0.3 && near(dir(a.hip, a.k), 90) < 4 && near(dir(a.k, a.an), 0) < 4 && near(a.fN, 90) < 1e-6 && tw > 12 && up(a, 'r') - up(b, 'r') > 2 && dist(a.hip, b.hip) < 1e-6 && b.an[1] - a.an[1] > 0.8 && b.an[1] - a.an[1] < 2.5 && Math.abs(b.an[0] - a.an[0]) < 1e-6)) bad.push(`breath9090/${g} 골반 ${tw.toFixed(1)}도`);
+    }
+    { // 브릿지: 발과 등 위쪽은 제자리, 엉덩이가 7 이상 오르고, 끝 자세에서 어깨-골반-무릎이 한 줄(골반이 그 선에서 2 안쪽). 실수: arch = 허리가 더 솟음, hipUp = 엉덩이가 덜 올라옴
+      const a = at('bridge', 'easy', g, 0).J, b = at('bridge', 'easy', g, 1).J, off = J => ((J.k[0] - J.s[0]) * (J.hip[1] - J.s[1]) - (J.k[1] - J.s[1]) * (J.hip[0] - J.s[0])) / dist(J.s, J.k);
+      if (!(dist(a.an, b.an) < 1e-6 && dist(a.c, b.c) < 1e-6 && up(b, 'hip') - up(a, 'hip') > 7 && Math.abs(off(b)) < 2 && off(a) > 4)) bad.push(`bridge/${g} 한 줄에서 ${off(b).toFixed(2)}`);
+      const x0 = at('bridge', 'easy', g, 1, false, 0).J, x1 = at('bridge', 'easy', g, 1, false, 1).J;
+      if (!(up(x0, 'w') - up(b, 'w') > 4 && off(x0) < -3 && up(b, 'hip') - up(x1, 'hip') > 3 && off(x1) > 2.5)) bad.push(`bridge/${g} 실수`);
+    }
+    { // 리버스 크런치: 시작은 무릎·고관절 90도(발은 떠 있음), 끝은 골반이 말려 엉덩이가 살짝(3~8) 뜨고 무릎 각도는 그대로, 등 위쪽은 바닥에
+      const a = at('reverseCrunch', 'easy', g, 0).J, b = at('reverseCrunch', 'easy', g, 1).J, knee = J => near(dir(J.k, J.hip), dir(J.k, J.an)), lift = up(b, 'hip') - up(a, 'hip');
+      if (!(near(dir(a.hip, a.k), 90) < 3 && near(dir(a.k, a.an), 0) < 3 && up(a, 'an') > 25 * R.s && dist(a.c, b.c) < 1e-6 && lift > 3 && lift < 8 && turn(a, b, 'hip', 'w') > 15 && Math.abs(knee(a) - 90) < 3 && Math.abs(knee(b) - 90) < 3 && b.k[0] < a.k[0] - 5)) bad.push(`reverseCrunch/${g} 엉덩이 ${lift.toFixed(2)}`);
+      const x0 = at('reverseCrunch', 'easy', g, 1, false, 0).J, x1 = at('reverseCrunch', 'easy', g, 1, false, 1).J;
+      if (!(up(x0, 'w') - up(a, 'w') > 1.5 && up(a, 'an') - up(x0, 'an') > 10 && up(x0, 'an') > 5 && up(x1, 'hip') - up(b, 'hip') > 5 && x1.k[0] < b.k[0] - 10)) bad.push(`reverseCrunch/${g} 실수`);
+    }
+    { // 데드버그: 시작은 두 팔이 천장으로·무릎과 고관절 90도. 끝은 먼 팔이 머리 위로, 가까운 다리가 바닥 바로 위로 곧게(반대쪽 팔·다리), 나머지 팔다리와 몸통은 그대로. 홀수 번에는 반대쪽
+      const A = at('deadbug', 'easy', g, 0), a = A.J, b = at('deadbug', 'easy', g, 1).J, s = at('deadbug', 'easy', g, 1, true).J, arm = L.ua + L.fa, leg = L.th + L.sh;
+      const start = ['wr', 'wr2'].every(k => a.s[1] - a[k][1] > arm * 0.98) && [['k', 'an'], ['k2', 'an2']].every(([k, n]) => near(dir(a.hip, a[k]), 90) < 4 && near(dir(a[k], a[n]), 0) < 4);
+      const end = b.wr2[0] < b.hd[0] - 8 && up(b, 'wr2') > 3 && up(b, 'wr2') < 16 && b.an[0] - b.hip[0] > leg * 0.98 && up(b, 'an') > 4 && up(b, 'an') < 13 && up(b, 'k') > B.leg[1] + 1.5 && dist(b.wr, a.wr) < 1e-6 && dist(b.an2, a.an2) < 1e-6;
+      const still = ['hip', 'w', 'r', 'c', 'hd'].every(k => dist(a[k], b[k]) < 1e-6), other = dist(s.wr, b.wr2) < 1e-6 && dist(s.an2, b.an) < 1e-6 && dist(s.wr2, b.wr) < 1e-6 && dist(s.an, b.an2) < 1e-6;
+      const ar = [false, true].map(sw => _.arrowsOf(A.M, sw)); // 화살표 두 개(뻗는 팔·다리)가 홀수 번에도 바뀐 쪽을 따라감
+      if (!(A.M.alt && start && end && still && other && ar[0].length === 2 && ar[1].length === 2)) bad.push(`deadbug/${g} 시작 ${start} 끝 ${end} 몸통 ${still} 반대쪽 ${other} 화살표 ${ar.map(x => x.length)}`);
+      if (!(up(at('deadbug', 'easy', g, 1, false, 0).J, 'w') - up(b, 'w') > 2)) bad.push(`deadbug/${g} 실수 arch`);
+    }
+    { // 와이퍼(고관절 내회전): 발·골반은 제자리, 가까운 무릎만 넘어감 → 화면에서는 무릎이 낮아지고 다리가 짧아 보이지만(roll) 3차원 길이는 그대로. 먼 다리는 서 있음. 홀수 번에는 먼 무릎
+      const A = at('hipIR', 'easy', g, 0), a = A.J, b = at('hipIR', 'easy', g, 1).J, s = at('hipIR', 'easy', g, 1, true).J, flat = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!(A.M.alt && dist(a.an, b.an) < 1e-6 && dist(a.hip, b.hip) < 1e-6 && dist(a.k2, b.k2) < 1e-6 && (a.k[2] || 0) === 0 && b.k[1] - a.k[1] > 6 && b.k[2] > 10 && flat(b.hip, b.k) < L.th * 0.9 && Math.abs(dist(b.hip, b.k) / L.th - 1) < 1e-9 && Math.abs(dist(b.k, b.an) / L.sh - 1) < 1e-9 && b.an2[0] - b.an[0] > 8 * R.s && dist(s.k2, b.k) < 1e-6 && dist(s.k, b.k2) < 1e-6)) bad.push(`hipIR/${g}`);
+      if (!(up(at('hipIR', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 2.5)) bad.push(`hipIR/${g} 실수 rotate: 골반이 뜨지 않음`);
+    }
+  }
+  ok(!bad.length, '누운 동작의 시작·끝 자세가 설명과 맞음: 골반 말기(허리 밑 공간이 닫힘) · 벽에 댄 발 90/90 · 브릿지 한 줄 · 엉덩이 살짝 떼기 · 반대쪽 팔다리 뻗기 · 무릎만 넘기기' + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
+}
+
 // 5-2) 중간 자세(keys): 곧게 가지 않는 동작. 키를 지나가고, 키 사이가 끊기지 않고, 뼈 길이는 그대로
 {
   _.POSES.__k = { A: { hip: [100, 66], aN: [-90, -90], lN: { to: [100, 'ank'] } }, B: { hip: [100, 66], aN: [90, 90] }, keys: [[0.5, { hip: [100, 72], aN: [0, 20] }]] };
@@ -212,6 +270,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
 {
   const coach = fs.readFileSync(path.join(D, 'coach.js'), 'utf8'), E = /const E = \{([\s\S]*?)\n  \};/.exec(coach), names = E ? E[1].match(/[A-Za-z]+(?=: ')/g) : [];
   ok(names.includes('sag') && names.includes('pike') && names.includes('drop'), 'coach.js의 오류 이름을 읽음: ' + names.join());
+  names.push('hipLift', 'swing'); // 누운 동작에서 새로 지은 실수 이름(카메라 코치에 같은 실수가 없다): 엉덩이가 뜸 · 반동으로 다리를 던짐
   let bad = [], nBad = 0;
   for (const [id, lv] of COMBOS) {
     const G = PA.guide(id, lv), cues = SC.exAt(id, lv).cues;
