@@ -185,5 +185,59 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   ok(Gf.LVMUL.easy < Gf.LVMUL.normal && Gf.LVMUL.normal < Gf.LVMUL.hard && Gf.xpFor(SC.makeEntry(today, rec, resOk, 1800, 1, false)) > Gf.xpFor({ ...SC.makeEntry(today, rec, resOk, 1800, 1, false), lv: 'easy' }), '말과 같은 방향: 같은 운동이면 하드의 성장 점수가 이지보다 큼');
 }
 
+/* ---------- 21) 백업한 때(bk) · '그대로'를 고른 날(up) (v7.2): 새 상태 · 옛 버전 옮기기 · 점검 · 백업 파일 왕복 · 두 탭 합치기 ---------- */
+{
+  const f = SC.fresh(), keys = Object.keys(f);
+  ok(f.bk === 0 && f.up === '' && keys.indexOf('bk') === keys.indexOf('plan') + 1 && keys.indexOf('up') === keys.indexOf('bk') + 1 && keys.indexOf('prog') === keys.indexOf('up') + 1, "새 상태: 백업한 적 없음(bk 0), '그대로'를 고른 적 없음(up '')");
+  const t = Date.parse('2026-11-20T21:14:03'), with_ = () => Object.assign(good(), { bk: t, up: '2026-11-30' });
+  const r = read(JSON.parse(JSON.stringify(with_())));
+  ok(r && r.dropped === 0 && r.state.bk === t && r.state.up === '2026-11-30' && same(r.state, with_()), '저장본에 적힌 값은 점검을 거쳐도 그대로 (값 · 순서까지)');
+  // 옛 버전: 그 칸이 없다 → 0 · ''
+  const v6 = () => { const o = JSON.parse(JSON.stringify(good())); delete o.bk; delete o.up; delete o.mode; return o; };
+  const v1 = read({ v: 1, history: [{ date: '2025-03-01', c: 'pelvis', s: [0, 1, -1] }] }), v2 = read({ v: 2, history: [{ date: '2025-06-01', t: 5, min: 10, dur: 600, holes: [{ id: 'plank', sets: 2, sec: 40, d: 0 }], load: {} }] });
+  ok(read(v6()).state.bk === 0 && read(v6()).state.up === '' && v1.state.bk === 0 && v1.state.up === '' && v2.state.bk === 0 && v2.state.up === '' && SC.migrate({ v: 1, history: [] }).bk === 0 && SC.migrate({ v: 2, history: [] }).up === '', "v1 · v2 · v6 저장본(그 칸이 없음) → bk 0 · up ''");
+  // 엉뚱한 값
+  const X = '<img src=x onerror=alert(1)>';
+  for (const bad of [X, 'x', -5, 1e15, NaN, null, {}, [1], true, Infinity]) {
+    const b = read(Object.assign(JSON.parse(JSON.stringify(good())), { bk: bad, up: bad })).state;
+    if (b.bk !== 0 || b.up !== '' || /[<>]/.test(JSON.stringify(b))) ok(false, '엉뚱한 bk · up은 없는 것으로: ' + JSON.stringify(bad));
+  }
+  ok(read(Object.assign(JSON.parse(JSON.stringify(good())), { bk: 1234.6, up: '2026-13-45' })).state.bk === 1235 && read(Object.assign(JSON.parse(JSON.stringify(good())), { up: '2026-02-31x' })).state.up === '', '엉뚱한 값 10가지는 0 · 빈 글자로, 소수는 반올림, 날짜 모양이 아니면 버림');
+  // 백업 파일 왕복: 앱이 내보내는 모양({ app, exported, data: { ...S, bk: 내보낸 때 } })을 그대로 읽는다. 불러온 뒤 앱은 bk를 불러온 날로 다시 적는다(app.js importBackup)
+  const S0 = Object.assign(good(), { bk: 0, up: '2026-12-01' }), now = Date.parse('2026-12-12T07:40:00');
+  const file = JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S0, bk: now } }), j = JSON.parse(file), back = read(j.app === 'baro' ? j.data : j);
+  ok(back && back.dropped === 0 && back.state.bk === now && back.state.up === '2026-12-01' && same({ ...back.state, bk: 0 }, S0) && S0.bk === 0, '백업 파일 왕복: 파일에는 내보낸 때가 들어 있고 나머지는 그대로 (내보내기 전의 상태는 건드리지 않음)');
+  ok(SC.backupDue(Object.assign(back.state, { bk: Date.parse('2027-03-01T09:00:00') }), Date.parse('2027-03-01T09:00:05')) === null, '불러온 날을 백업한 날로 적으면 그날은 알리지 않음');
+  // 이어 가는 설정(예시 → 내 기록, 운동 기록 지우기)에는 들어가지 않는다: 지운 기록에는 백업할 것이 없다
+  ok(!('bk' in SC.prefsOf(with_())) && !('up' in SC.prefsOf(with_())) && Object.assign(SC.fresh(), SC.prefsOf(with_())).bk === 0, '운동 기록을 지우면 백업한 때도 처음으로');
+  // 두 탭: 어느 탭에서 했든 나중 것
+  const L = SC.laterMarks;
+  ok(same(L({ bk: 5, up: '' }, { bk: 9, up: '2026-12-01' }), { bk: 9, up: '2026-12-01' }) && same(L({ bk: 9, up: '2026-12-05' }, { bk: 5, up: '2026-12-01' }), { bk: 9, up: '2026-12-05' }) && same(L({ bk: 0, up: '' }, { bk: 0, up: '' }), { bk: 0, up: '' }) && same(L({}, { bk: t }), { bk: t, up: '' }) && same(L({ bk: 'x', up: '<b>' }, { bk: -1, up: 7 }), { bk: 0, up: '' }),
+    '두 탭 합치기: 백업한 때와 그대로를 고른 날은 나중 것 (한쪽에만 있으면 그 값, 엉뚱한 값은 없는 것으로)');
+}
+
+/* ---------- 22) 백업 알림(SC.backupDue): 내보낸 지 30일 · 그 뒤 운동 20번 · 한 번도 안 했으면 운동 20번째부터 ---------- */
+{
+  const did = e => Gf.ballsFor(e) > 0, day0 = '2026-10-01';
+  // n일 동안 매일 아침 8시에 끝낸 운동
+  const mk = (n, extra) => Object.assign(SC.fresh(), { history: Array.from({ length: n }, (_, i) => { const d = SC.shift(day0, i); return SC.makeEntry(d, rec, resOk.map(r => ({ d: r.d, form: null, reps: null })), 1800, Date.parse(d + 'T08:00:00'), false); }) }, extra);
+  const at = (d, hm = '09:00:00') => Date.parse(SC.shift(day0, d) + 'T' + hm);
+  ok(SC.BK.days === 30 && SC.BK.works === 20, '기준: 30일 · 운동 20번');
+  ok(SC.backupDue(mk(19), at(19), did) === null && same(SC.backupDue(mk(20), at(19), did), { never: true, works: 20 }) && SC.backupText(SC.backupDue(mk(20), at(19), did)) === '아직 백업한 적이 없어요', '한 번도 안 함: 운동 19번까지는 조용, 20번째부터 "아직 백업한 적이 없어요"');
+  ok(SC.backupDue(mk(40, { demo: true }), at(40), did) === null && SC.backupDue(null, at(1)) === null && SC.backupDue({ history: 'x' }, at(1)) === null && SC.backupDue(SC.fresh(), at(1)) === null, '예시 기록 · 빈 상태에는 알리지 않음');
+  // 10일째 저녁에 내보냄 → 그 뒤로 센다
+  const s = n => mk(n, { bk: at(9, '21:00:00') });
+  ok(SC.backupDue(s(10), at(9, '21:00:01'), did) === null && SC.backupDue(s(29), at(28), did) === null && same(SC.backupDue(s(29), at(28), did), null), '내보낸 직후 · 19일 뒤(운동 19번): 조용');
+  ok(same(SC.backupDue(s(30), at(29), did), { days: 20, works: 20 }) && SC.backupText(SC.backupDue(s(30), at(29), did)) === '백업한 지 20일', '그 뒤 운동 20번째(20일 뒤): "백업한 지 20일"');
+  ok(SC.backupDue(s(10), at(38), did) === null && same(SC.backupDue(s(10), at(39), did), { days: 30, works: 0 }) && same(SC.backupDue(s(12), at(45), did), { days: 36, works: 2 }), '운동이 없어도 30일이 지나면: 29일째 조용 → 30일째 "백업한 지 30일"');
+  // 내보낸 날 그 전에 끝낸 운동은 백업에 들어 있다(세지 않음), 그 뒤에 끝낸 운동은 센다
+  const same_ = mk(10, { bk: at(9, '07:00:00') });
+  ok(SC.backupDue(mk(30, { bk: at(9, '07:00:00') }), at(29), did).works === 21 && SC.backupDue(mk(30, { bk: at(9, '09:00:00') }), at(29), did).works === 20 && SC.backupDue(same_, at(9, '12:00:00'), did) === null, '내보낸 날의 운동: 내보내기 전에 끝낸 것은 세지 않고 뒤에 끝낸 것은 센다');
+  // 운동으로 치지 않는 기록(전부 건너뜀)은 세지 않는다
+  const skipped = mk(25); skipped.history.slice(0, 8).forEach(e => e.holes.forEach(h => { h.d = 2; h.skip = true; }));
+  ok(SC.backupDue(skipped, at(25), did) === null && SC.backupDue(skipped, at(25)) === null && SC.backupDue(mk(25), at(25)).works === 25, '전부 건너뛴 기록은 운동으로 세지 않음 (기준을 안 넘겨도 끝낸 동작이 있는 기록만)');
+  ok(SC.backupText(null) === '' && !/[×%]/.test(SC.backupText({ days: 31, works: 3 }) + SC.backupText({ never: true })), '알릴 것이 없으면 빈 글자');
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
 process.exit(fail ? 1 : 0);

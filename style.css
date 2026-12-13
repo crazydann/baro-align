@@ -706,6 +706,41 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .resd .bm{margin-top:12px}
 .resd .bm .dim{font-size:13px}
 @media (prefers-reduced-motion:reduce){.resd summary::after,.whyd summary::after{transition:none}}
+/* 기록 탭(v7.2): 펼쳐진 카드는 정렬 지수 추세 · 바로 투어 · 숫자 셋 · 최근 운동 · 최근 4주. 나머지는 접힌 '자세한 기록'과 설정의 접힌 '기록 관리'에 */
+/* 정렬 지수 카드: 가장 최근 체크의 세 가지 점수(홈의 큰 카드에 있던 것)와 다음 체크 날짜 */
+.sub3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:15px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.sub3 small{font-size:13px;font-weight:600;color:var(--soft);white-space:nowrap}
+.gw.sco{margin-top:6px}
+.gw.sco b{font-size:14px;font-variant-numeric:tabular-nums}
+.ckrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:14px}
+.ckrow span{font-size:13px;color:var(--soft)}
+.how{margin-top:4px}
+.how summary{min-height:0;padding:12px 0} /* 누르는 자리 44px */
+/* 카드 안의 접힌 줄: 최근 운동의 '더 보기' · 설정의 '기록 관리 · 백업 · 지우기' */
+.fold2{border-top:1px solid var(--line)}
+.fold2 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-size:15px;font-weight:700}
+.fold2 summary::-webkit-details-marker{display:none}
+.fold2 summary::after{content:"";flex:none;width:8px;height:8px;border-right:2.5px solid var(--soft);border-bottom:2.5px solid var(--soft);transform:rotate(45deg);margin:-4px 5px 0 0;transition:transform .2s}
+.fold2[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.fold2 .o,.fold2[open] .c{display:none}
+.fold2[open] .o{display:inline}
+.card>.fold2:last-child{margin-bottom:-10px} /* 접힌 줄이 카드의 마지막이면 아래 여백을 줄인다 (줄 높이 48px이 여백 노릇을 한다) */
+.card>.fold2[open]:last-child{margin-bottom:0}
+.rounds+.fold2{margin-top:0}
+/* 접힌 '자세한 기록': 도감과 같은 한 줄(.libd). 펼치면 목적별 비중 · 단련 부위 · 자세 점수 추세 · 동작별 기록이 차례로 */
+.std[open] .stb{padding:0 18px 18px}
+.stb section+section{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.stb h3{font-size:16px;margin-bottom:10px}
+.stb .note{margin-top:0}
+.stb .gw{margin-top:0}
+.stb .bmb{grid-template-columns:minmax(0,1fr);gap:12px} /* 몸 지도 아래에 막대: 나란히 두면 막대 칸이 30px쯤밖에 안 남는다 */
+.stb .bmb .body{max-width:170px;margin:0 auto}
+.set>.btn,.set .acts .btn{flex:none;white-space:nowrap} /* 좁은 화면에서 '되돌리기' · '지우기'가 두 줄로 갈리지 않게 (글 쪽이 줄을 바꾼다) */
+/* 결과 화면의 조용한 한 줄: 백업한 지 오래됐을 때. 줄 전체가 버튼(누르는 자리 44px) */
+.bkn{display:block;width:100%;min-height:44px;margin-top:10px;padding:8px 0;font-size:14px;line-height:1.45;color:#a9b6cf;text-align:left}
+.bkn u{color:var(--vial);font-weight:700;text-underline-offset:3px}
+.bkn:disabled{cursor:default}
+@media (prefers-reduced-motion:reduce){.fold2 summary::after{transition:none}}
 /* v7 캐릭터 그림: 막대 그림(svg.pose)이 있던 자리에 놓이는 캔버스. 상자 크기는 여기서 정하고, 그림 쪽이 그 크기에 맞춰 그린다
    작은 그림은 막대 그림과 같은 200:130. 큰 그림은 그 운동에 맞는 비율(--ar)로, 운동 안내에서는 화면 높이의 44%까지 */
 canvas.pose{display:block;aspect-ratio:200/130}

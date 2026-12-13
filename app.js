@@ -109,11 +109,13 @@ function mergeExt(raw) {
   const golf = tourOpen() || !E.golf ? S.golf : E.golf;
   // 끊긴 운동의 임시 기록: 이 탭이 운동 중이면 이 탭 것, 아니면 그쪽 것을 그대로 둔다(그쪽 탭이 운동 중일 수 있다). 이 탭이 방금 지운 제 것이 되살아나지는 않게
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
+  const marks = SC.laterMarks(S, E); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
   delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode);
   S = Object.assign(E, prefs, { notified: S.notified, prog: S.prog }, golf ? { golf } : {});
   if (draft) S.draft = draft; else delete S.draft;
   if (tip) S.tip = tip; else delete S.tip;
+  Object.assign(S, marks);
   recCache = null;
 }
 // 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
@@ -632,6 +634,28 @@ async function saveFile(name, text, type) {
     return true;
   } catch (e) { return false; }
 }
+// 파일을 기기 밖으로 보낸다(v7.2). 공유 시트를 쓸 수 있으면 그쪽으로(파일 앱에 저장 · AirDrop · 나에게 메일), 아니면 지금까지의 내려받기 링크로. 둘 다 하지는 않는다.
+//   홈 화면에 설치한 앱에서는 내려받기 링크가 잘 듣지 않는 기기가 있어 공유 시트가 먼저다. 공유할 수 있는 파일인지는 브라우저가 정한다(canShare)
+//   돌려주는 값: 'shared' 공유 시트로 보냄 · 'saved' 내려받기 링크 · 'cancel' 공유 시트를 그냥 닫음(오류가 아니다: 아무것도 하지 않는다) · 'fail' 어느 쪽도 안 됨
+//   공유 시트가 닫힘 말고 다른 까닭으로 안 열리면(권한 · 형식) 아무것도 보내지 않은 것이므로 내려받기 링크로 넘어간다
+async function sendFile(name, text, type) {
+  let file = null;
+  try { file = new File([text], name, { type }); if (!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] }))) file = null; } catch (e) { file = null; }
+  if (file) {
+    try { await navigator.share({ files: [file] }); return 'shared'; }
+    catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+  }
+  return (await saveFile(name, text, type)) ? 'saved' : 'fail';
+}
+// 기록 백업 내보내기 (설정의 '내보내기'와 결과 화면의 한 줄이 함께 쓴다). 내보냈으면 그때를 적어 둔다(S.bk): 백업 파일에도 같은 값이 들어간다.
+//   공유 시트를 그냥 닫았으면 적지 않는다. 돌려주는 값은 sendFile과 같고, 예시 기록이면 'none'
+async function exportBackup() {
+  if (S.demo) return 'none';
+  const now = Date.now(), how = await sendFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S, bk: now } }), 'application/json');
+  if (how === 'shared' || how === 'saved') { S.bk = now; save(); }
+  return how;
+}
+const SENT = { shared: '내보냈어요', saved: '내보냈어요', fail: '이 화면에선 저장할 수 없어요', none: '아직 내 기록이 없어요' }; // 버튼에 적는 결과 ('cancel'은 그대로 둔다)
 
 /* ---------- 온/오프라인 ---------- */
 let offlineReady = 'checking';
@@ -690,7 +714,9 @@ const learnBtn = (pl, from) => (!pl.extra ? '' : `<button class="xtra" data-lear
 // 여기서 바로 되돌릴 수도 있다(설정의 그 칸은 기록 탭의 한참 아래에 있다). '확인'을 누르거나, 되돌리거나, 설정에서 직접 고르면 사라진다
 const tipNote = () => (S.tip === 'mode' && !S.demo ? `<div class="tipn" role="status"><p><b>동작 가짓수를 줄였어요</b>쉬운 기본 동작 몇 가지를 반복해요. 나중에 바꾸려면 기록 탭 설정의 '동작 구성'에서 골라요.</p><div class="tipb"><button class="btn ghost" id="tipFull">일반으로 되돌리기</button><button class="btn ghost" id="tipOk">확인</button></div></div>` : '');
 // 홈의 한 번 보는 알림이 놓이는 자리(v7.2): 시간·난이도 칸과 루틴 카드 사이. 한 번에 하나만 보여 주고, 알림마다 제 버튼으로 닫는다
-const homeNote = () => tipNote();
+// 쉬워졌을 때 다음 단계를 권하는 알림(v7.2, 규칙과 글은 session.js의 '쉬워지면 한 번 알리기'): 올리기(난이도 또는 동작 구성을 바꾸고 그 동작들의 시간 조절을 처음으로) · 그대로(4주 동안 다시 묻지 않는다)
+const upNote = () => { const o = SC.levelUp(S, today()); if (!o) return ''; const t = SC.upText(o, S.mode); return `<div class="tipn" role="status"><p><b>${t.head}</b>${t.ask} ${t.more}.</p><div class="tipb"><button class="btn ghost" id="upYes">${t.yes}</button><button class="btn ghost" id="upNo">${t.no}</button></div></div>`; };
+const homeNote = () => tipNote() || upNote();
 // 난이도 3칸 선택: 홈·루틴 시트·운동 안내 어디서 바꿔도 같은 설정(S.level)이 바뀐다
 const lvSeg = (extra = '') => `<div class="seg lv" role="radiogroup" aria-label="난이도">${SC.LEVEL_KEYS.map(l => `<button ${rad(l === S.level)} data-lv="${l}"${extra}>${LEVELS[l].name}</button>`).join('')}</div>`;
 // 난이도 설명 한 줄: 무엇이 달라지는지 + 바로 투어 성장이 빠른지 느린지(SC.growText: golf.js의 LVMUL 숫자를 말로. 보통은 적지 않는다)
@@ -924,6 +950,14 @@ function tourCard() {
   const rs = Golf.resumeOf(t.round); // 투어 홈의 '이어하기 · N번 홀'과 같은 값 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
   return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${rs ? (rs.done ? '라운드 결과 보기' : `${rs.hole}번 홀 이어하기`) : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
 }
+// 기록 탭 (v7.2): 펼쳐진 채로 보이는 것은 '어떻게 하고 있나' — 정렬 지수 추세(세 가지 점수 · 다음 체크) · 바로 투어 · 숫자 셋 · 최근 운동(세 줄, 그다음은 '더 보기') · 최근 4주.
+//   그 아래 접힌 한 줄 '자세한 기록'에 목적별 비중 · 단련 부위(0분인 부위는 뺀다) · 자세 점수 추세 · 동작별 기록.
+//   설정에는 자주 바꾸는 것만 두고, 기록을 내보내고 지우는 줄은 접힌 '기록 관리 · 백업 · 지우기'에. 차례는 그대로 설정 → 맺음말 → 도감(맨 끝, 접힌 채)
+// 접힌 줄을 펼쳤는지(stOpen)는 탭을 새로 열 때 잊는다(route). 같은 탭 안에서 다시 그릴 때(시트를 닫음 · 출생 연도)는 펼친 그대로
+let stOpen = {};
+const stFold = (k, force) => `data-st="${k}"${stOpen[k] || force ? ' open' : ''}`;
+// 설정의 '기록 백업' 줄 아래 작은 글: 마지막으로 내보내거나 불러온 날 (없으면 적지 않는다)
+const bkLine = () => (S.bk && !S.demo ? `마지막 백업 ${md(ymd(new Date(S.bk)))}` : '');
 function statsView() {
   const wk = regionLoad(ago(6), today()), prev = regionLoad(ago(13), ago(7));
   const maxR = Math.max(1, ...Object.values(wk), ...Object.values(prev));
@@ -941,11 +975,17 @@ function statsView() {
   const start = -27 - ((dayOff(-27).getDay() + 6) % 7), cells = [];
   for (let i = start; i <= 0; i++) { const d = dayOff(i), k = ymd(d); cells.push(`<div class="${byDate[k] || ''}${i === 0 ? ' today' : ''}">${d.getDate()}</div>`); }
   const ch = S.checks.slice(-8);
+  // 가장 최근 체크의 세 가지 점수와 처음 체크보다 달라진 만큼, 다음 체크 날짜 (v7.2: 홈의 큰 카드에 있던 것. 홈에는 수평계 한 줄만 남았다)
+  const c = lastCheck(), sc = SC.checkScores(c), first = S.checks[0], idx = SC.alignIndex(c), d0 = first && first !== c ? SC.alignIndex(first) : null;
+  const round = h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; };
+  const rounds = recent.slice().reverse(), used = Object.keys(REGIONS).filter(r => Math.round((wk[r] || 0) / 60) || Math.round((prev[r] || 0) / 60)); // 두 주 모두 0분인 부위는 줄을 만들지 않는다
   return `<h1 style="margin-top:14px">기록</h1>
   <section class="card"><h2>정렬 지수 추세</h2>
   ${ch.length ? `<div class="trend">${ch.map(c => { const v = SC.alignIndex(c), s = SC.checkScores(c); return `<div><b>${v}</b><span class="tri">${GKEYS.map(g => `<i class="${g}" style="height:${s[g] || 0}%"></i>`).join('')}</span><small>${md(c.date)}</small></div>`; }).join('')}</div>
-  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
-  <button class="btn ghost" data-check style="margin-top:12px">주간 체크하기</button>
+  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>
+  <h3 class="sub3">최근 체크 ${md(c.date)}${d0 != null ? `<small>처음(${md(first.date)})보다 ${idx >= d0 ? '+' : ''}${idx - d0}</small>` : ''}</h3>
+  <div class="gw sco">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div>` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
+  <div class="ckrow"><button class="btn ghost" data-check>주간 체크하기</button>${c ? `<span>${checkDue() ? '이번 주 체크가 아직이에요' : `다음 체크 ${md(SC.shift(c.date, 7))}`}</span>` : ''}</div>
   <details class="how"><summary>정렬 지수는 어떻게 계산하나요?</summary><p>주간 체크 세 가지(벽 테스트 = 골반 정렬, 앉아서 회전 = 유연성, 골반 말고 플랭크 = 하체·코어)를 각각 좋음 90 · 보통 65 · 부족 35점으로 바꿔 평균 낸 값이에요. 자가 체크라 대략적인 추세로 봐 주세요.</p></details>
   </section>
   ${tourCard()}
@@ -954,41 +994,46 @@ function statsView() {
     <div><b>${S.history.filter(didWork).length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
-  <section class="card"><h2>목적별 비중 · 이번 주</h2>
-  ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
-  </section>
-  <section class="card"><h2>단련 부위 · 이번 주 vs 지난주</h2>
-  <div class="bm bmb">${bodyMap(wk)}<div class="bars rg">${Object.keys(REGIONS).map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
-    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>
-  </section>
-  <section class="card"><h2>자세 점수 추세</h2>
-  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
-  </section>
   <section class="card"><h2>최근 운동</h2>
-  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
-  </section>
-  <section class="card"><h2>운동별 기록</h2>
-  <div class="scroll"><table class="extbl"><thead><tr><th>운동</th><th>횟수</th><th>시간</th><th>최고<br>자세</th></tr></thead>
-  <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td></tr>`).join('')}</tbody></table></div>
+  <div class="rounds">${rounds.slice(0, 3).map(round).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
+  ${rounds.length > 3 ? `<details class="fold2" ${stFold('more')}><summary><span class="c">더 보기</span><span class="o">접기</span></summary><div class="rounds">${rounds.slice(3).map(round).join('')}</div></details>` : ''}
   </section>
   <section class="card"><h2>최근 4주</h2>
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   </section>
+  <details class="card libd std" ${stFold('det')}><summary><h2>자세한 기록</h2></summary><div class="stb">
+  <section><h3>목적별 비중 · 이번 주</h3>
+  ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
+  </section>
+  <section><h3>단련 부위 · 이번 주 vs 지난주</h3>
+  ${used.length ? `<div class="bm bmb">${bodyMap(wk)}<div class="bars rg">${used.map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
+    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>` : '<p class="note">최근 2주 기록이 없어요.</p>'}
+  </section>
+  <section><h3>자세 점수 추세</h3>
+  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
+  </section>
+  <section><h3>동작별 기록</h3>
+  ${perRows.length ? `<div class="scroll"><table class="extbl"><thead><tr><th>동작</th><th>횟수</th><th>시간</th><th>최고<br>자세</th></tr></thead>
+  <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 운동 기록이 없어요.</p>'}
+  </section>
+  </div></details>
   <section class="card"><h2>설정</h2>
   <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">${S.mode === 'simple' && (S.profile.ch || []).some(c => c.until > today()) ? '다음 주 월요일부터 반영해요 · 이번 주 루틴은 그대로' : '나이에 맞춘 목표 비중'}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
-  <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
   <div class="set"><span>음성 안내</span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내"></button></div>
+  <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
+  <details class="fold2 mng" ${stFold('mng', hasLost() || saveBad)}><summary>기록 관리 · 백업 · 지우기</summary>
   <div class="set"><span>오프라인 사용<small class="st">${{ ready: '준비 완료 · 인터넷 없이 카메라 코치까지 가능', partial: '앱은 준비됨 · 자세 인식 모델 받는 중', pending: '처음 열 때 저장 중', checking: '확인 중', unsupported: '이 화면에선 지원 안 됨 (설치한 앱에서 가능)' }[offlineReady]}</small></span></div>
-  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
   <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
   <div class="set"><span>바로 투어 처음부터<small class="st">코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
+  </details>
   </section>
   <p class="note">기록과 영상은 이 기기에만 남아요.</p>
   ${libSection()}`;
@@ -1067,6 +1112,7 @@ function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
   if (v.dataset.r !== r) libOpen = false; // 탭을 새로 열면 도감은 접힌 채로
+  if (v.dataset.r !== r) stOpen = {};     // 기록 탭의 접힌 줄(자세한 기록 · 더 보기 · 기록 관리)도
   let html;
   try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
   v.innerHTML = html;
@@ -1610,7 +1656,8 @@ function updBig() {
 
 /* 결과 */
 // 결과 화면에 한 줄로 보이는 조용한 알림의 자리(v7.2): 홈으로 버튼 바로 위. 한 번에 한 줄만 (백업한 지 오래됐을 때의 알림이 여기에 온다)
-const resultNote = () => '';
+//   백업한 지 30일이 지났거나 그 뒤로 운동을 20번 했을 때(한 번도 안 했으면 운동 20번째부터): '백업한 지 N일 · 내보내기'. 줄 전체가 버튼이고 누르면 바로 내보낸다(SC.backupDue · exportBackup)
+const resultNote = () => { const b = SC.backupDue(S, Date.now(), didWork); return b ? `<button class="bkn" id="bkNow">${SC.backupText(b)} · <u>내보내기</u></button>` : ''; };
 // v7.2: 첫 화면에 운동 시간 · 완료 · 연속(카메라 모드면 카메라 인정) · 바로 투어 두 줄 · 홈으로가 다 들어온다. 나머지는 그 아래 접힌 '오늘 운동 자세히'에.
 //   투어 카드 두 줄: 받은 것 / 어느 목적의 운동이 어느 능력치가 됐는지(v6.1의 약속) + 라운드 하러 가기. 운동 점수와 난이도 배율은 투어 안에서 본다
 //   체감으로 다음 시간이 달라진 동작은 배율 대신 한 문장으로(SC.adjustText). 다음 운동 일정은 홈에 있어 여기서는 뺐다. 주간 체크는 할 때가 됐을 때만
@@ -1666,6 +1713,7 @@ document.addEventListener('click', async e => {
   }
   if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); figRefresh(); return; } // 안내 캐릭터도 바로 바뀐다 (펼쳐 둔 도감)
   if (d.mode) { // 동작 구성 바꾸기: 추천을 새로 짠다(홈으로 가면 바로 그 구성). 직접 골랐으니 '단순으로 바뀌었어요' 알림도 거둔다
+    if (S.mode === 'full' && okMode(d.mode) === 'simple') SC.keepUp(S, today()); // 일반에서 단순으로 직접 돌아왔다: '일반 구성으로 넓혀 볼까요?'는 4주 동안 묻지 않는다 (v7.2)
     S.mode = okMode(d.mode); delete S.tip; save(); recCache = null; pickRadio(t);
     const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
     if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
@@ -1714,6 +1762,14 @@ document.addEventListener('click', async e => {
     case 'warnOk': if (lost) lostSeen = true; notice = ''; renderTop(); break;
     case 'tipOk': delete S.tip; save(); route(); break;
     case 'tipFull': S.mode = 'full'; delete S.tip; save(); recCache = null; announce(`${MODES.full.name} · ${MODES.full.desc}`); route(); break; // 알림에서 바로 예전 구성으로
+    case 'upYes': { // 쉬워졌어요 → 올리기: 난이도(또는 동작 구성)를 바꾸고 그 동작들의 시간 조절을 처음으로. 초점은 바뀐 난이도 칸으로
+      const o = SC.levelUp(S, today()); if (!o) { route(); break; }
+      SC.takeUp(S, o); save(); recCache = null;
+      announce(o.kind === 'level' ? `${LEVELS[S.level].name} · ${lvDesc(S.level)}` : `${MODES[S.mode].name} · ${MODES[S.mode].desc}`); route();
+      const b = $('#view .seg.lv .on'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
+      break;
+    }
+    case 'upNo': SC.keepUp(S, today()); save(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
     case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
@@ -1752,10 +1808,11 @@ document.addEventListener('click', async e => {
     case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
     case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
     case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); say('음성 안내를 켰어요'); break;
-    case 'backupOut': {
-      if (S.demo) { t.textContent = '아직 내 기록이 없어요'; break; }
-      const ok = await saveFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date().toISOString(), data: S }), 'application/json');
-      t.textContent = ok ? '저장했어요' : '이 화면에선 저장할 수 없어요';
+    case 'backupOut': case 'bkNow': { // 설정의 '내보내기' · 결과 화면의 백업 한 줄(bkNow: 내보내고 나면 그 줄은 결과만 알리고 더 눌리지 않는다)
+      const how = await exportBackup();
+      if (!SENT[how]) break; // 공유 시트를 그냥 닫음: 그대로
+      if (t.id === 'bkNow') { const done = how === 'shared' || how === 'saved'; t.disabled = done; t.textContent = done ? '백업을 내보냈어요' : SENT[how]; }
+      else { t.textContent = SENT[how]; const el = $('#bkD'); if (el) el.textContent = bkLine(); }
       break;
     }
     case 'resetProg': S.prog = {}; save(); t.textContent = '되돌렸어요'; break;
@@ -1776,8 +1833,8 @@ document.addEventListener('click', async e => {
       break;
     case 'lostOut': {
       let raw = null; try { raw = localStorage.getItem(LOST_KEY); } catch (e) {}
-      const ok = raw != null && await saveFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
-      t.textContent = ok ? '저장했어요' : '이 화면에선 저장할 수 없어요';
+      const how = raw == null ? 'fail' : await sendFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
+      if (SENT[how]) t.textContent = SENT[how];
       break;
     }
     case 'lostDel':
@@ -1807,6 +1864,7 @@ async function importBackup(file, input) {
     if (!m.profile.gender) m.profile.gender = prev.profile.gender; // 백업에 캐릭터가 없으면 지금 것
     SC.importMode(m, d, prev); // 동작 구성이 없는 옛 백업: 지금 고른 구성 그대로. 알림은 결과가 단순일 때만(처음 쓰는 기기라면 단순으로 바뀌었다고 알린다)
     m.demo = false; delete m.draft;
+    m.bk = Date.now(); // 불러온 파일이 곧 오늘의 백업이다 (결과 화면의 '백업한 지 N일'은 오늘부터 센다)
     S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
     try { homeView(); statsView(); } finally { dry = false; }
     save(); route();
@@ -1825,6 +1883,8 @@ document.addEventListener('toggle', e => {
 }, true);
 // 루틴 시트의 접힌 줄(난이도 · 카메라 코치 / 이렇게 짠 이유)을 펼쳤는지 기억해 둔다: 시트 안에서 다시 그려도 펼친 그대로 (routineSheet)
 document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.sh) shOpen[d.dataset.sh] = d.open; }, true);
+// 기록 탭의 접힌 줄도 같다: 같은 탭 안에서 다시 그릴 때 펼친 그대로 (statsView)
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.st) stOpen[d.dataset.st] = d.open; }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   // 3칸 선택은 화살표로 옮기고, 옮기면 바로 선택된다 (라디오 버튼과 같은 조작)
