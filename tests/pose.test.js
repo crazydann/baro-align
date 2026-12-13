@@ -532,9 +532,28 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
     if (!gl.length || gl.length > 5 || gl.some(x => !(x.w >= 1 && x.w <= 3) || x.p.some(v => v !== v)) || Math.max(...gl.map(x => x.w)) !== Math.max(...Object.values(SC.EX[id].mus))) mk.push(`${id}/${lv}/${g} 빛 ${gl.length}`);
   }
   ok(!mk.length, '표시: 화살표는 2개까지이고 그림 안에, 힘 주는 부위의 빛은 mus의 무게대로(5개까지)' + (mk.length ? ' ✗ ' + mk.slice(0, 6).join(' | ') : ''));
+  // 장면: 매트는 벽 앞에서 끝나고(벽 밑으로 파고들지 않음) 디딘 발·누운 몸은 그 매트 위에. 실수 자세의 ✕는 그림 안에
+  let sc = [], walls = 0;
+  for (const [id, lv] of COMBOS) for (const g of GS) for (const kind of ['live', 'thumb']) {
+    const M = _.moveOf(id, lv, g), a = PA.aspect(id, lv, kind), W = kind === 'live' ? 390 : 86, H = W / a, V = _.viewOf(M, W, H, kind), wall = (M.P.props || []).find(p => p[0] === 'wall');
+    if (!(V.m1 - V.m0 > 30)) sc.push(`${id}/${lv}/${g}/${kind} 매트 폭 ${(V.m1 - V.m0).toFixed(1)}`);
+    if (!wall) continue; walls++;
+    const wx = 100 + (wall[1].x - 100) * M.R.s, J = _.solve(M, _.vecAt(M.keys, 1, new Array(_.NV)), false), on = ['an', 'an2'].filter(k => _.FLOOR - J.q[k][1] < 5).concat(_.FLOOR - J.q.hip[1] < 9 ? ['hip'] : []);
+    if (wall[1].side < 0 ? !(V.m0 > wx + 2 && V.m0 < wx + 4) : !(V.m1 < wx - 2 && V.m1 > wx - 4)) sc.push(`${id}/${lv}/${g}/${kind} 매트가 벽을 넘음`);
+    if (!on.every(k => J[k][0] > V.m0 + 2 && J[k][0] < V.m1 - 2)) sc.push(`${id}/${lv}/${g}/${kind} 매트 밖 ${on.join()}`);
+  }
+  for (const [id, lv] of COMBOS) for (const g of GS) PA.guide(id, lv).bad.forEach((b, i) => {
+    const M = _.moveOf(id, lv, g, i), J = _.solve(M, M.keys[0].v, false), red = _.at(J, M.bad.red), q = _.at(J, M.bad.x) || [red[0], red[1] - 11], W = 390, H = W / PA.aspect(id, lv, 'live'), V = _.viewOf(M, W, H, 'live'), x = V.ox + q[0] * V.s, y = V.oy + q[1] * V.s;
+    if (!(x > 12 && x < W - 12 && y > 12 && y < H - 12)) sc.push(`${id}/${lv}/${g} 실수 ${i}의 ✕가 그림 밖 (${x.toFixed(0)}, ${y.toFixed(0)})`);
+  });
+  ok(!sc.length && walls >= 12, `장면: 벽이 있는 동작(${walls}장)의 매트는 벽 앞에서 끝나고 디딘 발·엉덩이는 매트 위, 실수 자세의 ✕는 그림 안(가장자리에서 12px 넘게)` + (sc.length ? ' ✗ ' + sc.slice(0, 6).join(' | ') : ''));
+  { // 작은 그림의 매트: 옆모습은 얇은 줄(roundRect), 바닥이 펼쳐진 앞·뒷모습은 사다리꼴
+    const T = id => { const cv = fakeCanvas(86, 56); PA.paint(cv, { id, kind: 'thumb' }, 1); return cv.ctx.__calls; }, a = T('bridge'), b = T('openBook'), c2 = T('hip9090');
+    ok(!a.arcTo && a.roundRect >= 1 && b.arcTo === 4 && c2.arcTo === 4, '작은 그림의 매트: 옆모습은 얇은 줄, 바닥이 위아래로 펼쳐진 앞모습은 사다리꼴');
+  }
 }
 
-// 7) 비율·안내 자료·캐시 비우기
+// 10) 비율·안내 자료·캐시 비우기
 {
   ok(IDS.every(id => PA.aspect(id, 'easy', 'thumb') === 200 / 130) && PA.aspect('nope', 'easy', 'thumb') === 200 / 130 && PA.aspect() === 200 / 130, 'thumb 비율은 언제나 200/130 (없는 운동도)');
   const asp = COMBOS.map(([id, lv]) => [id + '/' + lv, PA.aspect(id, lv, 'live')]);
