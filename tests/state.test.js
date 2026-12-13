@@ -1,0 +1,102 @@
+// 기록(저장 상태) 테스트: node tests/state.test.js
+// 운동 기록 만들기·카메라 인정 비율, 옛 버전 옮기기, 저장본·백업 점검(잘못된 파일·태그가 든 글자), 끊긴 운동 되살리기, 기록 → 투어 지급
+global.window = {};
+const D = require('path').join(__dirname, '..');
+require(D + '/data.js'); require(D + '/session.js'); require(D + '/golf.js');
+const SC = window.SC, Gf = window.Golf;
+let fail = 0; const ok = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m); if (!c) fail++; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const today = '2026-12-12';
+const read = d => SC.readState(d, Gf.clean);
+
+/* ---------- 1) 운동 기록 만들기 ---------- */
+const rec = SC.recommend({ minutes: 30, today, level: 'hard' });
+const resOk = rec.steps.map((h, i) => ({ d: i === 1 ? 1 : 0, form: 80, reps: null, v: Math.round(SC.planSec(h) * 0.75) }));
+{
+  const e = SC.makeEntry(today, rec, resOk, 1795.4, 1234, true);
+  ok(e.date === today && e.t === 1234 && e.min === 30 && e.lv === 'hard' && e.cam === true && e.dur === 1795 && e.holes.length === 9, '기록: 날짜·t·분·난이도·카메라·운동 시간');
+  ok(e.holes.every((h, i) => h.id === rec.steps[i].id && h.sets === rec.steps[i].sets && h.sec === rec.steps[i].sec && h.v === resOk[i].v), '운동마다 id·세트·초 + 결과(체감·자세·인정 초)');
+  ok(Math.abs(e.vr - 0.75) <= 0.01, '카메라 인정 비율 = 인정 초 ÷ 계획 초 → ' + e.vr);
+  ok(Object.keys(e.load).length > 0 && Object.values(e.load).every(v => v > 0), '단련 부위 시간이 채워짐');
+  const off = SC.makeEntry(today, rec, resOk.map(r => ({ d: r.d, form: null, reps: null })), 1800, 1, false);
+  ok(off.cam === false && off.vr === 0 && off.holes.every(h => !('v' in h)), '카메라 없이 한 운동: cam false, vr 0, 인정 초 없음');
+  ok(SC.camRate([{ id: 'plank', sec: 40, sets: 2, d: 0, v: 60 }, { id: 'ppt', sec: 40, sets: 1, d: 2, v: 0 }]) === 0.75, "인정 비율은 끝낸 운동만: 80초 중 60초 = 0.75 ('못 끝냄'은 빼고)");
+  ok(SC.camRate([{ id: 'plank', sec: 40, sets: 1, d: 0, v: 999 }]) === 1 && SC.camRate([]) === 0, '인정 초는 계획 시간을 넘지 않음, 빈 기록은 0');
+  ok(SC.planSec({ id: 'hipFlexor', sec: 45, sets: 2 }) === 180 && SC.planSec({ id: 'plank', sec: 40, sets: 2 }) === 80, '계획 시간: 좌우 운동은 2배');
+  // 이 기록이 그대로 투어의 공·코인·성장 점수가 된다 (앱 ↔ 골프 약속)
+  const g = { balls: 0, paid: [], started: false }, w = Gf.pay(g, { history: [e] }, today);
+  ok(Gf.ballsFor(e) === 30 && w.balls === 30 && w.coins === Math.round(30 * e.vr) && Math.abs(Gf.xpFor(e) - 34.5) < 1e-9, `30분 하드 카메라 운동 → 공 ${w.balls}개 · 코인 ${w.coins}개 · 성장 ${Gf.xpFor(e)}점`);
+  ok(Gf.pay(g, { history: [e] }, today).balls === 0 && g.balls === 30, '같은 기록은 두 번 지급되지 않음');
+  // 일시정지한 시간은 운동 시간이 아니다: 9분 쉬고 몇 초 만에 넘긴 10분 루틴(흘러간 시간 20초)은 공 0개
+  const r10 = SC.recommend({ minutes: 10, today }), tap = SC.makeEntry(today, r10, r10.steps.map(() => ({ d: 0, form: null, reps: null })), 20, 5, false);
+  ok(Gf.ballsFor(tap) === 0 && Gf.ballsFor({ ...tap, dur: 560 }) === 10, '운동 시간(dur)은 실제로 흘러간 시간: 20초면 공 0개, 9분 20초면 10개');
+}
+
+/* ---------- 2) 저장본·백업 점검 ---------- */
+const hist = n => Array.from({ length: n }, (_, i) => SC.makeEntry(SC.shift(today, i - n), SC.recommend({ minutes: 30, today: SC.shift(today, i - n), level: 'normal' }), resOk.map(r => ({ d: r.d, form: r.form, reps: r.reps })), 1800, Date.parse(SC.shift(today, i - n) + 'T08:00:00'), false));
+const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10, history: hist(3), checks: [{ date: SC.shift(today, -2), wall: 2, rot: 1, core: 3 }], prog: { plank: 1.21, ppt: 0.9 }, profile: { birth: 1976, gender: 'f' } });
+{
+  const s = good(), r = read(JSON.parse(JSON.stringify(s)));
+  ok(r && r.dropped === 0 && same(r.state, s), '앱이 만든 저장본은 점검을 거쳐도 그대로 (값·순서까지)');
+  // 투어 상태까지 포함한 왕복
+  const g = { balls: 0, paid: [], started: false }; Gf.pay(g, { history: s.history }, today); Gf.rollWeeks(g, s.history, today, false);
+  Object.assign(g, { v: 6, test: false, sfx: true, clubs: { driver: 2 }, stats: Gf.statsOf(g.xp), holesTotal: 3, round: Gf.newRound('links', today, 'f'), rounds: [{ date: today, course: 'links', g: 'f', holes: 18, total: 101, par: 72, strokes: Array(18).fill(5), mull: 1 }] });
+  const s2 = Object.assign(good(), { golf: g }), r2 = read(JSON.parse(JSON.stringify(s2)));
+  ok(r2 && same(r2.state, JSON.parse(JSON.stringify(s2))), '투어 상태(공·코인·능력치·클럽·라운드·주간 기록)도 그대로');
+  ok(read(null) === null && read('x') === null && read([]) === null && read({ v: 4, history: [] }) === null && read({ v: 3 }) === null && read({ app: 'other', v: 3, history: 'x' }) === null, '바로 기록이 아닌 것은 받지 않음 (null · 글자 · 배열 · 더 새 버전 · 기록 없음)');
+  // 감사에서 앱을 멈추게 했던 파일들
+  ok(read({ v: 3, history: [{ date: today, t: 1, min: 30, dur: 100, load: {} }] }) === null, '운동 목록이 없는 기록 하나뿐인 파일 → 받지 않음 (지금 기록을 덮어쓰지 않는다)');
+  const odd = read({ v: 3, plan: null, checks: null, golf: 'x', prog: 'y', profile: 7, min: 'abc', level: 'extreme', history: s.history.concat([{ date: today, min: 30 }, null, { date: 'soon', min: 30, holes: [] }]) });
+  ok(odd && odd.dropped === 3 && odd.state.history.length === 3 && same(odd.state.plan, SC.fresh().plan) && same(odd.state.checks, []) && !('golf' in odd.state) && same(odd.state.prog, {}) && odd.state.min === 30 && odd.state.level === 'normal' && odd.state.profile.birth === null, 'plan·checks·golf·prog·profile이 엉뚱한 값이어도 기본값으로, 모양이 틀린 기록 3개만 뺌');
+  const p2 = read({ v: 3, history: [], plan: { days: [1, 1, 9, 'x', 3], time: 730, min: 7, lead: -5, notify: 'yes' } }).state.plan;
+  ok(same(p2, { days: [1, 3], time: '07:30', min: 30, lead: 10, notify: true }), '일정: 요일 0~6만, 시간은 HH:MM, 분은 5·10·30·60 → ' + JSON.stringify(p2));
+  // 글자가 태그로 읽힐 수 있는 칸: 숫자·날짜 모양이 아니면 버린다
+  const X = '<img src=x onerror=alert(1)>', e0 = s.history[0];
+  const evil = read({ v: 3, notified: X, min: X, level: X, prog: { plank: X, [X]: 1 }, profile: { birth: X, gender: X }, plan: { time: X, min: X, days: [X] },
+    checks: [{ date: X, wall: 1 }, { date: today, wall: X, rot: 2 }],
+    history: [{ ...e0, date: X }, { ...e0, min: X }, { ...e0, t: X, dur: X, vr: X, lv: X, load: { abs: X, [X]: 3 }, holes: e0.holes.map((h, i) => (i ? h : { ...h, form: X, reps: X, v: X, d: X })) }, { ...e0, holes: [{ ...e0.holes[0], id: X }] }, { ...e0, holes: [{ ...e0.holes[0], sets: X }] }],
+    golf: { balls: X, coins: X, holesTotal: X, paid: [X, 't1'], xp: { dist: X, acc: 5, stab: X }, clubs: { driver: X, iron: 3 }, weeks: [{ week: X }, { week: 20261207, xp: X, min: X, days: X, vmin: X, score: X, par: X, holes: X }],
+      rounds: [{ date: X, holes: 18, total: 90, par: 72 }, { date: today, holes: X, total: 90, par: 72 }, { date: today, course: X, holes: 18, total: 90, par: 72, strokes: [X, 4] }],
+      round: { course: 'links', hole: 0, strokes: [], cur: X, ball: { x: 0, y: 0, lie: 'tee' }, seed: X, last: X, toast: { t: X, k: X }, mull: X, stats: { miss: X } }, comp: { week: X }, seen: X, week: { mon: X } } });
+  const out = JSON.stringify(evil.state);
+  ok(evil && !/[<>]/.test(out) && !out.includes('onerror=alert(1)>') , '태그가 든 글자는 어느 칸에도 그대로 남지 않음 (꺾쇠 0개)');
+  ok(evil.state.history.length === 1 && evil.dropped === 5 && evil.state.history[0].holes[0].form === null && evil.state.history[0].holes[0].d === 0 && evil.state.history[0].dur === 0 && !('lv' in evil.state.history[0]), '날짜·분·운동 id·세트가 틀린 기록은 빼고, 나머지 칸은 기본값으로');
+  const G = evil.state.golf;
+  ok(G.balls === 0 && G.coins === 0 && G.holesTotal === 0 && same(G.paid, ['t1']) && same(G.xp, { dist: 0, acc: 5, stab: 0 }) && same(G.clubs, { driver: 0, iron: 3 }) && G.weeks.length === 1 && G.weeks[0].score === 0 && G.rounds.length === 1 && same(G.rounds[0].strokes, [4]) && G.comp === null && G.week === null, '투어: 숫자 칸은 숫자로, 모양이 틀린 주간·라운드 기록은 뺌');
+  ok(G.round && G.round.cur === 0 && G.round.mull === 0 && !/[<>]/.test(G.round.last + G.round.seed + G.round.toast.t) && G.round.stats.miss === 0, '치던 라운드는 이어 칠 수 있게 남기고 글자만 안전하게');
+  for (const bad of [{}, 'x', { course: 'links', hole: 99, strokes: [], ball: { x: 0, y: 0, lie: 'tee' } }, { course: 'links', hole: 0, strokes: 'x', ball: { x: 0, y: 0, lie: 'tee' } }, { course: 'links', hole: 0, strokes: [], ball: null }, { course: 'moon', hole: 0, strokes: [], ball: { x: 0, y: 0, lie: 'tee' } }, { course: 'links', hole: 2, strokes: [4], ball: { x: 0, y: 0, lie: 'tee' } }, { course: 'links', hole: 0, strokes: [], ball: { x: 0, y: 0, lie: '<b>' } }])
+    if (Gf.cleanRound(bad) !== null) ok(false, '모양이 틀린 라운드는 버림: ' + JSON.stringify(bad));
+  ok(Gf.clean({ round: {}, rounds: [null], weeks: [null], paid: {}, stats: 'x', week: [] }).round === null && Gf.clean({ stats: 'x', week: [] }).stats === null && Gf.clean('x') === null && Gf.clean(null) === null, '투어 화면을 멈추게 했던 값(round {} · rounds [null] · weeks [null] · paid {})이 걸러짐');
+  // 손으로 고친 분: 숫자가 아니거나 음수·터무니없는 값은 공도 성장 점수도 0 (예전에는 능력치가 null이 되거나 공이 10억 개가 됐다)
+  ok(Gf.ballsFor({ min: 'abc', holes: e0.holes }) === 0 && Gf.ballsFor({ min: -30, holes: e0.holes }) === 0 && Gf.ballsFor({ min: NaN }) === 0 && Gf.ballsFor({ min: 1e9, holes: e0.holes }) === 60 && Gf.xpFor({ min: 'abc', holes: e0.holes, lv: 'hard' }) === 0, "분이 'abc' · −30 · NaN이면 0개, 10억 분은 60개까지");
+}
+
+/* ---------- 3) 옛 버전 저장본 ---------- */
+{
+  const v1 = read({ v: 1, voice: true, history: [{ date: '2025-03-01', c: 'pelvis', s: [0, 1, -1] }, { date: '2025-03-02', c: 'quick', s: [0, 0, 2] }], posture: [{ date: '2025-03-01', v: 2 }] });
+  ok(v1 && v1.state.v === 3 && v1.state.voice === true && v1.state.history.length === 2 && v1.state.history[0].holes.length === 9 && v1.state.history[1].min === 5 && same(v1.state.checks, [{ date: '2025-03-01', wall: 2 }]) && v1.state.prog.hipFlexor === 0.9, 'v1(코스 이름만 있던 기록) → 운동 목록·체크·시간 배율로');
+  const v2 = read({ v: 2, history: [{ date: '2025-06-01', t: 5, min: 10, dur: 600, holes: [{ id: 'plank', sets: 2, sec: 40, d: 0 }], load: { abs: 50 } }] });
+  ok(v2 && v2.state.history[0].holes[0].form === null && v2.state.history[0].load.abs === 50 && !('lv' in v2.state.history[0]) && !('cam' in v2.state.history[0]), 'v2 기록은 난이도·카메라 칸 없이 그대로 (난이도 없는 기록 = 이지)');
+  ok(read({ v: 1, history: [{ date: '2025-03-01', c: 'pelvis' }] }) === null, '망가진 v1 기록은 받지 않음 (오류 없이 null)');
+  const old3 = read({ v: 3, demo: false, shuf: 4, history: [{ date: '2026-01-05', t: 9, min: 30, dur: 1700, holes: [{ id: 'gone', sets: 2, sec: 40, d: 0, form: null }, { id: 'plank', sets: 2, sec: 40, d: 1, form: 77 }], load: {} }], checks: [], prog: {}, plan: { days: [2], time: '21:00', min: 10, lead: 5, notify: true } });
+  ok(old3 && !('shuf' in old3.state) && old3.state.level === 'normal' && old3.state.history[0].holes[0].id === 'gone' && old3.state.history[0].holes[0].reps === null && old3.state.plan.time === '21:00' && old3.state.profile.gender === null, 'v6 이전의 v3 저장본: 없는 칸은 기본값, 도감에서 빠진 운동 id도 기록에는 남음');
+  ok(SC.goalSec(old3.state.history[0]).strength > 0 && Gf.ballsFor(old3.state.history[0]) === 30, '그 기록으로 목적별 시간·공 계산이 됨');
+}
+
+/* ---------- 4) 끊긴 운동(임시 기록) ---------- */
+{
+  const t0 = Date.parse('2026-12-13T23:57:04'), steps = rec.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec }));
+  const draft = { t0, date: '2026-12-13', cam: true, dur: 612, r: { min: 30, level: 'hard', steps }, res: resOk.slice(0, 3) };
+  const r = read(Object.assign(good(), { draft }));
+  ok(r && same(r.state.draft, draft), '임시 기록은 저장본에 그대로 실림');
+  const e = SC.draftEntry(r.state.draft);
+  ok(e.partial === true && e.date === '2026-12-13' && e.t === t0 && e.holes.length === 3 && e.dur === 612 && e.lv === 'hard' && e.cam === true && e.vr > 0, '되살린 기록: 끝낸 3가지까지 중간 종료, 날짜는 시작한 날(자정을 넘겨도), 운동 시간은 마지막으로 끝낸 때까지');
+  ok(Gf.ballsFor(e) === 10 && Gf.entryKey(e) === Gf.entryKey(SC.draftEntry(draft)), '공은 30분 × 3/9 = 10개, 두 번 되살아나도 같은 열쇠(한 번만 지급)');
+  ok(Gf.weekId(e.date) === 20261207, '일요일 밤에 시작한 운동은 그 주의 운동 점수로');
+  for (const bad of [{ ...draft, res: [] }, { ...draft, date: 'x' }, { ...draft, t0: 'x' }, { ...draft, r: { ...draft.r, min: 7 } }, { ...draft, r: { ...draft.r, steps: [{ id: 'nope', sets: 1, sec: 30 }] } }, { ...draft, res: resOk.concat(resOk) }, 'x', null])
+    if ('draft' in read(Object.assign(good(), { draft: bad })).state) ok(false, '모양이 틀린 임시 기록은 버림: ' + JSON.stringify(bad).slice(0, 60));
+  ok(true, '모양이 틀린 임시 기록 8가지는 버림');
+}
+
+console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
+process.exit(fail ? 1 : 0);

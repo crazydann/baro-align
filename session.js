@@ -6,7 +6,7 @@
 (() => {
   const SC = window.SC;
   const { EX, GOALS, POS, STEPS, LEVELS, lvKey, exAt } = SC;
-  const T = { PREP: 5, SWITCH: 5, REST: 15, RATE: 8 };
+  const T = { PREP: 5, SWITCH: 5, RATE: 8 }; // 준비 · 좌우 전환 · 체감 고르기(초). 세트 사이 휴식은 난이도별(LEVELS[lv].rest)
   // 운동 목적의 기본 비중: 전방경사 교정이 1순위
   const TARGET = { pelvis: 0.4, mobility: 0.35, strength: 0.25 };
   // 나이에 맞춘 추천 비중. 30대 이후 근육량이 10년마다 줄고(근감소) 회전 가동성도 떨어지므로
@@ -168,6 +168,26 @@
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
   }
 
+  /* ---------- 시간 배분 ---------- */
+  // 운동마다 같은 시간을 주면 루틴이 유연성 쪽으로 쏠린다: 준비·마무리 동작이 유연성 위주이고, 골반 정렬이 주목적인 운동은 4가지뿐이라서.
+  // 그래서 루틴의 목적별 시간 비중이 '목표 비중 × 오늘의 필요도'에 가까워지도록 운동별 시간 가중치를 정한다.
+  // 가중치는 0.75~1.35배 안에서만 움직인다(한 운동이 지나치게 길거나 짧아지지 않게). 전체 시간은 뒤의 balance·tune이 그대로 ±3%로 맞춘다.
+  const W_LO = 0.75, W_HI = 1.35;
+  function weigh(ids, target, need) {
+    const gs = Object.keys(GOALS), n = ids.length;
+    const frac = ids.map(id => { const g = EX[id].goals, t = Object.values(g).reduce((a, b) => a + b, 0) || 1; return gs.map(k => (g[k] || 0) / t); });
+    const mean = gs.reduce((s, k) => s + need[k], 0) / gs.length || 1;
+    let want = gs.map(k => target[k] * Math.max(0.2, need[k] / mean));
+    const ws = want.reduce((a, b) => a + b, 0) || 1; want = want.map(v => v / ws);
+    let w = ids.map(() => 1);
+    for (let it = 0; it < 40; it++) { // 모자란 목적에 기여하는 운동은 조금씩 늘리고 넘치는 쪽은 줄이기를 되풀이
+      const tot = w.reduce((a, b) => a + b, 0), cur = gs.map((_, j) => w.reduce((s, x, i) => s + x * frac[i][j], 0) / tot);
+      w = w.map((x, i) => Math.max(W_LO, Math.min(W_HI, x * Math.sqrt(gs.reduce((s, _, j) => s + frac[i][j] * want[j] / Math.max(0.02, cur[j]), 0)))));
+      const t2 = w.reduce((a, b) => a + b, 0); w = w.map(x => x * n / t2);
+    }
+    return w;
+  }
+
   /* ---------- 추천 ---------- */
   function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '', target = TARGET, level }) {
     const lv = lvKey(level), n = STEPS[minutes] || 9, r = rng(today + '|' + minutes + '|' + seed);
@@ -244,17 +264,20 @@
 
     // 4) 시간 맞추기 + 체감 난이도 반영
     const ordered = warm.concat(main, cool);
-    const budget = minutes * 60 / ordered.length;
+    const budget = minutes * 60 / ordered.length, wts = weigh(ordered, target, need);
     // 이지 → 보통 → 하드 순으로 짜면서 아래 난이도의 밀도를 넘도록 맞춘다 (이지는 난이도가 생기기 전과 같은 계산)
     let steps = null, floor = -1;
     for (const l of SC.LEVEL_KEYS) {
       const below = steps;
-      steps = balance(ordered.map(id => fit(id, budget, prog[id] || 1, l)), minutes * 60, l);
+      steps = balance(ordered.map((id, i) => fit(id, budget * wts[i], prog[id] || 1, l)), minutes * 60, l);
       if (floor >= 0) steps = densify(steps, minutes * 60, l, floor, below);
       if (l === lv) break;
       floor = density(steps, l);
     }
     const est = totalOf(steps, lv);
+    // 제목('○○ 중심')은 이 루틴에서 실제로 시간이 가장 많이 가는 목적 (기록 탭의 '○○ 중심'과 같은 기준).
+    // 오늘 가장 보강이 필요한 목적(top)과 다를 수 있다: 그 까닭은 아래 '이유'가 말해 준다
+    const spent = goalSec({ holes: steps }), focus = goals.slice().sort((a, b) => spent[b] - spent[a])[0];
 
     // 5) 이유
     const G = GOALS;
@@ -265,7 +288,7 @@
       if (w.gap == null) reasons.push(`최근 ${G[top]} 운동량이 거의 없어요.`);
       else if (w.gap >= 2) reasons.push(`${G[top]} 운동을 ${w.gap}일째 안 했어요.`);
       if (w.share != null && w.share < target[top] - 0.08) reasons.push(`이번 주 ${G[top]} 비중이 ${Math.round(w.share * 100)}%로 목표(${Math.round(target[top] * 100)}%)보다 낮아요.`);
-      if (!reasons.length) reasons.push(`이번 주 균형에 맞춰 ${G[top]} 위주로 짰어요.`);
+      if (!reasons.length) reasons.push(`목표 비중에 맞춰 ${G[focus]} 위주로 짰어요.`);
     }
     const adj = ordered.filter(id => prog[id] && Math.abs(prog[id] - 1) >= 0.08).slice(0, 2);
     for (const id of adj) reasons.push(`${exAt(id, lv).name}: 지난 체감이 '${prog[id] > 1 ? '쉬움' : '힘듦'}'이라 시간을 ${prog[id] > 1 ? '늘렸' : '줄였'}어요.`);
@@ -277,7 +300,8 @@
     const mix = { pelvis: 0, mobility: 0, strength: 0 };
     for (const id of ordered) mix[EX[id].goal]++;
     // level 난이도 / rest 세트 사이 휴식(초) / work 실제로 움직이는 시간(초) — work ÷ est = 운동 밀도
-    return { min: minutes, level: lv, rest: restOf(lv), steps, est, work: steps.reduce((s, h) => s + workSec(h), 0), reasons, mix, focus: order[0], need };
+    // focus 시간이 가장 많이 가는 목적(제목) / top 오늘 가장 보강이 필요한 목적
+    return { min: minutes, level: lv, rest: restOf(lv), steps, est, work: steps.reduce((s, h) => s + workSec(h), 0), reasons, mix, focus, top: order[0], need };
   }
 
   // 체감 난이도 → 다음 번 유지 시간 배율
@@ -287,5 +311,138 @@
     return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
   }
 
-  Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift });
+  /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
+   * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
+   * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, plan, prog, history[], checks[], profile, golf?, draft? } */
+  const { MINUTES, REGIONS } = SC;
+  const LEGACY = { // v1 기록(코스 이름만 남아 있음)을 운동 목록으로
+    pelvis: ['ppt', 'hipFlexor', 'bridge', 'deadbug', 'clamshell', 'birdDog', 'plank', 'catCow', 'child'],
+    core: ['catCow', 'ppt', 'deadbug', 'birdDog', 'sidePlank', 'pallof', 'plank', 'bridge', 'child'],
+    golf: ['catCow', 'openBook', 'hip9090', 'wgs', 'hinge', 'hipFlexor', 'address', 'wrist', 'child'],
+    warmup: ['catCow', 'wgs', 'hinge', 'openBook', 'address', 'wrist'],
+    quick: ['hipFlexor', 'deadbug', 'address']
+  };
+  function fresh() {
+    return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, level: 'normal',
+      plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
+      prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
+  }
+  function loadOf(holes) {
+    const L = {};
+    for (const h of holes) {
+      if (h.d >= 2) continue;
+      const ex = EX[h.id]; if (!ex) continue;
+      const work = h.sec * h.sets * (ex.sides ? 2 : 1);
+      for (const r in ex.mus) L[r] = Math.round((L[r] || 0) + work * ex.mus[r] / 3);
+    }
+    return L;
+  }
+  // 그 운동의 계획된 운동 시간(초): 세트 × 시간 × (좌우면 2)
+  const planSec = h => h.sec * h.sets * (EX[h.id] && EX[h.id].sides ? 2 : 1);
+  // 카메라 인정 비율: 끝낸 운동들의 인정 시간 합 / 계획 시간 합 (0~1, 소수 둘째 자리)
+  function camRate(holes) {
+    let v = 0, p = 0;
+    for (const h of holes) if (h.d < 2) { p += planSec(h); v += Math.min(planSec(h), h.v || 0); }
+    return p ? Math.round(v / p * 100) / 100 : 0;
+  }
+  // 한 번의 운동 기록. lv 난이도(없는 옛 기록은 이지) / cam 카메라 모드로 시작했는가 / vr 카메라 인정 비율(카메라 모드가 아니면 0)
+  // dur 실제로 운동이 흘러간 시간(초, 일시정지·화면 꺼짐 제외) / t 끝낸 시각(지급 중복을 막는 열쇠) / date 시작한 날
+  function makeEntry(date, rec, res, dur, t, cam) {
+    const holes = rec.steps.map((h, i) => ({ id: h.id, sets: h.sets, sec: h.sec, ...res[i] }));
+    return { date, t: t || 0, min: rec.min, lv: lvKey(rec.level), cam: !!cam, vr: cam ? camRate(holes) : 0, dur: Math.round(dur), holes, load: loadOf(holes) };
+  }
+  // v1·v2 저장본 → v3
+  function migrate(s) {
+    if (s.v === 3) return s;
+    const n = fresh();
+    Object.assign(n, { voice: !!s.voice, sound: s.sound !== false, cam: !!s.cam, demo: !!s.demo });
+    if (s.plan) Object.assign(n.plan, { days: s.plan.days, time: s.plan.time, min: s.plan.min, lead: s.plan.lead, notify: s.plan.notify });
+    n.checks = (s.posture || []).map(p => ({ date: p.date, wall: p.v }));
+    n.history = (s.history || []).map(h => {
+      if (h.holes) return { date: h.date, t: h.t || 0, min: h.min, dur: h.dur || 0, holes: h.holes.map(x => ({ id: x.id, sets: x.sets, sec: x.sec, d: x.d, form: x.form ?? null, reps: x.reps ?? null })), load: h.load || {} };
+      const ids = LEGACY[h.c] || LEGACY.pelvis; // v1
+      const holes = ids.map((id, i) => ({ id, sets: 1, sec: EX[id].sec, d: h.s[i] ?? 0, form: null, reps: null }));
+      return { date: h.date, t: 0, min: h.c === 'quick' ? 5 : 10, dur: 0, holes, load: loadOf(holes) };
+    });
+    for (const e of n.history) for (const h of e.holes) n.prog[h.id] = nextProg(n.prog[h.id], h.d);
+    return n;
+  }
+  /* 점검: 저장본·백업 파일을 그대로 믿지 않는다. 숫자는 숫자, 날짜는 날짜 모양일 때만 받고 모양이 틀린 기록은 뺀다.
+   * (손으로 고친 파일이나 다른 앱의 JSON이 들어와도 화면이 멈추지 않고, 글자가 태그로 읽히지 않게) */
+  const DATE_RE = /^\d{4}-\d\d-\d\d$/, ID_RE = /^[A-Za-z][A-Za-z0-9]{0,23}$/;
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const isNum = (x, lo, hi) => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+  const okDate = d => typeof d === 'string' && DATE_RE.test(d) && !Number.isNaN(Date.parse(d + 'T12:00:00'));
+  const okGender = p => (p && (p.gender === 'm' || p.gender === 'f') ? p.gender : null); // 바로 투어 캐릭터·티 (남 m / 여 f)
+  const okBirth = p => (p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth, gender: okGender(p) } : null); // 출생 연도 1930~2015
+  const okLevel = l => (LEVELS[l] ? l : 'normal'); // 설정의 난이도: 없거나 모르는 값은 보통(기본)
+  // 운동 하나의 결과: d 체감(-1 쉬움 · 0 적당 · 1 힘듦 · 2 못 끝냄) / form 자세 점수 / reps 반복 수 / v 카메라 인정 초 / skip 건너뜀
+  function okRes(r) {
+    if (!isObj(r)) return null;
+    const o = { d: [-1, 0, 1, 2].includes(r.d) ? r.d : 0, form: isNum(r.form, 0, 100) ? r.form : null, reps: isNum(r.reps, 0, 9999) ? r.reps : null };
+    if (r.v != null) o.v = isNum(r.v, 0, 36000) ? r.v : 0;
+    if (r.skip) o.skip = true;
+    return o;
+  }
+  function okHole(h) {
+    if (!isObj(h) || typeof h.id !== 'string' || !ID_RE.test(h.id) || !isNum(h.sets, 1, 20) || !isNum(h.sec, 1, 900)) return null;
+    return { id: h.id, sets: Math.round(h.sets), sec: Math.round(h.sec), ...okRes(h) };
+  }
+  function okEntry(e) {
+    if (!isObj(e) || !okDate(e.date) || !isNum(e.min, 1, 60) || !Array.isArray(e.holes)) return null;
+    const holes = e.holes.map(okHole);
+    if (!holes.length || holes.some(h => !h)) return null;
+    const o = { date: e.date, t: isNum(e.t, 0, 1e14) ? e.t : 0, min: e.min };
+    if (LEVELS[e.lv]) o.lv = e.lv;
+    if (e.cam != null) { o.cam = !!e.cam; o.vr = o.cam && isNum(e.vr, 0, 1) ? e.vr : 0; }
+    o.dur = isNum(e.dur, 0, 86400) ? e.dur : 0; o.holes = holes;
+    o.load = {};
+    if (isObj(e.load)) { for (const r in e.load) if (REGIONS[r] && isNum(e.load[r], 0, 1e6)) o.load[r] = e.load[r]; } else o.load = loadOf(holes);
+    if (e.partial) o.partial = true;
+    return o;
+  }
+  function okCheck(c) {
+    if (!isObj(c) || !okDate(c.date)) return null;
+    const o = {}; let n = 0;
+    for (const k in c) { if (k === 'date') o.date = c.date; else if (CHECK[k] && [1, 2, 3].includes(c[k])) { o[k] = c[k]; n++; } }
+    return n ? o : null;
+  }
+  function okPlan(p) {
+    const f = fresh().plan; if (!isObj(p)) return f;
+    return { days: Array.isArray(p.days) ? [...new Set(p.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : f.days,
+      time: typeof p.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : f.time,
+      min: MINUTES.includes(p.min) ? p.min : f.min, lead: isNum(p.lead, 1, 180) ? Math.round(p.lead) : f.lead, notify: !!p.notify };
+  }
+  // 끊긴 운동의 임시 기록(S.draft): 운동 하나를 끝낼 때마다 적어 두었다가, 앱이 닫혀 버렸으면 다음에 열 때 '중간 종료' 기록으로 되살린다
+  function okDraft(d) {
+    if (!isObj(d) || !okDate(d.date) || !isNum(d.t0, 1, 1e14) || !isObj(d.r) || !MINUTES.includes(d.r.min) || !Array.isArray(d.r.steps) || !Array.isArray(d.res)) return null;
+    const steps = d.r.steps.map(h => { const x = okHole(h); return x && EX[x.id] ? { id: x.id, sets: x.sets, sec: x.sec } : null; }), res = d.res.map(okRes);
+    if (!steps.length || steps.some(x => !x) || !res.length || res.length > steps.length || res.some(x => !x)) return null;
+    return { t0: d.t0, date: d.date, cam: !!d.cam, dur: isNum(d.dur, 0, 86400) ? Math.round(d.dur) : 0, r: { min: d.r.min, level: lvKey(d.r.level), steps }, res };
+  }
+  // 임시 기록 → 끝낸 운동까지의 '중간 종료' 기록. 날짜는 시작한 날, t는 시작 시각(같은 운동이 두 번 되살아나도 한 번만 지급되게)
+  function draftEntry(d) {
+    const n = d.res.length, e = makeEntry(d.date, { min: d.r.min, level: d.r.level, steps: d.r.steps.slice(0, n) }, d.res, d.dur, d.t0, d.cam);
+    e.partial = true;
+    return e;
+  }
+  // 저장본·백업 → 깨끗한 상태. 바로 기록이 아니거나 쓸 수 있는 운동 기록이 하나도 안 남으면 null.
+  // cleanGolf = 바로 투어 상태 점검(Golf.clean). 돌려주는 값 { state, dropped: 모양이 틀려서 뺀 운동·체크 기록 수 }
+  function readState(d, cleanGolf) {
+    try {
+      if (!isObj(d) || !(d.v >= 1 && d.v <= 3) || !Array.isArray(d.history)) return null;
+      const m = migrate(d), s = fresh();
+      const history = m.history.map(okEntry).filter(Boolean), raw = Array.isArray(m.checks) ? m.checks : [], checks = raw.map(okCheck).filter(Boolean);
+      if (m.history.length && !history.length) return null;
+      Object.assign(s, { demo: !!m.demo, voice: !!m.voice, sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
+        min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), plan: okPlan(m.plan), history, checks, profile: okBirth(m.profile) || { birth: null, gender: okGender(m.profile) } });
+      if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
+      const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;
+      const dr = okDraft(m.draft); if (dr) s.draft = dr;
+      return { state: s, dropped: m.history.length - history.length + raw.length - checks.length };
+    } catch (e) { return null; }
+  }
+
+  Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
+    fresh, loadOf, planSec, camRate, makeEntry, migrate, readState, draftEntry, okBirth, okGender, okLevel });
 })();

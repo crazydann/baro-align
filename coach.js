@@ -387,7 +387,8 @@ window.Coach = (() => {
     const g = cv.getContext('2d');
     g.clearRect(0, 0, cv.width, cv.height);
     if (!lm) return;
-    g.lineWidth = Math.max(5, cv.width / 90); // 멀리서도 보이게 굵게 g.lineCap = 'round';
+    g.lineWidth = Math.max(5, cv.width / 90); // 멀리서도 보이게 굵게
+    g.lineCap = 'round';
     g.strokeStyle = bad ? '#ff5a36' : '#8fd19e';
     for (const [a, b] of BONES) {
       if ((lm[a].visibility ?? 1) < 0.4 || (lm[b].visibility ?? 1) < 0.4) continue;
@@ -401,8 +402,14 @@ window.Coach = (() => {
   }
 
   // 카메라 또는 영상 파일을 열고 매 프레임 분석해 onFrame(결과)를 부른다
+  // onState: 'loading' → 'on' (또는 'denied' · 'error'). 켜진 뒤 영상이 5초 넘게 안 들어오면 'stalled', 다시 들어오면 'on'
+  // (전화·화면 잠금·앱 전환으로 카메라가 멈췄을 때: 멈춘 그림을 계속 분석해 인정 시간이 쌓이거나, 멈춘 줄 모르고 운동하는 일이 없게)
+  // 멈춤을 아는 길 세 가지: ① 카메라 트랙이 끝났거나(ended) 잠깐 끊김(muted) ② 영상이 멈춤(paused · currentTime이 그대로)
+  // ③ 그림이 1.5초째 한 점도 안 바뀜 — 스트림이 멈춰도 currentTime은 계속 흐르는 브라우저가 있어서, 1초에 네 번 32×32로 줄인 그림을 견줘 본다
+  //    (진짜 카메라는 가만히 있어도 잡음 때문에 늘 조금씩 다르다). 그림이 그대로인 동안은 분석도 인정도 하지 않는다
   function open({ video, canvas, file, onFrame, onState }) {
-    let stream = null, stopped = false, last = -1, raf = 0;
+    let stream = null, track = null, stopped = false, last = -1, raf = 0;
+    let seenAt = 0, loopAt = 0, nudged = false, stalled = false, probe = null, probeAt = 0, probeSig = '', changedAt = 0;
     const ses = session();
     const run = async () => {
       try {
@@ -412,28 +419,57 @@ window.Coach = (() => {
           if (!navigator.mediaDevices?.getUserMedia) throw new Error('nocam');
           stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
           video.srcObject = stream;
+          track = stream.getVideoTracks()[0] || null;
+          if (track) track.addEventListener('ended', () => { if (!stopped && !stalled) { stalled = true; onState('stalled'); } }); // 카메라가 끊김(권한 회수·다른 앱이 가져감)
         }
         if (stopped) return end();
         await video.play().catch(() => {});
         await load();
         if (stopped) return end();
         onState('on');
+        seenAt = loopAt = changedAt = performance.now();
         loop();
       } catch (e) { if (stopped) return end(); onState(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.message === 'nocam') ? 'denied' : 'error', e); end(); }
+    };
+    // 그림이 바뀌었는지 0.25초마다 본다. 돌려주는 값: 그림이 1.5초 넘게 그대로인가
+    const frozen = now => {
+      if (now - probeAt >= 250) {
+        probeAt = now;
+        try {
+          if (!probe) { probe = document.createElement('canvas'); probe.width = probe.height = 32; }
+          const g = probe.getContext('2d', { willReadFrequently: true });
+          g.drawImage(video, 0, 0, 32, 32);
+          const sig = String.fromCharCode.apply(null, g.getImageData(0, 0, 32, 32).data);
+          if (sig !== probeSig) { probeSig = sig; changedAt = now; }
+        } catch (e) { changedAt = now; } // 견줄 수 없으면 멈춘 것으로 보지 않는다
+      }
+      return now - changedAt > 1500;
     };
     const loop = () => {
       if (stopped) return;
       raf = requestAnimationFrame(loop);
-      if (video.readyState < 2 || video.currentTime === last) return;
-      last = video.currentTime;
+      const now = performance.now();
+      if (now - loopAt > 1500) { seenAt = changedAt = now; nudged = false; } // 화면이 꺼졌다 켜짐(그동안은 이 함수도 멈춤): 멈춤 시계를 다시 잰다
+      loopAt = now;
+      const dead = !!track && (track.readyState === 'ended' || track.muted);
+      let got = !dead && video.readyState >= 2 && !video.paused && video.currentTime !== last;
+      if (got && !file && frozen(now)) { got = false; seenAt = Math.min(seenAt, changedAt); } // 시간은 흐르는데 그림이 그대로: 멈춘 스트림
+      if (!got) {
+        if (file) return;
+        if (!nudged && now - seenAt > 2000) { nudged = true; try { const p = video.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} } // 멈춘 영상은 한 번 깨워 본다
+        if (!stalled && now - seenAt > 5000) { stalled = true; onState('stalled'); }
+        return;
+      }
+      last = video.currentTime; seenAt = now; nudged = false;
+      if (stalled) { stalled = false; onState('on'); }
       if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
-      let lm = null; const now = performance.now();
+      let lm = null;
       try { lm = model.detectForVideo(video, now).landmarks[0] || null; } catch (e) { return; }
       const out = ses.feed(lm, video.videoWidth / video.videoHeight, now);
       draw(canvas, lm, out && out.errs.length);
       if (out) onFrame(out);
     };
-    const end = () => { cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+    const end = () => { cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; track = null; };
     run();
     return {
       setExercise: ses.setExercise, setActive: ses.setActive, result: ses.result,

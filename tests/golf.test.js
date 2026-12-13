@@ -336,4 +336,279 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   const aimed = Gf.shoot({ ball: b, h: h2, c: pc, power: 6 / pc.max, impact: 0.5, aim: Gf.breakAim(b, h2), stats: st, rnd: r0 });
   const miss = p => Math.hypot(p.to.x - h2.dx, p.to.y - h2.len);
   ok(aimed.holed || miss(aimed) < miss(straight), `경사를 보고 조준하면 더 가까이 (똑바로 ${straight.holed ? '홀인' : miss(straight).toFixed(2) + 'm'} → 조준 ${aimed.holed ? '홀인' : miss(aimed).toFixed(2) + 'm'})`); }
+
+/* ---------- v6.1 전체 점검 반영 ---------- */
+{
+  // 이어서 칠 홀: 투어 홈의 '이어하기 · N번 홀'과 앱 기록 탭 카드가 같은 값을 쓴다 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
+  const R = (hole, n) => ({ course: 'links', hole, strokes: Array(n).fill(4) });
+  ok(Gf.resumeOf(R(0, 0)).hole === 1 && Gf.resumeOf(R(0, 1)).hole === 2 && Gf.resumeOf(R(4, 5)).hole === 6 && Gf.resumeOf(R(4, 4)).hole === 5, '이어할 홀: 치는 중이면 그 홀, 넣고 나왔으면 다음 홀');
+  ok(Gf.resumeOf(R(17, 18)).done === true && Gf.resumeOf(R(17, 17)).done === false && Gf.resumeOf(R(17, 17)).hole === 18 && Gf.resumeOf(null) === null && Gf.resumeOf({}) === null, '18홀을 다 넣었으면 결과 보기, 라운드가 없으면 null');
+}
+{
+  // 주말 대회 승부 (compVerdict): 운동 점수는 지난주만큼 했으면 승 — 매주 같은 만큼 꾸준히 하는 사람이 늘 '같음'으로 비기지 않게
+  const wk = (week, xp, score) => ({ week, xp, min: Math.round(xp), days: 4, vmin: 0, score, par: score ? 72 : 0, holes: score ? 18 : 0 });
+  const vd = (a, b, today) => Gf.compVerdict(Gf.compVs({ weeks: [b, a].filter(Boolean) }, 20261207, today));
+  const steady = vd(wk(20261207, 120, 96), wk(20261130, 120, 95));
+  ok(steady.x === 1 && steady.s === -1 && steady.win === 1 && steady.lose === 1, '운동 120점 → 120점(같은 만큼 꾸준히): 운동 점수는 승, 타수(95 → 96)는 패 = 1승 1패 (예전 판정: 같음 · 패)');
+  ok(vd(wk(20261207, 0, 96), wk(20261130, 0, 96)).x === 0 && vd(wk(20261207, 0, 96), wk(20261130, 0, 96)).win === 0, '운동을 안 한 사람(0점 → 0점)은 운동 점수 승이 아님');
+  ok(vd(wk(20261207, 130, 90), wk(20261130, 120, 95)).win === 2 && vd(wk(20261207, 100, 99), wk(20261130, 120, 95)).lose === 2 && vd(wk(20261207, 100, 95), wk(20261130, 120, 95)).s === 0, '둘 다 이김 · 둘 다 짐 · 타수 같음');
+  const live = vd(wk(20261207, 100, 90), wk(20261130, 120, 95), '2026-12-12'), fin = vd(wk(20261207, 100, 90), wk(20261130, 120, 95), '2026-12-14');
+  ok(live.wait === true && live.win === 1 && live.lose === 0 && fin.wait === false && fin.lose === 1, '그 주가 안 끝났으면 뒤진 운동 점수는 아직 패가 아님(일요일 밤까지), 월요일부터 확정');
+  ok(vd(wk(20261207, 120, 90), wk(20261130, 120, 95), '2026-12-12').wait === false && vd(wk(20261207, 120, 90), wk(20261130, 120, 95), '2026-12-12').win === 2, '주중이라도 이미 지난주만큼 했으면 운동 점수 승');
+  const first = vd(wk(20261207, 50, 120), null);
+  ok(first.had === false && first.s === null && first.x === null && first.win === 0 && first.lose === 0, '지난주 기록이 없으면 승부 없음');
+  // 타수는 한 라운드의 운이 4~5타라, 최근 4번 평균과의 차이도 함께 준다 (화면이 쓰면 덜 흔들리는 비교)
+  const g = { weeks: [wk(20261109, 80, 104), wk(20261116, 90, 0), wk(20261123, 90, 100), wk(20261130, 100, 98), wk(20261207, 110, 96)] }, v = Gf.compVs(g, 20261207);
+  ok(Math.abs(v.avg - (104 + 100 + 98) / 3) < 1e-9 && v.dAvg === -4.7 && v.dScore === -2, `최근 대회 평균(안 친 주는 빼고): ${v.avg.toFixed(1)}타, 이번 96타는 평균보다 ${v.dAvg}타`);
+  ok(Gf.compVs({ weeks: [wk(20261207, 50, 120)] }, 20261207).avg === null && Gf.compVs({ weeks: [wk(20261207, 50, 120)] }, 20261207).dAvg === null, '앞선 대회가 없으면 평균 없음');
+  // 시뮬레이션: 매주 같은 양을 하는 사람이 운동 점수에서 이기는 비율 (실제 주간 기록 계산으로 30주)
+  const hist = [], gg = { balls: 0, paid: [], started: false, weeks: [] }; let day = '2026-05-04', won = 0, n = 0;
+  for (let w = 0; w < 30; w++, day = SC.shift(day, 7)) {
+    for (const d of [0, 2, 4, 5]) { const dt = SC.shift(day, d), r = SC.recommend({ history: hist, minutes: 30, today: dt, level: 'normal' }); hist.push({ date: dt, t: Date.parse(dt + 'T08:00:00'), min: 30, lv: 'normal', dur: 1800, holes: r.steps.map(h => ({ ...h, d: 0 })) }); }
+    Gf.rollWeeks(gg, hist, SC.shift(day, 6), false);
+    if (w) { const x = Gf.compVerdict(Gf.compVs(gg, Gf.weekId(day))).x; n++; if (x === 1) won++; }
+  }
+  ok(won === n && n === 29, `30분 보통 주 4회를 30주: 운동 점수 승 ${won}/${n}주 (예전 판정으로는 0/${n}주, 늘 '같음')`);
+}
+{
+  // 투어 처음부터: 0에서 다시, 지난 운동은 다시 쌓이지 않음
+  const h = [entry(SC.shift(today, -3), 30, 9, { lv: 'hard', cam: true, vr: 0.9 }), entry(today, 60, 18, { lv: 'normal' })], g0 = { balls: 0, paid: [], started: false, test: false, sfx: false };
+  Gf.pay(g0, { history: h }, today);
+  const b = Gf.blank(h, g0), r = Gf.pay(b, { history: h }, today);
+  ok(g0.balls === 90 && g0.coins === 27 && sum3(g0.xp) > 0 && b.balls === 0 && b.coins === 0 && sum3(b.xp) === 0 && r.balls === 0 && r.coins === 0 && !r.ups.length && Gf.expStrokes(Gf.statsOf(b.xp), b.clubs) === 120 && b.test === false && b.sfx === false, '투어 초기화: 공·코인·능력치 0(120타), 지난 운동은 다시 지급되지 않고 스위치는 그대로');
+  const next = entry(SC.shift(today, 1), 30, 9, { lv: 'normal' }); h.push(next);
+  ok(Gf.pay(b, { history: h }, SC.shift(today, 1)).balls === 30 && near(sum3(b.xp), 30, 0.05), '초기화한 뒤의 운동은 다시 쌓임');
+}
+// 10) 지도 그림 계약(V6 6.2): paintMap에 넘기는 보기 영역·OB 경계가 게임 판정과 같은 값인지
+{
+  let vbOk = true, inOk = true, wOk = true, halfOk = true, n = 0;
+  for (const g of ['m', 'f']) Gf.holesOf(L, g).forEach(h => {
+    const balls = [Gf.teeBall(h), { x: Gf.cx(h, h.len * 0.5) + 9, y: h.len * 0.5, lie: 'fairway' }, { x: h.dx - 30, y: h.len - 60, lie: 'rough' }, { x: h.dx + 4, y: h.len - 5, lie: 'green' }];
+    for (const b of balls) {
+      const v = Gf.mapView(h, b), q = v.vb.split(' ').map(Number); n++;
+      if (!(q.length === 4 && q[0] === v.x && q[1] === v.y && q[2] === v.w && q[3] === v.h && /^(-?\d+\.\d ){3}\d+\.\d$/.test(v.vb))) vbOk = false; // view = viewBox 글자의 수 그대로
+      if (!(v.w >= 60 && v.h > 30)) wOk = false;
+      const inside = (x, y) => x >= v.x && x <= v.x + v.w && -y >= v.y && -y <= v.y + v.h;
+      if (!(inside(b.x, b.y) && inside(h.dx, h.len))) inOk = false; // 공과 핀이 늘 보인다
+    }
+    // halfOf = lie()가 OB로 보는 좌우 경계 (물은 OB보다 먼저 판정)
+    const half = Gf.halfOf(h);
+    for (let y = -10; y <= h.len + 30; y += 7) for (const sd of [-1, 1]) { const c = Gf.cx(h, y); if (Gf.lie(h, c + sd * (half - 0.05), y) === 'ob' || !['ob', 'water'].includes(Gf.lie(h, c + sd * (half + 0.05), y))) halfOk = false; }
+  });
+  ok(vbOk && wOk, `지도 보기 영역: view의 수 = viewBox 글자의 수 (${n}가지, 폭 60m 이상)`);
+  ok(inOk, '지도 보기 영역: 공과 핀이 늘 안에 있음 (남·여 티, 티·페어웨이·러프·그린)');
+  ok(halfOk, 'halfOf(h) = lie()의 OB 경계 (모든 홀, 양쪽)');
+  const g1 = Gf.mapView(L.holes[0], { x: 3, y: 355, lie: 'green' }), t1 = Gf.mapView(L.holes[0], Gf.teeBall(L.holes[0]));
+  ok(g1.onGreen && g1.h === 38 && g1.vb === '-30.0 -376.0 60.0 38.0' && !t1.onGreen && t1.vb === '-84.0 -388.0 168.0 400.0', `1번 홀 보기 영역: 티 "${t1.vb}", 그린 "${g1.vb}"`);
+  // 치는 화면은 가장 멀리 가는 클럽 거리(far)를 넘겨 '이번 샷이 닿는 구간'만 본다: 공과 떨어질 자리(far, 바람에 밀려도 +10%·40m)는 늘 안에 있고,
+  // 그 구간이 그린 30m 앞에 못 미치면 핀은 위쪽 밖(cut — 화면이 '핀 ↑' 표지를 단다), 닿으면 far 없이 본 것과 같은 그림(핀까지 다 보임)
+  let winOk = true, cutOk = true, sameOk = true, cuts = 0, m = 0;
+  for (const g of ['m', 'f']) Gf.holesOf(L, g).forEach(h => {
+    for (const b of [Gf.teeBall(h), { x: Gf.cx(h, h.len * 0.45) - 8, y: h.len * 0.45, lie: 'rough' }]) for (const far of [60, 125, 170, 235, 290]) {
+      const v = Gf.mapView(h, b, far), q = v.vb.split(' ').map(Number), d = Math.hypot(h.dx - b.x, h.len - b.y), ux = (h.dx - b.x) / d, uy = (h.len - b.y) / d; m++;
+      const inside = (x, y) => x >= v.x && x <= v.x + v.w && -y >= v.y && -y <= v.y + v.h, pin = inside(h.dx, h.len);
+      if (!(q[0] === v.x && q[1] === v.y && q[2] === v.w && q[3] === v.h && v.w >= 60 && inside(b.x, b.y))) winOk = false;
+      for (const k of [1, 1.05]) { const s = Math.min(far * k, d); if (!inside(b.x + ux * s, b.y + uy * s)) winOk = false; } // 끝까지 친 공이 떨어질 자리
+      if (v.cut) { cuts++; if (pin || !(h.len - (b.y + far * 1.1 + 40) > 30) || !(v.h < Gf.mapView(h, b).h)) cutOk = false; }
+      else if (!pin || v.vb !== Gf.mapView(h, b).vb) sameOk = false;
+    }
+    if (Gf.mapView(h, { x: h.dx, y: h.len - 3, lie: 'green' }, 8).cut || Gf.mapView(h, { x: h.dx, y: h.len - 3, lie: 'green' }, 8).vb !== Gf.mapView(h, { x: h.dx, y: h.len - 3, lie: 'green' }).vb) sameOk = false; // 그린 위는 늘 그린 보기
+  });
+  ok(winOk, `구간 보기: 공과 끝까지 친 공이 떨어질 자리가 늘 안에 있음 (${m}가지)`);
+  ok(cutOk && cuts > 40, `구간 보기: 그린에 못 미치는 구간이면 핀은 위쪽 밖 · 홀 전체보다 좁은 구간 (${cuts}가지)`);
+  ok(sameOk, '구간 보기: 그린까지 닿는 거리면 홀 전체 보기와 같음 · 그린 위는 늘 그린 보기');
+  const c1 = Gf.mapView(L.holes[0], Gf.teeBall(L.holes[0]), 170), c8 = Gf.mapView(L.holes[7], Gf.teeBall(L.holes[7]), 170);
+  ok(c1.cut && c1.vb === '-50.2 -227.0 100.4 239.0' && c8.cut && c8.vb === c1.vb && !Gf.mapView(L.holes[0], Gf.teeBall(L.holes[0]), 290).cut, `1번 홀 티, 드라이버 170m: "${c1.vb}" (홀 전체 400m 대신 239m 구간)`);
+}
+
+// 11) 결과 화면의 기분(GolfArt.paintScene의 tone)과 스코어 칸 — 화면 색·그림만 고르는 값, 타수·기록은 건드리지 않는다
+{
+  const K = Gf.scoreKind, H = Gf.holeTone, R = Gf.roundTone, C = Gf.compTone;
+  ok(K(undefined, 4) === '' && K(null, 3) === '' && K(1, 3) === 'bd eg' && K(2, 5) === 'bd eg' && K(3, 5) === 'bd eg' && K(3, 4) === 'bd' && K(4, 4) === 'pr' && K(5, 4) === 'bg' && K(6, 4) === 'bg db' && K(9, 3) === 'bg db', '스코어 칸: 안 친 홀 · 이글 이상 · 버디 · 파 · 보기 · 더블 이상');
+  ok(L.holes.every(h => [1, 2, 3, 4, 5, 6, 7, 8].every(n => { const k = K(n, h.par), t = H(n, h.par); return (t === 'great') === (k.startsWith('bd')) && (t === 'par') === (k === 'pr') && (t === 'over') === (k.startsWith('bg')); })), '홀 결과의 기분 = 스코어 칸의 색(연두 · 중립 · 산호색), 모든 홀 1~8타');
+  ok(H(1, 3) === 'great' && H(1, 5) === 'great' && H(2, 3) === 'great' && H(3, 3) === 'par' && H(4, 3) === 'over' && H(4, 5) === 'great' && H(5, 5) === 'par' && H(8, 5) === 'over', '홀 결과: 홀인원·버디 이상 great, 파 par, 보기부터 over');
+  ok(R(72, 72, false, 95) === 'great' && R(68, 72, false, 70) === 'great' && R(118, 72, true, 120) === 'great' && R(73, 72, false, 70) === 'par' && R(90, 72, false, 80) === 'par' && R(91, 72, false, 80) === 'over'
+    && R(110, 72, false, 112) === 'par' && R(113, 72, false, 112) === 'over' && R(120, 72, false, 120) === 'par', '라운드 결과: 파 이하·베스트 great, +18까지나 예상 타수 안이면 par, 넘으면 over');
+  ok(C(false, 0, 0) === 'first' && C(false, 1, 1) === 'first' && C(true, 2, 0) === 'win' && C(true, 1, 0) === 'win' && C(true, 0, 1) === 'lose' && C(true, 0, 2) === 'lose' && C(true, 1, 1) === 'even' && C(true, 0, 0) === 'even', '대회 결과: 첫 기록 first, 이김 win, 짐 lose, 비김·1승 1패 even');
+}
+// 12) 그림 모듈과의 약속(V6 6.2 — 그림과 화면을 합친 뒤): golf.js는 paintMap이 null, paintScene·paintIcon이 false를 돌려주면(예외도 같다) 예전 화면으로 돌아간다.
+//     그래서 그림 모듈은 그릴 수 없을 때(캔버스 없음 · 크기 0 · 모르는 이름) 예외 없이 그 값을 돌려줘야 한다. pinSide는 결과 장면에서 깃대가 서는 쪽(이름표를 반대쪽에 놓는다)
+{
+  require(D + '/golf-art.js');
+  const A = window.GolfArt, h = L.holes[0], V = Gf.mapView(h, Gf.teeBall(h));
+  const spec = { hole: 0, h, cx: y => Gf.cx(h, y), fwHalf: y => Gf.fwHalf(h, y), half: Gf.halfOf(h), view: { x: V.x, y: V.y, w: V.w, h: V.h }, gender: 'm', comp: false };
+  const zero = { getContext: () => null, getBoundingClientRect: () => ({ width: 0, height: 0 }) }; // 화면에 붙지 않은(크기 0) 캔버스
+  let threw = false, r = [];
+  try { r = [A.paintMap(null, spec), A.paintMap({}, spec), A.paintMap(zero, spec), A.paintMap(zero, null), A.paintScene(null, { kind: 'holeout' }), A.paintScene(zero, { kind: 'intro', hole: 3 }), A.paintScene(zero), A.paintIcon(null, 'coin'), A.paintIcon(zero, 'coin', { level: 3 }), A.paintIcon(zero, 'approach')]; } catch (e) { threw = true; }
+  ok(['paintMap', 'paintScene', 'paintIcon', 'pinSide', 'release', 'paintCover', 'paintThumb', 'createStage', 'moodOf'].every(k => typeof A[k] === 'function'), '그림 모듈: 화면이 부르는 함수가 모두 있음');
+  let rel = true; try { A.release(); A.release(); } catch (e) { rel = false; }
+  ok(rel, '그림 모듈: release(보관한 그림 돌려주기)는 그린 것이 없어도 · 두 번 불러도 예외 없음');
+  ok(!threw && r.slice(0, 4).every(v => v === null) && r.slice(4).every(v => v === false), '그릴 수 없으면 예외 없이 paintMap은 null, paintScene·paintIcon은 false (화면은 이 값을 보고 예전 그림으로 돌아간다)');
+  const sides = L.holes.map((_, i) => A.pinSide(i));
+  ok(sides.every(v => v === 'l' || v === 'r') && sides.includes('l') && sides.includes('r') && sides[0] === 'r' && sides[5] === 'l' && A.pinSide(18) === sides[0] && A.pinSide(-1) === sides[17] && A.pinSide() === 'r' && A.pinSide('x') === 'r',
+    `결과 장면의 깃대 쪽: 홀마다 'l' 또는 'r' (${sides.join('')}), 18홀을 넘으면 돌아오고 모르는 값은 'r'`);
+}
+// 13) v6.1 전체 점검에서 화면 쪽으로 넘어온 것들의 계산 부분
+{
+  // 프로까지 남은 날: 고른 난이도의 성장 배율로 센다 (이지로 매일 1시간이면 212일, 하드 157일 — 예전에는 늘 보통 기준 180일)
+  const z = { dist: 0, acc: 0, stab: 0 }, full = { dist: Gf.FULLXP * SC.TARGET.strength, acc: Gf.FULLXP * SC.TARGET.mobility, stab: Gf.FULLXP * SC.TARGET.pelvis }, half = { dist: full.dist / 2, acc: full.acc / 2, stab: full.stab / 2 };
+  const d = (xp, lv) => Gf.daysToPro(xp, SC.TARGET, Gf.LVMUL[lv]);
+  ok(d(z, 'easy') === 212 && d(z, 'normal') === 180 && d(z, 'hard') === 157 && d(half, 'easy') === 106 && d(half, 'hard') === 79 && d(full, 'easy') === 0, `프로까지 남은 날은 난이도 배율로: 처음 이지 ${d(z, 'easy')} · 보통 ${d(z, 'normal')} · 하드 ${d(z, 'hard')}일, 절반에서 이지 ${d(half, 'easy')} · 하드 ${d(half, 'hard')}일`);
+  ok(Gf.daysToPro(z, SC.TARGET) === 180 && Gf.daysToPro(z, SC.TARGET, 0) === 180 && Gf.daysToPro(z, SC.TARGET, NaN) === 180 && Gf.daysToPro(z, SC.TARGET, undefined) === 180, '배율이 없거나 틀리면 보통(1배)으로');
+  { // 실제로 그 난이도로 매일 1시간씩 하면 그날 프로가 된다 (화면의 '약 N일'과 같은 날)
+    let okDay = true;
+    for (const lv of ['easy', 'normal', 'hard']) { const g = { balls: 0, paid: [], started: true }, hist = []; let day = 0, at = '2026-01-01', left0 = 0;
+      while (day < 400) { hist.push(entry(at, 60, 18, { lv })); Gf.pay(g, { history: hist.slice(-1) }, at); day++; if (day === 1) left0 = Gf.daysToPro(g.xp, SC.TARGET, Gf.LVMUL[lv]) + 1; if (Gf.progress(g.xp) === 1) break; at = SC.shift(at, 1); }
+      if (day !== d(z, lv) || left0 !== day) okDay = false; }
+    ok(okDay, '난이도별로 매일 1시간씩 쌓으면 화면에 적힌 날에 세 능력치가 100이 됨 (이지 212 · 보통 180 · 하드 157일)');
+  }
+  // 클럽을 올리기까지 모자란 코인
+  ok(Gf.coinGap({ coins: 24, clubs: {} }) === 6 && Gf.coinGap({ coins: 30, clubs: {} }) === 0 && Gf.coinGap({ coins: 0, clubs: { driver: 1, iron: 1, wedge: 1, putter: 2 } }) === 60 && Gf.coinGap({ coins: 59, clubs: { driver: 1, iron: 1, wedge: 1, putter: 2 } }) === 1
+    && Gf.coinGap({ coins: 0, clubs: { driver: 10, iron: 10, wedge: 10, putter: 10 } }) === 0 && Gf.coinGap({ coins: 100, clubs: { driver: 10, iron: 10, wedge: 10, putter: 9 } }) === 200 && Gf.coinGap(null) === 30 && Gf.coinGap({ coins: 'x' }) === 30, '모자란 코인: 가장 싼 다음 레벨까지 (살 수 있거나 모두 최고 레벨이면 0)');
+  // 베스트와 홀당 평균은 같은 라운드(v6 눈금 — 티 기록 g가 있는 것)로만 센다. v5 라운드는 둘 다에서 빠진다
+  const v5 = [{ date: '2026-11-20', holes: 18, total: 95, par: 72 }, { date: '2026-12-01', holes: 18, total: 92, par: 72 }], r6 = (total, holes = 18, g = 'm') => ({ date: '2026-12-10', g, holes, total, par: holes * 4 });
+  ok(Gf.bestOf(v5) === null && Gf.avgOf(v5) === null && Gf.bestOf([]) === null && Gf.avgOf(undefined) === null, 'v5 라운드만 있으면 베스트도 홀당 평균도 없음 (예전에는 평균만 5.19로 나왔다)');
+  ok(Gf.bestOf(v5.concat([r6(118), r6(109, 18, 'f')])) === 109 && near(Gf.avgOf(v5.concat([r6(118), r6(108)])), (118 + 108) / 36) && Gf.bestOf([r6(40, 9)]) === null && near(Gf.avgOf([r6(45, 9), r6(108)]), (5 + 6) / 2), 'v6 라운드가 생기면 그 라운드만으로 베스트(18홀) · 홀당 평균');
+  ok(near(Gf.avgOf([90, 108, 108, 108, 108, 108].map(t => r6(t))), 6), '홀당 평균은 최근 5라운드');
+}
+{
+  // 대회 결과의 말(compSay)은 판정(compVerdict) · 그림의 기분(compTone)과 같은 뜻
+  const wk = (week, xp, score, holes = 18) => ({ week, xp, min: Math.round(xp), days: 3, vmin: 0, score, par: holes === 18 ? 72 : 0, holes });
+  const see = (weeks, today, pn) => { const v = Gf.compVs({ weeks }, 20261207, today), vd = Gf.compVerdict(v); return Object.assign({ v, vd, tone: Gf.compTone(vd.had, vd.win, vd.lose) }, Gf.compSay(v, vd, pn)); };
+  const steady = see([wk(20261130, 120, 101), wk(20261207, 120, 104)]);
+  ok(steady.xs === '지난주만큼' && steady.xw && steady.tone === 'even' && steady.say === '1승 1패 · 운동은 지난주만큼, 타수는 졌어요', `매주 같은 만큼 한 사람: 운동 점수 칸 "${steady.xs}"(승), "${steady.say}"`);
+  const steadyOnly = see([wk(20261130, 120, 0, 0), wk(20261207, 120, 104)]);
+  ok(steadyOnly.tone === 'win' && steadyOnly.say === '지난주만큼 운동해서 이겼어요' && steadyOnly.xw, `타수를 견줄 기록이 없고 운동을 지난주만큼 했으면: "${steadyOnly.say}"`);
+  const both = see([wk(20261130, 120, 101), wk(20261207, 120, 98)], undefined, '그 전 주');
+  ok(both.tone === 'win' && both.say === '그 전 주의 나를 이겼어요' && both.xs === '그 전 주만큼', `타수도 이기고 운동도 채움: "${both.say}" · "${both.xs}"`);
+  const more = see([wk(20261130, 100, 101), wk(20261207, 130, 98)]), less = see([wk(20261130, 120, 101), wk(20261207, 90, 104)]);
+  ok(more.xs === '▲ 30점' && more.xw && more.tone === 'win' && less.xs === '▼ 30점' && !less.xw && less.tone === 'lose' && less.say === '이번엔 지난주의 내가 이겼어요', '운동 점수가 다르면 차이를 그대로: ▲ 30점(승) · ▼ 30점(패)');
+  const wait = see([wk(20261130, 120, 101), wk(20261207, 80, 98)], '2026-12-12'), wait0 = see([wk(20261130, 0, 101), wk(20261207, 0, 98)], '2026-12-13');
+  ok(wait.vd.wait && wait.xs === '40점 남음 · 일요일 밤까지' && !wait.xw && wait.say === '타수는 지난주의 나를 이겼어요' && wait.more === '운동 점수는 일요일 밤까지 · 40점 더 하면 이겨요' && wait0.xs === '아직 0점 · 일요일 밤까지' && /운동하면 이겨요/.test(wait0.more), `주말 중(아직 겨루는 중): "${wait.xs}" · "${wait.more}"`);
+  const first = see([wk(20261207, 60, 110)], '2026-12-12');
+  ok(first.tone === 'first' && /^첫 기록이에요/.test(first.say) && first.xs === '' && !first.xw && first.more === '', '첫 기록: 견줄 말이 없음');
+  // 타수는 졌어도 최근 대회 평균(2번 이상)보다 잘 쳤으면 알려 준다 — 한 라운드의 운(±4~5타)으로 갈리는 지난주 비교를 보완
+  const avg = see([wk(20261109, 100, 108), wk(20261116, 110, 106), wk(20261123, 120, 105), wk(20261130, 120, 101), wk(20261207, 120, 104)]);
+  ok(avg.v.nAvg === 4 && avg.v.avg === 105 && avg.v.dAvg === -1 && avg.more === '그래도 최근 4번 평균보다 1타 적게 쳤어요', `평균과의 비교: 최근 ${avg.v.nAvg}번 평균 ${avg.v.avg}타 → "${avg.more}"`);
+  ok(see([wk(20261130, 120, 101), wk(20261207, 120, 100.5 + 3.5)]).more === '' && Gf.compVs({ weeks: [wk(20261207, 50, 120)] }, 20261207).nAvg === 0 && see([wk(20261123, 120, 99), wk(20261130, 120, 101), wk(20261207, 120, 104)]).more === '', '앞선 대회가 한 번뿐이거나(지난주와 같은 수) 평균보다 못 쳤으면 덧붙이지 않음');
+  // 모든 경우에서 말과 기분이 어긋나지 않는다
+  let agree = true, n = 0;
+  for (const a of [0, 60, 120, 130]) for (const b of [0, 60, 120]) for (const cs of [98, 101, 104]) for (const ls of [[101, 18], [40, 7], [0, 0]]) for (const today of [undefined, '2026-12-12']) {
+    const r = see([wk(20261130, b, ls[0], ls[1]), wk(20261207, a, cs)], today); n++;
+    const won = /이겼어요$/.test(r.say) && !/내가 이겼어요$/.test(r.say), lost = /내가 이겼어요$/.test(r.say);
+    if ((r.tone === 'win') !== won || (r.tone === 'lose') !== lost || (r.tone === 'first') !== /^첫 기록/.test(r.say) || (r.tone === 'even' && !/1승 1패|비겼어요|겨뤄요/.test(r.say))) agree = false;
+    if (r.xw !== (!r.vd.wait && r.vd.x === 1) || (r.vd.wait && !/일요일 밤까지/.test(r.xs)) || (r.vd.had && !r.vd.wait && r.vd.x === 1 && r.v.dXp === 0 && r.xs !== '지난주만큼')) agree = false;
+  }
+  ok(agree, `대회 결과: 한 줄 판정 · 운동 점수 칸 · 그림의 기분이 같은 판정을 말함 (${n}가지)`);
+}
+{
+  // 스윙 버튼 누름(tapGate): 손가락이 닿을 때 한 번 치고, 그 탭의 click은 버린다. 키보드 · 화면 읽기 프로그램의 click은 그대로
+  const g = Gf.tapGate(500);
+  ok(g.click(0) === true && g.click(10) === true, '앞선 누름이 없는 click(키보드 Enter · 화면 읽기)은 친다');
+  g.down(); g.up(1000); ok(g.click(1005) === false && g.click(1300) === true, '탭: 닿을 때 치고(부른 쪽) 따라온 click은 한 번만 버림 — 그 뒤의 click은 친다');
+  g.down(); ok(g.click(2000) === false && g.click(5000) === false, '누르고 있는 동안에는 click을 치지 않음 (오래 눌러도 뗄 때 한 번 더 쳐지지 않게)'); g.up(5000); ok(g.click(5004) === false && g.click(5600) === true, '오래 누르다 뗀 탭의 click도 버림');
+  g.down(); g.up(7000); ok(g.click(7600) === true, '미끄러져 click이 오지 않은 탭: 0.5초 뒤에는 키보드가 다시 먹음');
+  g.up(9000); ok(g.click(9001) === true, '누름 없이 온 뗌(다른 곳을 누르다 뗌)은 아무것도 버리지 않음');
+  ok(Gf.GRACE >= 300 && Gf.GRACE <= 600 && Gf.DLG_MS >= 300 && Gf.DLG_MS <= 600 && Gf.NAV_MS >= 300 && Gf.NAV_MS <= 600, `샷 뒤 유예 ${Gf.GRACE}ms · 확인 창 유예 ${Gf.DLG_MS}ms · 나가는 버튼 유예 ${Gf.NAV_MS}ms`);
+}
+{
+  // 연달아 누르는 손의 박자(tapBeat): 화면이 바뀐 뒤에도 같은 자리를 같은 박자로 누르는 손은 멈출 때까지 받지 않는다 — 1초에 세 번보다 느린 손(0.35~0.65초 간격)도
+  const X = 195, Y = 786, R = Gf.RHYTHM;
+  { const b = Gf.tapBeat(); ok(b.till === 0 && !b.busy(0, X, Y) && b.tap(1000, X, Y, R) === 1000 + R && b.busy(1436, X, Y) && !b.busy(1000 + R, X, Y), `간격을 모르는 탭(탭인 · 한 번 누른 '빨리 보기'): 그 자리는 ${R}ms 동안 받지 않음`);
+    ok(!b.busy(1436, X, Y - 62) && !b.busy(1436, X + 40, Y) && b.busy(1436, X + 10, Y - 12), '다른 자리(30px 밖 — 결과를 보고 다음 홀 버튼으로 옮긴 손)는 막지 않음'); }
+  { const b = Gf.tapBeat(); b.tap(0, X, Y); ok(b.till === 350 && !b.busy(350, X, Y), '화면이 바뀐 뒤 한 번 누른 탭(받지 않음): 0.35초만 더'); }
+  { const b = Gf.tapBeat(); b.tap(0, X, Y, R); const a = [150, 300, 450, 630].map(c => { const q = Gf.tapBeat(); q.tap(0, X, Y, R); return q.tap(c, X, Y) - c; });
+    ok(a.join() === '350,600,900,1000', `같은 자리를 다시 누르면 그 간격의 두 배(0.35~1초)를 더 기다림: 간격 150 · 300 · 450 · 630ms → ${a.join(' · ')}ms`);
+    const q = Gf.tapBeat(); q.tap(0, X, Y, R); ok(q.tap(900, X, Y) === 1250 && Gf.tapBeat().tap(5000, X, Y) === 5350, `${R}ms보다 뜸한 탭은 박자가 아님(0.35초만)`);
+    const far = Gf.tapBeat(); far.tap(0, X, Y, R); ok(far.tap(300, X, Y - 62) === 650, '자리를 옮긴 탭은 새 박자로 센다'); }
+  { // 탭인(받음) 뒤 홀 결과: 0.4초(GRACE) + 같은 자리의 박자. 같은 자리를 일정한 간격으로 계속 누르면 하나도 받지 않고, 멈춘 뒤 1초가 지나면 받는다. 다른 자리는 0.4초 뒤 바로
+    let all = true, after = true, other = true; const out = [];
+    for (let c = 120; c <= 660; c += 30) { const b = Gf.tapBeat(); b.tap(0, X, Y, R); let got = 0, last = 0;
+      for (let k = 1; k <= 12; k++) { const t = k * c; last = t; if (t < Gf.GRACE || b.busy(t, X, Y)) b.tap(t, X, Y); else got++; }
+      if (got) { all = false; out.push(c); }
+      if (b.busy(last + 1000, X, Y) || !b.busy(last + Math.min(c, 349), X, Y)) after = false;
+      const o = Gf.tapBeat(); o.tap(0, X, Y, R); if (o.busy(Gf.GRACE, X, Y - 62)) other = false; }
+    ok(all, `탭인 뒤 같은 자리를 120~660ms 간격으로 계속 눌러도 홀 결과의 버튼이 눌리지 않음${out.length ? ' — 뚫린 간격 ' + out.join(',') : ''}`);
+    ok(after && other, '손이 멈추고 1초가 지나면 그 자리도 받고, 다른 자리의 버튼은 0.4초 뒤 바로 받음'); }
+  { // 날아가는 동안 '빨리 보기'를 누르던 손: 샷이 끝난 뒤(다시 그린 때 = 마지막 탭 + d) 스윙 버튼이 받는 때 = max(다시 그린 때 + GRACE, 박자가 멈출 때)
+    let all = true; const out = [];
+    for (let c = 150; c <= 660; c += 30) for (const d of [10, 100, 250]) for (const n of [1, 2, 4]) { // n = 날아가는 동안 누른 횟수, d = 마지막 탭에서 다시 그릴 때까지
+      const b = Gf.tapBeat(); for (let k = 0; k < n; k++) b.tap(k * c, X, Y, R);
+      const t0 = (n - 1) * c; let ready = Math.max(t0 + d + Gf.GRACE, b.till), got = 0;
+      for (let k = 1; k <= 8; k++) { const t = t0 + k * c; if (t < ready) ready = Math.max(ready, b.tap(t, X, Y)); else got++; }
+      if (got) { all = false; out.push(`${c}/${d}/${n}`); } }
+    ok(all, `'빨리 보기'를 150~660ms 간격으로 누르던 손이 샷이 끝난 뒤에도 계속 눌러도 다음 스윙이 시작되지 않음${out.length ? ' — 뚫림 ' + out.slice(0, 6).join(' ') : ''}`);
+    const calm = Gf.tapBeat(); calm.tap(0, X, Y, R); ok(Math.max(900 + Gf.GRACE, calm.till) === 900 + Gf.GRACE, '날아가는 동안 한 번 누르고 0.7초 넘게 지나 끝난 샷은 평소대로 0.4초'); }
+  { const b = Gf.tapBeat(); b.tap(0, undefined, undefined, R); ok(b.busy(300, X, Y) && b.busy(300) && b.tap(300) === 900, '자리를 모르는 탭(키보드)은 같은 자리로 본다'); }
+}
+{
+  // 화면·그림 파일의 약속(소스에서 확인): 예상 타수는 한 함수로만, 확인은 투어의 창으로만, 시험용 스위치는 window에 두지 않음, 쓰지 않는 CSS 없음, 터치 동작
+  const fs = require('fs'), src = fs.readFileSync(D + '/golf.js', 'utf8'), ui = src.slice(src.indexOf('화면 (브라우저)')), css = fs.readFileSync(D + '/golf.css', 'utf8'), artSrc = fs.readFileSync(D + '/golf-art.js', 'utf8');
+  // 화면에서 expStrokes를 직접 부르는 곳은 expNow의 정의와 라운드 결과의 기분(그 라운드의 선수)뿐이다 — 그 밖의 '예상 타수'는 모두 expNow(). 부르는 횟수는 세지 않는다(화면이 늘어도 깨지지 않게)
+  const expDef = 'const expNow = () => expStrokes(G.stats, G.clubs, gender())', expRound = 'expStrokes(P.stats, P.clubs, P.gender)';
+  ok(!/expStrokes\(levelOf\(/.test(src) && ui.includes(expDef) && ui.includes(expRound) && !/expStrokes\(/.test(ui.split(expDef).join('').split(expRound).join(''))
+    && /exp: expNow\(\)/.test(ui) && /\$\{expNow\(\)\}타<\/b><span>예상 타수/.test(ui) && /예상 \$\{expNow\(\)\}타/.test(ui), "화면의 '예상 타수'는 expNow() 하나 (기록 탭 카드 · 투어 홈 · 대회 시작 창) — 라운드 결과의 기분만 그 라운드의 선수로 따로 잰다");
+  ok(!/[^.\w]confirm\(/.test(ui) && !/[^.\w]alert\(/.test(ui), '투어는 브라우저의 confirm · alert를 쓰지 않음 (뜬 직후의 탭을 받지 않는 투어의 확인 창으로)');
+  // 아래는 고친 것이 화면에 이어져 있는지(소스의 그 줄)를 본다. 함수만 남고 부르는 곳이 빠져도 위의 계산 시험은 통과하기 때문이다. fn(이름) = 그 함수의 몸통
+  const fn = name => { const m = ui.match(new RegExp('\\n  (?:function ' + name + '\\(|const ' + name + ' = )[\\s\\S]*?(?=\\n  (?:function |const |let |// |/\\* |for \\(|document\\.|return ))')); return m ? m[0] : ''; };
+  const fTap = fn('tapSwing'), fDown = fn('onDown'), fClick = fn('onClick'), fAsk = fn('ask'), fPlay = fn('play'), fRes = fn('compResult'), fOut = fn('holeOut'), fIn = fn('tapIn'), fSoon = fn('tooSoon');
+  ok(fTap && fDown && fClick && fAsk && fPlay && fRes && fOut && fIn && fSoon, '화면 함수의 몸통을 소스에서 찾음 (tapSwing · onDown · onClick · ask · play · compResult · holeOut · tapIn · tooSoon)');
+  ok(/addEventListener\('pointerdown', onDown\)/.test(ui) && /gate\.down\(\); tapSwing\(stamp\(e\), e\)/.test(fDown) && /if \(!gate\.click\(performance\.now\(\)\) \|\| !t\) return;/.test(fClick), '스윙 버튼은 pointerdown에서 치고(gate.down) 그 탭의 click은 버림');
+  ok(/showPow\(powPos\(at\)\)/.test(fTap) && /ui\.q = impPos\(at\)/.test(fTap) && !/impPos\(performance\.now\(\)\)|powPos\(performance\.now\(\)\)|powPos\(now\)|impPos\(now\)/.test(fTap), '힘과 임팩트는 손가락이 닿은 때(at)의 게이지 위치로 정함');
+  ok(/dlgAt = performance\.now\(\)/.test(fAsk) && /if \(when\(e\) - dlgAt < DLG_MS\) return;/.test(fClick), '확인 창: 뜬 때를 적고(ask), 뜬 직후의 탭은 받지 않음');
+  ok(/if \(ui\.phase === 'ready'\) \{ if \(tooSoon\(e\)\) return;/.test(fTap) && /tooSoon\(e\)\) return;/.test(fIn) && /if \(a === 'wait'\) return void tooSoon\(e\)/.test(fClick)
+    && /at >= ui\.readyAt && !\$\('#golf \.play-g\.wait'\)/.test(fSoon) && /beat\.tap\(at, /.test(fSoon), '스윙 · 탭인은 받을 때가 되기 전(버튼이 기다리는 모습인 동안)의 탭을 받지 않고, 그 탭을 박자에 적음');
+  ok(/const enter = into\('play'\)/.test(fPlay) && /grace = fast \|\| !!enter \|\| !!held/.test(fPlay) && /if \(grace\) arm\(/.test(fPlay) && /readyAt: grace \? Infinity : 0/.test(fPlay) && /data-g="\$\{grace \? 'wait' : btn\[0\]\}"/.test(fPlay)
+    && /u\.readyAt = Math\.max\(keep \|\| now \+ GRACE, beat\.till\)/.test(ui), "치는 화면: 샷 직후 · 다른 화면에서 막 들어온 때에는 스윙 · 탭인이 기다림(다 그린 첫 프레임부터 GRACE, 누르던 손이면 박자가 멈출 때까지)");
+  ok(/if \(ui\.phase === 'flight'\) \{ beat\.tap\(at, [^;]*RHYTHM\);/.test(fTap) && /beat\.tap\(when\(e\), [^;]*RHYTHM\); useBall\(\)/.test(fIn), "'빨리 보기' · 탭인을 누른 탭을 박자에 적음 (화면이 바뀐 뒤 같은 손가락의 다음 탭을 가려내게)");
+  ok(/const into = k => \{ const a = scr !== k; scr = k; if \(a\) moved = true;/.test(ui) && /quiet = performance\.now\(\) \+ \(hard \? GRACE : NAV_MS\); soft = !hard;/.test(ui) && /arrived\(true\);/.test(fOut)
+    && ['pick', 'home', 'play', 'finish', 'compResult'].every(k => /arrived\(\);/.test(fn(k))), '화면이 바뀌면 다 그린 뒤부터 유예를 셈 (홀 결과는 모든 이동 버튼, 그 밖에는 나가는 버튼)');
+  ok(/if \(soft\) \{ if \(NAV\[a\] > 1 && now < quiet\) return; \}/.test(fClick) && /else if \(now < quiet \|\| beat\.busy\(now, x, y\)\) \{ beat\.tap\(now, x, y\); return; \}/.test(fClick) && /const now = when\(e\), x = e\.clientX, y = e\.clientY;/.test(fClick)
+    && /const NAV = \{ close: 2, workout: 2, new: 2, /.test(ui), "이동 버튼: 화면이 바뀐 직후에는 나가는 버튼(나가기 · 운동하러 가기 · 새 라운드)을 받지 않고('투어' 두 번에 게임이 닫히지 않게), 홀 결과에서는 치던 자리를 계속 누르는 손이 멈출 때까지 받지 않음");
+  ok(/const vd = compVerdict\(v\), had = vd\.had, wait = vd\.wait, win = vd\.win, lose = vd\.lose/.test(fRes) && /compSay\(v, vd, pn\)/.test(fRes) && /compTone\(had, win, lose\)/.test(fRes) && !/v\.dXp [<>]/.test(fRes), '대회 결과 화면의 승패는 compVerdict · compSay에서만 나옴 (화면에서 따로 계산하지 않음)');
+  ok(/addEventListener\('focusin', onFocus\)/.test(ui) && /const onFocus = e => \{ const d = dlg \? \$\('#golf \.gdlg'\) : null/.test(ui), '확인 창이 열려 있는 동안 초점이 창 뒤로 가면 창의 버튼으로 되돌림');
+  ok(/`<br>\$\{n\}타 · \$\{whereAt\(r\)\}` : ''/.test(fClick) && (ui.match(/whereAt\(R\)/g) || []).length >= 2 && !/홀까지 \$\{/.test(ui), "'새 라운드' 확인 창은 대회 알림 줄과 같은 말(N타 · N홀까지 / N번 홀 치는 중), 아직 안 쳤으면 그 줄 없음");
+  ok(/R\.last && R\.cur \? `\$\{R\.last\.replace\([^)]*\)\} · 공이 없어요`/.test(fPlay), '마지막 공으로 친 샷의 결과를 먼저 보여 줌 (… · 공이 없어요)');
+  ok(!/window\.__/.test(artSrc) && !/window\.__/.test(src) && !/console\.log/.test(artSrc) && !/console\.log/.test(ui), '시험용 스위치를 window에 두지 않음 (GolfArt.dev 하나)');
+  ok(!/\.ginfo\b/.test(css) && !/\.gaim[ {,]/.test(css) && !/ginfo|"gaim"/.test(src) && !/\.gswing:disabled/.test(css) && !/t\.disabled/.test(fDown), '쓰지 않는 CSS(.ginfo · .gaim · .gswing:disabled) 없음');
+  ok(!/(^|[},\n])\.grow[ {.:]/.test(css) && /\.golf \.grow\{/.test(css), "투어의 '최근 라운드' 줄(.grow) 규칙은 투어 안(.golf)에만 — 앱의 운동 결과 카드에도 같은 이름이 있다");
+  ok(/@media \(max-height:760px\)\{\.play-g \.gstage\{height:156px\}\.play-g \.gswing\{min-height:62px\}\}/.test(css) && /@media \(max-height:700px\)\{\.play-g \.gstage\{height:150px\}/.test(css), '치는 화면: 낮은 화면(701~760px · 700px 이하)의 단계별 높이');
+  ok(/\.play-g\.wait:not\(\.in\) \.gswing\{/.test(css) && /\.play-g\.wait\.in \.gswing\{opacity:/.test(css) && /el\.classList\.remove\('wait', 'in'\)/.test(ui), '기다리는 스윙 버튼의 모습: 샷 직후에는 날아갈 때의 모습, 막 들어온 화면에서는 흐리게');
+  const golfRule = (css.match(/\.golf\{position:fixed[^}]*\}/) || [''])[0], snd = (css.match(/\.gsnd\{[^}]*\}/) || [''])[0];
+  ok(/touch-action:manipulation/.test(golfRule) && /overscroll-behavior:contain/.test(golfRule) && /user-select:none/.test(golfRule) && /-webkit-user-select:none/.test(golfRule) && /-webkit-touch-callout:none/.test(golfRule), '투어 화면: 두 번 탭 확대 · 글자 선택 · 길게 누른 메뉴 · 밑 화면 스크롤을 막음');
+  ok(/width:44px;height:44px/.test(snd), '효과음 버튼의 누르는 자리 44px');
+  ok(/cv\.width = bw; cv\.height = bh;/.test(artSrc) && /Math\.abs\(q\.width - r\.width\) > 1 \|\| Math\.abs\(q\.height - r\.height\) > 1\)\) \{ cv\.style\.width = r\.width \+ 'px'; cv\.style\.height = r\.height \+ 'px'; \}/.test(artSrc), '그림: 비트맵 크기를 바꾸자 배치 크기가 따라 변하면(스타일시트를 못 받은 캔버스) 바꾸기 전 크기로 못 박음');
+  ok(Object.keys(Gf.GOAL).every(k => SC.GOALS[Gf.GOAL[k]]) && /SC\.GOALS\[GOAL\[k\]\]/.test(ui), '능력치 줄에 그 능력치를 키우는 운동 목적을 적음 (비거리 ← 하체·코어 · 정확도 ← 유연성 · 안정감 ← 골반 정렬)');
+}
+{
+  // 그림 모듈: 캔버스 크기 한도, 오디오 놓기, 시험용 스위치
+  const A = window.GolfArt;
+  const cap = (w, h, d) => { const k = A.capRatio(w, h, d); return [Math.round(w * k), Math.round(h * k)]; };
+  ok(A.capRatio(390, 250, 3) === 3 && A.capRatio(600, 440, 3) === 3 && A.capRatio(350, 203, 2) === 2, '평소 크기의 캔버스는 화면 배율 그대로 (가장 큰 지도 600×440 @3배 = 240만 점)');
+  const big = cap(2700, 1350, 3), huge = cap(24300, 12150, 3), wide = cap(9000, 20, 3);
+  ok(big[0] * big[1] <= 4e6 + 4000 && huge[0] <= 4096 && huge[1] <= 4096 && huge[0] * huge[1] <= 4e6 + 4000 && wide[0] <= 4096 && A.capRatio(0, 0, 3) === 3, `캔버스가 아무리 커도 비트맵은 한 변 4096 · 400만 점 안: 2700×1350 → ${big.join('×')}, 24300×12150 → ${huge.join('×')}`);
+  let rel = true; try { A.Sfx.release(); A.Sfx.ambient(false); A.Sfx.release(); A.Sfx.set(false); A.Sfx.set(true); } catch (e) { rel = false; }
+  ok(typeof A.Sfx.release === 'function' && rel, '소리: release(오디오 놓기)는 낸 소리가 없어도 · 두 번 불러도 예외 없음');
+  { // 오디오의 한살이를 가짜 오디오 · 가짜 타이머로 돌려 본다: 소리를 다 내면 놓고(닫고), 화면이 가려지면 바로 놓고, 가려져 있는 동안에는 새로 만들지 않는다
+    const vm = require('vm'), made = [], timers = [], docL = {}; let hidden = false;
+    class AC { constructor() { this.state = 'running'; this.currentTime = 0; this.sampleRate = 100; this.destination = {}; this.closed = false; made.push(this); } resume() { return Promise.resolve(); } close() { this.closed = true; this.state = 'closed'; return Promise.resolve(); } }
+    const node = () => new Proxy(function () {}, { get: (t, k) => k === 'then' ? undefined : node(), set: () => true, apply: () => node() }); // 오디오 노드: 무엇을 부르든 받아 준다
+    for (const k of ['createDynamicsCompressor', 'createGain', 'createBufferSource', 'createBiquadFilter', 'createOscillator']) AC.prototype[k] = () => node();
+    AC.prototype.createBuffer = (c, n) => ({ getChannelData: () => new Float32Array(n) });
+    const win = { AudioContext: AC }, run = ms => { for (const t of timers) if (t.f && t.ms <= ms) { const f = t.f; t.f = null; f(); } }; // run(ms) = 그 시간 안에 울릴 타이머를 울린다
+    vm.runInContext(require('fs').readFileSync(D + '/golf-art.js', 'utf8'), vm.createContext({ window: win, document: { get hidden() { return hidden; }, addEventListener: (k, f) => { (docL[k] = docL[k] || []).push(f); } },
+      setTimeout: (f, ms) => timers.push({ f, ms }), clearTimeout: id => { if (timers[id - 1]) timers[id - 1].f = null; }, setInterval: () => 1, clearInterval: () => {}, console, Math, Date, Promise, Float32Array }));
+    const S = win.GolfArt.Sfx, live = () => made.filter(c => !c.closed).length;
+    S.tick(); const one = made.length === 1 && live() === 1; S.release(); ok(one && live() === 0, '소리: 처음 낼 때 오디오를 만들고, release는 그것을 닫음');
+    S.ambient(true); const amb = made.length === 2 && live() === 1; run(1e9); const kept = live() === 1; S.ambient(false); const fading = live() === 1; run(1499); const still = live() === 1; run(1500);
+    ok(amb && kept && fading && still && live() === 0, '소리: 파도가 나는 동안에는 두고, 파도를 끄면 잦아드는 1.5초 뒤에 놓음');
+    S.tick(); const beep = made.length === 3 && live() === 1; run(1500); const mid = live() === 1; run(6000); ok(beep && mid && live() === 0, '소리: 한 번 나는 소리는 다 난 뒤(5초 뒤)에 놓음');
+    S.ambient(true); const on = live() === 1; hidden = true; (docL.visibilitychange || []).forEach(f => f()); const shut = live() === 0, n = made.length;
+    S.ambient(true); S.tick(); S.unlock(); S.chime('par'); S.cup(); ok(on && shut && made.length === n && live() === 0, '소리: 화면이 가려지면 바로 놓고, 가려져 있는 동안에는(날아가던 샷이 그사이 끝나도) 오디오를 새로 만들지 않음');
+    hidden = false; (docL.visibilitychange || []).forEach(f => f()); const back = made.length === n; S.unlock(); S.ambient(true); ok(back && made.length === n + 1 && live() === 1, '소리: 돌아온 뒤 화면을 누르면(unlock · 파도) 다시 켜짐');
+    S.set(false); const off = made.length; S.tick(); S.ambient(true); run(1e9); ok(made.length === off && live() === 0, '소리: 효과음을 끄면 파도가 멎고 오디오를 놓으며, 꺼져 있는 동안에는 만들지 않음');
+  }
+  A.dev = { log: true }; const on = A.dev && A.dev.log === true; A.dev = 1; const off1 = A.dev === null; A.dev = { perf: {} }; A.dev = null;
+  ok(on && off1 && A.dev === null, '시험용 스위치 GolfArt.dev: 객체를 넣으면 켜지고, 그 밖의 값·null이면 꺼짐(기본 null)');
+}
 process.exit(fail ? 1 : 0);

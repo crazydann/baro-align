@@ -26,6 +26,8 @@ jobs:
       - run: node tests/coach.test.js
       - run: node tests/session.test.js
       - run: node tests/golf.test.js
+      - run: node tests/state.test.js
+      - run: node tests/platform.test.js
 
   build:
     needs: test

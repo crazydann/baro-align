@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>바로 정렬 홈트</title>
-<meta name="claude:search" content="골반 전방경사 교정, 골프 스트레칭, 스윙을 위한 하체·코어 유연성을 위한 층간소음 없는 홈트레이닝 앱. 운동 시간(5분·10분·30분·1시간)만 고르면 지난 운동 기록과 주간 자가 체크를 보고 루틴을 자동 추천하고 이유를 보여 줍니다. 수평계 모양의 정렬 지수, 카메라 실시간 자세 인식, 다음 운동 알림, 단련 부위 기록, 오프라인 사용을 지원하는 따뜻한 종이색 배경에 잉크와 라임 포인트를 쓴 미니멀 헬스케어 앱.">
+<meta name="description" content="전방경사 교정·골프 스트레칭·하체 코어를 위한 조용한 홈트. 시간만 고르면 기록을 보고 오늘 루틴을 추천해요.">
+<!-- 기록과 카메라 영상이 기기 밖으로 나가지 않게: 같은 출처의 파일만 싣고, 바깥 서버로의 연결과 태그 안에 적힌 스크립트(onerror 등)를 막는다.
+     wasm-unsafe-eval은 자세 인식 모델(WebAssembly) 때문에 필요하다. 사파리 15 이하는 이 값을 몰라서 unsafe-eval이 있어야 모델이 돈다
+     (태그 안 스크립트와 바깥 연결은 그대로 막힌다) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0c0f" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
@@ -21,6 +25,8 @@
     <div class="brand"><svg viewBox="0 0 28 16" aria-hidden="true"><rect x="1" y="2" width="26" height="12" rx="6"/><ellipse cx="14" cy="8" rx="4.5" ry="2.6"/></svg>바로</div>
   </header>
   <div class="demo" id="demo" hidden>예시 기록 <button id="demoClear">내 기록으로 시작</button></div>
+  <div class="demo warn" id="warn" role="status" hidden></div>
+  <p class="sr" id="live" aria-live="polite"></p>
   <main id="view"></main>
   <nav class="tabs" id="tabs">
     <a href="#home" data-r="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>오늘</a>

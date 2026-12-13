@@ -1,8 +1,10 @@
 {
 const SC = window.SC, Coach = window.Coach;
-const { EX, GOALS, GOAL_DESC, MINUTES, VIEWS, REGIONS, T, LEVELS } = SC;
+const { EX, GOALS, MINUTES, VIEWS, REGIONS, T, LEVELS } = SC;
+const { fresh, planSec, makeEntry, okGender, okLevel } = SC; // 기록의 모양(만들기·옮기기·점검)은 session.js
 const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
+const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 +10%' },
   { d: 0, name: '적당', label: '그대로' },
@@ -26,41 +28,6 @@ const md = s => s.slice(5).replace('-', '/');
 const minLabel = m => m === 60 ? '1시간' : m + '분';
 
 /* ---------- 상태 ---------- */
-const LEGACY = {
-  pelvis: ['ppt', 'hipFlexor', 'bridge', 'deadbug', 'clamshell', 'birdDog', 'plank', 'catCow', 'child'],
-  core: ['catCow', 'ppt', 'deadbug', 'birdDog', 'sidePlank', 'pallof', 'plank', 'bridge', 'child'],
-  golf: ['catCow', 'openBook', 'hip9090', 'wgs', 'hinge', 'hipFlexor', 'address', 'wrist', 'child'],
-  warmup: ['catCow', 'wgs', 'hinge', 'openBook', 'address', 'wrist'],
-  quick: ['hipFlexor', 'deadbug', 'address']
-};
-function fresh() {
-  return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, level: 'normal', shuf: 0,
-    plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
-    prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
-}
-function loadOf(holes) {
-  const L = {};
-  for (const h of holes) {
-    if (h.d >= 2) continue;
-    const ex = EX[h.id]; if (!ex) continue;
-    const work = h.sec * h.sets * (ex.sides ? 2 : 1);
-    for (const r in ex.mus) L[r] = Math.round((L[r] || 0) + work * ex.mus[r] / 3);
-  }
-  return L;
-}
-// 그 운동의 계획된 운동 시간(초): 세트 × 시간 × (좌우면 2)
-const planSec = h => h.sec * h.sets * (EX[h.id] && EX[h.id].sides ? 2 : 1);
-// 카메라 인정 비율: 끝낸 운동들의 인정 시간 합 / 계획 시간 합 (0~1, 소수 둘째 자리)
-function camRate(holes) {
-  let v = 0, p = 0;
-  for (const h of holes) if (h.d < 2) { p += planSec(h); v += Math.min(planSec(h), h.v || 0); }
-  return p ? Math.round(v / p * 100) / 100 : 0;
-}
-// lv 난이도 (없는 옛 기록은 이지) / cam 카메라 모드로 시작했는가 / vr 카메라 인정 비율 (카메라 모드가 아니면 0, 옛 기록에는 없음)
-function makeEntry(date, rec, res, dur, t, cam) {
-  const holes = rec.steps.map((h, i) => ({ id: h.id, sets: h.sets, sec: h.sec, ...res[i] }));
-  return { date, t: t || 0, min: rec.min, lv: SC.lvKey(rec.level), cam: !!cam, vr: cam ? camRate(holes) : 0, dur: Math.round(dur), holes, load: loadOf(holes) };
-}
 function demo() {
   const s = fresh(); s.demo = true;
   const days = [-12, -10, -9, -7, -5, -4, -3, -2, -1], mins = [30, 10, 30, 10, 30, 30, 10, 30, 30];
@@ -84,40 +51,85 @@ function demo() {
   ];
   return s;
 }
-function migrate(s) {
-  if (s.v === 3) return s;
-  const n = fresh();
-  Object.assign(n, { voice: !!s.voice, sound: s.sound !== false, cam: !!s.cam, demo: !!s.demo });
-  if (s.plan) Object.assign(n.plan, { days: s.plan.days, time: s.plan.time, min: s.plan.min, lead: s.plan.lead, notify: s.plan.notify });
-  n.checks = (s.posture || []).map(p => ({ date: p.date, wall: p.v }));
-  n.history = (s.history || []).map(h => {
-    if (h.holes) return { date: h.date, t: h.t || 0, min: h.min, dur: h.dur || 0, holes: h.holes.map(x => ({ id: x.id, sets: x.sets, sec: x.sec, d: x.d, form: x.form ?? null, reps: x.reps ?? null })), load: h.load || {} };
-    const ids = LEGACY[h.c] || LEGACY.pelvis; // v1
-    const holes = ids.map((id, i) => ({ id, sets: 1, sec: EX[id].sec, d: h.s[i] ?? 0, form: null, reps: null }));
-    return { date: h.date, t: 0, min: h.c === 'quick' ? 5 : 10, dur: 0, holes, load: loadOf(holes) };
-  });
-  for (const e of n.history) for (const h of e.holes) n.prog[h.id] = SC.nextProg(n.prog[h.id], h.d);
-  return n;
+// 저장 문자열 → 상태. 바로 기록이 아니면 null. 저장된 예시 기록은 오늘 기준으로 다시 만든다(설정과 투어만 이어 감): 며칠 지나도 '이번 주 예시'가 낡지 않게
+function parse(raw) {
+  let r = null;
+  try { r = SC.readState(JSON.parse(raw), Golf.clean); } catch (e) {}
+  if (r && r.state.demo) { const s = r.state; r.state = Object.assign(demo(), { plan: s.plan, min: s.min, level: s.level, voice: s.voice, sound: s.sound, cam: s.cam, profile: s.profile }, s.golf ? { golf: s.golf } : {}); }
+  return r;
 }
+// lastRaw 마지막으로 읽거나 쓴 저장 문자열 / synced 그때의 운동·체크 기록 열쇠: 다른 탭이 그 사이 저장했는지, 이 탭에서 새로 생긴 기록이 무엇인지 가려낸다
+// lost 저장본을 읽지 못했다(원본은 LOST_KEY에) / newer 더 새 버전이 쓴 저장본이라 이 버전은 덮어쓰지 않는다 / saveBad 마지막 저장이 실패했다 / dry 저장 없이 그려 보기만
+let lastRaw = null, synced = { h: new Set(), c: new Set() }, lost = false, newer = false, saveBad = false, dry = false;
+// 위쪽 알림 줄(renderTop)에 띄울 것: update 새 버전 준비됨 / notice 한 번 보고 닫는 알림 / lostSeen '읽지 못했어요'를 확인함
+let update = false, notice = '', lostSeen = false;
+let myT0 = 0; // 이 탭에서 가장 최근에 시작한 운동의 시작 시각 (임시 기록이 누구 것인지 가리는 데 쓴다)
+const stash = raw => { try { localStorage.setItem(LOST_KEY, raw); } catch (e) {} };
+const hasLost = () => { try { return localStorage.getItem(LOST_KEY) != null; } catch (e) { return false; } };
 function load() {
   try {
     if (!localStorage.getItem(KEY) && localStorage.getItem(OLD_KEY)) { localStorage.setItem(KEY, localStorage.getItem(OLD_KEY)); localStorage.removeItem(OLD_KEY); }
   } catch (e) {}
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v >= 1 && s.v <= 3) { const m = migrate(s); if (s.v !== 3) try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) {} return m; } } catch (e) {}
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) {}
+  lastRaw = raw;
+  if (raw == null) return demo();
+  const r = parse(raw);
+  if (r) { // 모양이 틀려 뺀 기록이 있으면 원본을 남겨 두고 알린다
+    if (r.dropped) { stash(raw); notice = `읽을 수 없는 기록 ${r.dropped}개는 빼고 열었어요 · 원본은 기록 탭 설정에서 내보낼 수 있어요`; }
+    return r.state;
+  }
+  // 읽을 수 없는 저장본: 예시 기록으로 덮어쓰기 전에 원본을 따로 남긴다. 더 새 버전이 쓴 것이면 아예 덮어쓰지 않는다
+  stash(raw);
+  let v = 0; try { v = +JSON.parse(raw).v; } catch (e) {}
+  if (v > 3) newer = true; else lost = true;
   return demo();
 }
 let S = load();
-// 출생 연도 검증: 예전 v3 기록·백업에는 없거나 잘못된 값일 수 있음
-const okGender = p => (p && (p.gender === 'm' || p.gender === 'f') ? p.gender : null); // 바로 투어 캐릭터·티 (남 m / 여 f)
-const okBirth = p => p && Number.isInteger(p.birth) && p.birth >= 1930 && p.birth <= 2015 ? { birth: p.birth, gender: okGender(p) } : null;
-S.profile = okBirth(S.profile) || { birth: null, gender: okGender(S.profile) };
-// 난이도: 예전 기록에는 없음 → 보통(기본). 모르는 값도 보통으로
-const okLevel = l => (LEVELS[l] ? l : 'normal');
-S.level = okLevel(S.level);
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-function realStart() { if (S.demo) { const keep = { plan: S.plan, min: S.min, level: S.level, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, golf: S.golf }; S = Object.assign(fresh(), keep); } }
+const entryKey = e => Golf.entryKey(e);
+const markSynced = () => { synced = { h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))) }; };
+markSynced();
+// 기록을 날짜·시각 순서 자리에 끼워 넣는다 (다른 탭의 기록과 합치거나 끊긴 운동을 되살릴 때)
+function addEntry(list, e) {
+  const i = list.findIndex(h => h.date > e.date || (h.date === e.date && (h.t || 0) > (e.t || 0)));
+  if (i < 0) list.push(e); else list.splice(i, 0, e);
+}
+const tourOpen = () => { const g = $('#golf'); return !!g && !g.hidden; };
+// 다른 탭(창)이 그 사이 저장했다: 그쪽 기록을 바탕으로, 이 탭에서 새로 생긴 운동·체크 기록만 얹는다. 설정은 방금 만진 이 탭 것.
+// 투어는 그쪽 것(이 탭에서 투어를 열어 두었으면 이 탭 것): 어느 쪽이든 아직 지급 안 된 운동은 다음에 한 번만 지급된다
+function mergeExt(raw) {
+  const r = parse(raw); if (!r || r.state.demo) return; // 읽을 수 없거나 그쪽이 아직 예시 기록이면 이 탭 것으로
+  const E = r.state;
+  if (S.demo) { S = E; recCache = null; return; }
+  const has = new Set(E.history.map(entryKey));
+  for (const e of S.history) if (!synced.h.has(entryKey(e)) && !has.has(entryKey(e))) addEntry(E.history, e);
+  const mine = S.checks.filter(c => !synced.c.has(JSON.stringify(c)));
+  if (mine.length) E.checks = E.checks.filter(c => !mine.some(m => m.date === c.date)).concat(mine).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const golf = tourOpen() || !E.golf ? S.golf : E.golf;
+  // 끊긴 운동의 임시 기록: 이 탭이 운동 중이면 이 탭 것, 아니면 그쪽 것을 그대로 둔다(그쪽 탭이 운동 중일 수 있다). 이 탭이 방금 지운 제 것이 되살아나지는 않게
+  const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
+  S = Object.assign(E, { voice: S.voice, sound: S.sound, cam: S.cam, notified: S.notified, min: S.min, level: S.level, plan: S.plan, prog: S.prog, profile: S.profile }, golf ? { golf } : {});
+  if (draft) S.draft = draft; else delete S.draft;
+  recCache = null;
+}
+// 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
+function save() {
+  if (dry || newer) return false;
+  try {
+    const cur = localStorage.getItem(KEY);
+    if (cur != null && cur !== lastRaw) mergeExt(cur);
+    const raw = JSON.stringify(S);
+    if (raw !== cur) localStorage.setItem(KEY, raw);
+    lastRaw = raw; markSynced();
+    if (saveBad) { saveBad = false; renderTop(); }
+    return true;
+  } catch (e) { if (!saveBad) { saveBad = true; renderTop(); } return false; }
+}
+// 예시 기록에서 내 기록으로: 설정·캐릭터·투어는 이어 간다 (운동 시작, '내 기록으로 시작', 첫 주간 체크가 모두 같은 목록)
+const keepPrefs = () => ({ plan: S.plan, min: S.min, level: S.level, voice: S.voice, sound: S.sound, cam: S.cam, profile: S.profile, ...(S.golf ? { golf: S.golf } : {}) });
+function realStart() { if (S.demo) S = Object.assign(fresh(), keepPrefs()); }
 // 바로 투어(골프 게임)와 상태 공유
-Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh: () => { if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
+Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh: () => { tourClosed(); if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
 let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
@@ -134,16 +146,20 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const formOf = e => { const f = e.holes.map(h => h.form).filter(x => x != null); return f.length ? Math.round(sum(f) / f.length) : null; };
 const lastCheck = () => S.checks.slice(-1)[0] || null;
 const checkDue = () => { const c = lastCheck(); return !c || c.date < ago(6); };
+// '운동한 것'의 기준은 바로 투어와 같다: 공을 1개라도 받는 운동. 전부 건너뛰었거나 몇 초 만에 넘기기만 한 기록은
+// 연속 일수·주간 목표·운동한 날·총 운동 횟수에 세지 않는다 (앱과 투어의 '이번 주 운동 N일'이 어긋나지 않게)
+const didWork = e => Golf.ballsFor(e) > 0;
+const workDays = () => new Set(S.history.filter(didWork).map(h => h.date));
 function streak() {
-  const set = new Set(S.history.map(h => h.date));
+  const set = workDays();
   let n = 0, off = set.has(today()) ? 0 : -1;
   while (set.has(ymd(dayOff(off)))) { n++; off--; }
   return n;
 }
 // '이번 주' = 이번 주 월요일부터 오늘까지 (주간 목표 링·요일 점과 같은 기준)
 const monday = () => ago((new Date().getDay() + 6) % 7);
-const weekRounds = () => new Set(S.history.filter(h => h.date >= monday()).map(h => h.date)).size; // 운동한 날 수
-const weekMin = () => Math.round(sum(S.history.filter(h => h.date >= monday()).map(h => h.dur || h.min * 60)) / 60);
+const weekRounds = () => new Set(S.history.filter(h => h.date >= monday() && didWork(h)).map(h => h.date)).size; // 운동한 날 수
+const weekMin = () => Math.round(sum(S.history.filter(h => h.date >= monday() && didWork(h)).map(h => h.dur || h.min * 60)) / 60); // 실제로 운동이 흘러간 시간(일시정지 제외)
 function regionLoad(from, to) {
   const L = {};
   for (const h of S.history) if (h.date >= from && h.date <= to) for (const r in h.load) L[r] = (L[r] || 0) + h.load[r];
@@ -234,7 +250,10 @@ function cycle(ms, tp) {
   if (u < lead + a + b + c) return [1 - ease((u - lead - a - b) / c), 3];
   return [0, 0];
 }
-let lastTs = 0;
+// 이 루프는 움직일 것이 있을 때만 돈다: 운동 중이거나 화면에 큰 안내 그림(svg.pose.live)이 있을 때.
+// 홈·기록·투어처럼 움직일 것이 없으면 멈춰 있다가, 시트를 열거나 운동을 시작하면 animKick()으로 다시 돈다 (가만히 둔 화면에서 초당 60번 깨어나지 않게)
+let lastTs = 0, animOn = false;
+function animKick() { if (!animOn) { animOn = true; requestAnimationFrame(animate); } }
 function animate(ts) {
   // 운동 중에는 세트가 시작될 때 처음부터 움직이고 일시정지하면 함께 멈춘다 (속도를 따라 하도록). 그 밖에는 계속 되풀이
   const dt = Math.max(0, Math.min(1000, ts - lastTs)); lastTs = ts;
@@ -244,7 +263,8 @@ function animate(ts) {
     if (P.at < base - 500 || P.at > base + 1500) P.at = base + 500;
   }
   updTempo();
-  for (const svg of document.querySelectorAll('svg.pose.live')) {
+  const live = document.querySelectorAll('svg.pose.live');
+  for (const svg of live) {
     if (svg.closest('[hidden]') || (still.matches && svg.dataset.drawn)) continue;
     svg.dataset.drawn = 1;
     const ex = SC.exAt(svg.dataset.ex, svg.dataset.lv), w = svg.parentElement, tp = ex.tp || SC.TP0;
@@ -271,9 +291,8 @@ function animate(ts) {
     svg.querySelector('.club').setAttribute('d', d.club);
     const h = svg.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
   }
-  requestAnimationFrame(animate);
+  if (live.length || (P && P.phase !== 'done')) requestAnimationFrame(animate); else animOn = false;
 }
-requestAnimationFrame(animate);
 // 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 남은 초를 크게.
 // 카메라 모드에서는 안내 그림이 작아져 템포 칩이 안 보이므로 카메라 위에, 카메라가 없을 때는 그림 왼쪽 위에 띄운다 (2~3m 떨어져서도 속도를 따라 하게)
 function updTempo() {
@@ -340,14 +359,17 @@ mixWithMusic();
 let ac = null;
 // 운동이 끝나면 오디오를 놓아서 다른 앱 음악이 원래 볼륨으로 돌아가게
 function releaseAudio() { try { if (ac) { ac.close(); ac = null; } speechSynthesis && speechSynthesis.cancel(); } catch (e) {} }
+// 전화·시리·화면 잠금·앱 전환 뒤에는 오디오가 멈춰 있다(iOS는 'interrupted', 그 밖에는 'suspended'). 소리를 내기 전, 운동 화면을 누를 때, 앱으로 돌아올 때 다시 켠다
+function wakeAudio() { try { if (ac && ac.state !== 'running' && ac.state !== 'closed') { const p = ac.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} }
 function beep(freq = 880, dur = 0.12) {
   if (!S.sound) return;
   try {
     if (!ac) { mixWithMusic(); ac = new (window.AudioContext || window.webkitAudioContext)(); }
-    if (ac.state === 'suspended') ac.resume();
+    wakeAudio();
     const o = ac.createOscillator(), g = ac.createGain();
     o.frequency.value = freq; g.gain.value = 0.12;
     o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+    if (!P) { clearTimeout(audioOff); audioOff = setTimeout(releaseAudio, 3000); } // 운동 밖에서 낸 소리(설정의 비프음 스위치): 다 난 뒤 오디오를 놓아 다른 앱 음악이 제 볼륨으로 돌아가게
   } catch (e) {}
 }
 function buzz(p) { if (S.sound) try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} } // 진동 지원 기기만 (iPhone 사파리는 미지원)
@@ -429,12 +451,6 @@ function fold(line) {
 }
 async function saveFile(name, text, type) {
   try {
-    if (window.claude && window.claude.use) {
-      const dl = await Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 3000))]);
-      if (dl) { await dl.save({ filename: name, data: new Blob([text], { type }) }); return true; }
-    }
-  } catch (e) {}
-  try {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
@@ -452,9 +468,28 @@ async function checkOffline() {
     offlineReady = hit && shell ? 'ready' : shell ? 'partial' : 'pending';
   } catch (e) { offlineReady = 'unsupported'; }
 }
+// 자세 인식 파일(약 15MB)이 저장돼 있지 않으면 서비스 워커에 받아 두라고 알린다 (설치가 끊겼거나 저장 공간이 비워진 뒤에도 스스로 채워지게)
+async function fillOffline() {
+  await checkOffline();
+  if (offlineReady === 'partial') try { const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.active) reg.active.postMessage('ai'); } catch (e) {}
+  if (!P && !tourOpen() && location.hash === '#stats' && $('#sheet').hidden) route(); // 설정의 '오프라인 사용' 줄을 방금 확인한 값으로
+}
+/* 위쪽 알림 줄(#warn): 한 번에 하나만, 급한 것부터.
+ * newer 더 새 버전의 저장본 / saveBad 저장 실패 / lost 저장본을 읽지 못함 / update 새 버전 준비됨 / notice 한 번 보고 닫는 알림 */
 function renderTop() {
   $('#demo').hidden = !S.demo;
+  const w = $('#warn'); if (!w) return;
+  const m = newer ? ['더 새 버전에서 쓴 기록이에요 · 앱을 완전히 닫았다가 다시 열어 주세요', '']
+    : saveBad ? ['저장하지 못했어요 · 기록 탭에서 백업을 내보내 주세요', '']
+    : lost && !lostSeen ? ['저장된 기록을 읽지 못했어요 · 원본은 기록 탭 설정에서 내보낼 수 있어요', '<button id="warnOk">확인</button>']
+    : update ? ['새 버전이 준비됐어요', '<button id="reloadApp">다시 열기</button>']
+    : notice ? [notice, '<button id="warnOk">확인</button>'] : null;
+  const html = m ? `<span>${m[0]}</span>${m[1]}` : '';
+  if (w.dataset.h !== html) { w.dataset.h = html; w.innerHTML = html; }
+  w.hidden = !m; w.classList.toggle('bad', newer || saveBad);
 }
+// 화면 읽기 프로그램에 한 줄 알리기 (다시 그려도 사라지지 않는 자리 #live)
+const announce = t => { const el = $('#live'); if (el) { el.textContent = ''; setTimeout(() => { el.textContent = t; }, 60); } };
 
 /* ---------- 공통 조각 ---------- */
 // 3칸 선택(role=radio): 탭으로는 고른 칸 하나에만 서고, 화살표로 옮기면 바로 선택된다 (keydown 참고)
@@ -463,7 +498,10 @@ const timeSeg = (cur, attr = 'min') => `<div class="seg" role="radiogroup" aria-
 const stepInfo = h => { const ex = EX[h.id]; return `${h.sets > 1 ? h.sets + '세트 × ' : ''}${h.sec}초${ex.sides ? ' 좌우' : ''}`; };
 // 난이도 3칸 선택: 홈·루틴 시트·운동 안내 어디서 바꿔도 같은 설정(S.level)이 바뀐다
 const lvSeg = (extra = '') => `<div class="seg lv" role="radiogroup" aria-label="난이도">${SC.LEVEL_KEYS.map(l => `<button ${rad(l === S.level)} data-lv="${l}"${extra}>${LEVELS[l].name}</button>`).join('')}</div>`;
-const lvPick = () => `${lvSeg()}<p class="lvd">${LEVELS[S.level].desc}</p>`;
+// 난이도 설명 한 줄: 무엇이 달라지는지 + 바로 투어 성장 배율(이지 ×0.85 · 보통 ×1 · 하드 ×1.15, 숫자는 golf.js의 LVMUL)
+// 난이도가 생기기 전(v5까지)의 기록이 있는 사람에게는 이지가 예전 그 강도임을 알려 준다 (기본이 보통으로 바뀌어 전보다 세게 느껴지므로)
+const lvDesc = lv => `${LEVELS[lv].desc} · 성장 ×${Golf.LVMUL[lv]}${lv === 'easy' && S.history.some(h => !h.lv) ? ' · 예전과 같은 강도' : ''}`;
+const lvPick = () => `${lvSeg()}<p class="lvd">${lvDesc(S.level)}</p>`;
 const lvTag = lv => `<i class="lvb ${SC.lvKey(lv)}">${LEVELS[SC.lvKey(lv)].name}</i>`;
 const xName = (id, lv) => SC.exAt(id, lv).name; // 그 난이도에서의 이름 (변형 동작이면 변형 이름)
 const gTag = id => `<span class="gt ${EX[id].goal}">${GOALS[EX[id].goal]}</span>`;
@@ -477,7 +515,7 @@ const mixBar = r => { // 목적별 실제 운동 시간 비율 (막대 안에 �
 
 // 카메라 모드 스위치 (홈 카드·루틴 시트 공통, S.cam): 시작할 때 정하고 운동 중에는 켤 수 없다.
 // 켜면 무엇이 달라지는지(바른 자세만 인정 → 인정된 만큼 바로 투어 코인)와 되돌릴 수 없다는 점을 한 줄로
-const camSwitch = id => `<div class="camset"><span>카메라 코치<small>${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span><button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>`;
+const camSwitch = id => `<div class="camset"><span>카메라 코치<small id="${id}D">${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span><button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="${id}D"></button></div>`;
 // 시작 버튼: 카메라 모드로 시작하는지 버튼에서도 보이게 (시작한 뒤에는 바꿀 수 없으므로)
 const startBtn = () => `<button class="btn big" data-start>${S.cam ? '카메라로 시작' : '시작'}</button>`;
 
@@ -486,7 +524,7 @@ const startBtn = () => `<button class="btn big" data-start>${S.cam ? '카메라�
 const weekGoal = () => Math.max(1, S.plan.days.length || 3);
 function weekCard() {
   const n = weekRounds(), g = weekGoal(), C = 2 * Math.PI * 34, pct = Math.min(1, n / g);
-  const done = new Set(S.history.map(h => h.date)), mon = (new Date().getDay() + 6) % 7;
+  const done = workDays(), mon = (new Date().getDay() + 6) % 7;
   const dots = ['월', '화', '수', '목', '금', '토', '일'].map((d, i) => { const k = ymd(dayOff(i - mon)), on = done.has(k); return `<span class="${on ? 'on' : ''}${i === mon ? ' now' : ''}"><i></i>${d}<em class="sr">${on ? ' 운동함' : ''}</em></span>`; }).join('');
   return `<section class="card week"><div class="wring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="bg"/><circle cx="40" cy="40" r="34" class="fg" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct)).toFixed(1)}"/></svg><b>${n}<small>/${g}</small></b></div>
     <div class="wtxt"><small>이번 주 목표</small><b>${n >= g ? '달성했어요' : `${g - n}일 남았어요`}</b><span>${streak()}일 연속 · ${weekMin()}분</span></div>
@@ -583,12 +621,15 @@ const CHECKQ = [
 ];
 // 기록 탭의 '바로 투어' 입구
 function tourCard() {
-  const t = Golf.summary(); if (!t) return '';
+  let t = null;
+  try { t = Golf.summary(); } catch (e) {} // 투어 쪽 오류가 기록 탭(백업·불러오기·지우기)을 막지 않게
+  if (!t) return '';
   // v6: 예상 타수·코인·주말 대회 상태 (골프 쪽이 그 값을 줄 때만)
   const c = t.comp && typeof t.comp === 'object' ? t.comp : null;
   const comp = !c ? '' : c.state === 'playing' ? '주말 대회 진행 중' : c.state === 'done' ? '주말 대회 완료' : c.open ? '주말 대회 열림' : '';
   const more = [Number.isFinite(t.exp) ? `예상 ${t.exp}타` : '', Number.isFinite(t.coins) ? `코인 ${t.coins}개` : ''].filter(Boolean).join(' · ');
-  return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${t.round ? `${t.round.hole + 1}번 홀 이어하기` : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
+  const rs = Golf.resumeOf(t.round); // 투어 홈의 '이어하기 · N번 홀'과 같은 값 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
+  return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${rs ? (rs.done ? '라운드 결과 보기' : `${rs.hole}번 홀 이어하기`) : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
 }
 function statsView() {
   const wk = regionLoad(ago(6), today()), prev = regionLoad(ago(13), ago(7));
@@ -598,12 +639,12 @@ function statsView() {
   for (const h of S.history) for (const x of h.holes) {
     if (x.d >= 2 || !EX[x.id]) continue;
     const r = per[x.id] || (per[x.id] = { n: 0, reps: 0, best: null, sec: 0 });
-    r.n++; r.reps += x.reps || 0; r.sec += x.sec * x.sets * (EX[x.id].sides ? 2 : 1);
+    r.n++; r.reps += x.reps || 0; r.sec += planSec(x);
     if (x.form != null) r.best = Math.max(r.best || 0, x.form);
   }
   const perRows = Object.entries(per).sort((a, b) => b[1].n - a[1].n).slice(0, 10);
   const byDate = {};
-  for (const h of S.history) { const g = SC.goalSec(h); byDate[h.date] = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; }
+  for (const h of S.history) if (didWork(h)) { const g = SC.goalSec(h); byDate[h.date] = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; }
   const start = -27 - ((dayOff(-27).getDay() + 6) % 7), cells = [];
   for (let i = start; i <= 0; i++) { const d = dayOff(i), k = ymd(d); cells.push(`<div class="${byDate[k] || ''}${i === 0 ? ' today' : ''}">${d.getDate()}</div>`); }
   const ch = S.checks.slice(-8);
@@ -617,10 +658,9 @@ function statsView() {
   ${tourCard()}
   <div class="nums">
     <div><b>${streak()}일</b><span>연속 운동</span></div>
-    <div><b>${S.history.length}회</b><span>총 운동</span></div>
+    <div><b>${S.history.filter(didWork).length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
-  </section>
   <section class="card"><h2>목적별 비중 · 이번 주</h2>
   ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
   </section>
@@ -632,7 +672,7 @@ function statsView() {
   ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
   </section>
   <section class="card"><h2>최근 운동</h2>
-  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${h.partial ? '중간 종료' : h.cam ? '인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
+  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
   </section>
   <section class="card"><h2>운동별 기록</h2>
   <div class="scroll"><table class="extbl"><thead><tr><th>운동</th><th>횟수</th><th>시간</th><th>최고<br>자세</th><th>시간<br>배율</th></tr></thead>
@@ -647,13 +687,15 @@ function statsView() {
   <div class="set"><span>출생 연도<small class="st">나이에 맞춘 목표 비중</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">바로 투어 캐릭터와 티</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
-  <div class="set"><span>카메라 코치<small class="st">바른 자세만 인정 · 인정된 만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치"></button></div>
+  <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
   <div class="set"><span>음성 안내</span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내"></button></div>
   <div class="set"><span>오프라인 사용<small class="st">${{ ready: '준비 완료 · 인터넷 없이 카메라 코치까지 가능', partial: '앱은 준비됨 · 자세 인식 모델 받는 중', pending: '처음 열 때 저장 중', checking: '확인 중', unsupported: '이 화면에선 지원 안 됨 (설치한 앱에서 가능)' }[offlineReady]}</small></span></div>
   <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>운동 시간 배율 초기화</span><button class="btn ghost" id="resetProg">초기화</button></div>
-  <div class="set"><span>모든 기록 지우기</span><button class="btn ghost" id="wipe">지우기</button></div>
+  <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
+  <div class="set"><span>바로 투어 처음부터<small class="st">코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
   </section>
   <p class="note">기록과 영상은 이 기기에만 남아요.</p>`;
 }
@@ -685,21 +727,52 @@ function permText() {
 
 /* ---------- 시트 ---------- */
 let routineTop = 0;
-function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; }
+function openSheet(html, top = 0) { const b = $('#sheetBody'); b.innerHTML = html; $('#sheet').hidden = false; b.scrollTop = top; animKick(); }
 function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; if (!P) route(); }
 
 /* ---------- 라우팅 ---------- */
-const ROUTES = { home: homeView, stats: statsView };
+const ROUTES = Object.assign(Object.create(null), { home: homeView, stats: statsView }); // 물려받는 이름(#toString, #__proto__)이 화면 이름으로 읽히지 않게
+// 화면을 그리지 못했을 때(뜻밖의 기록 모양·코드 오류)의 마지막 화면: 기록을 내보내고, 다른 백업을 불러오거나, 처음부터 시작할 수 있다
+const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했어요</h1>
+  <section class="card"><p class="note">기록은 이 기기에 그대로 있어요. 먼저 백업을 내보내 두고, 다시 열어도 같으면 백업을 불러오거나 처음부터 시작해 주세요.</p>
+  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>처음부터 시작<small class="st">이 기기의 기록과 설정을 모두 지워요</small></span><button class="btn ghost" id="wipeAll">지우기</button></div></section>`;
 function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
-  v.innerHTML = ROUTES[r]();
+  let html;
+  try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
+  v.innerHTML = html;
   if (v.dataset.r !== r) { // 탭을 바꿀 때만 부드럽게 올라오며 나타남 (같은 화면을 다시 그릴 땐 그대로)
     v.dataset.r = r; v.classList.add('enter'); clearTimeout(v._t); v._t = setTimeout(() => v.classList.remove('enter'), 700);
     if (window.scrollY) window.scrollTo(0, 0);
   }
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.r === r);
-  renderTop();
+  renderTop(); syncInert();
+}
+// 운동 화면이나 투어가 화면을 덮는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 한다 (키보드로 밑의 '시작'이 다시 눌리던 문제)
+function syncInert() { const a = $('.app'); if (a) a.inert = !$('#play').hidden || tourOpen(); }
+// 투어 열기: 오류가 나도 닫을 수 없는 빈 화면이 남지 않게 하고, 화면 읽기·키보드 초점을 투어로 옮긴다
+let tourFrom = null;
+function openTour() {
+  tourFrom = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+  let ok = true;
+  try { Golf.open(); } catch (e) { ok = false; try { console.error(e); } catch (x) {} }
+  const g = $('#golf');
+  if (!ok || !g || g.hidden) { // 열다가 오류: 투어를 닫고(그리던 것 정리) 빈 화면이 남지 않게 한다
+    try { Golf.close(); } catch (e) {}
+    if (g) { g.hidden = true; g.innerHTML = ''; } document.body.style.overflow = ''; syncInert(); notice = '바로 투어를 열지 못했어요'; renderTop(); return;
+  }
+  g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', '바로 투어');
+  syncInert();
+  const f = g.querySelector('button'); if (f) try { f.focus({ preventScroll: true }); } catch (e) {}
+}
+// 투어가 닫혔다(Golf의 refresh): 밑의 앱을 다시 쓸 수 있게 하고 초점을 투어 카드로 돌려준다. 그 사이 다른 탭이 저장한 것이 있으면 받아들인다
+function tourClosed() {
+  syncInert();
+  if (extPending) pullExt();
+  const back = tourFrom; tourFrom = null;
+  setTimeout(() => { const el = (back && back.isConnected ? back : $('.card.tour')); if (el && !P && !tourOpen()) try { el.focus({ preventScroll: true }); } catch (e) {} }, 0);
 }
 
 /* ---------- 플레이 ---------- */
@@ -711,17 +784,32 @@ const nextStep = () => P.r.steps[P.i + 1] || null;
 const curX = () => SC.exAt(cur().id, P.lv);
 // 운동 소개 음성: 보통·하드는 변형 이름과 그 난이도의 반복·템포를 함께 읽어 준다
 const introSay = () => { const h = cur(), x = curX(); return `${x.name}. ${VIEWS[x.view]}으로 준비하세요.${P.lv === 'easy' ? '' : ' ' + SC.repText(h.id, P.lv, h.sec).replace(/ · /g, ', ') + '.'}`; };
+// 운동 중인 탭이 잡고 있는 잠금(Web Locks): 탭이 닫히거나 죽으면 저절로 풀린다.
+// 다른 탭이 이 운동의 임시 기록을 '끊긴 운동'으로 잘못 되살리지 않게 하는 표시
+let lockWant = false, lockFree = null;
+function holdPlay() {
+  lockWant = true;
+  try { if (navigator.locks && !lockFree) navigator.locks.request('baro-play', { ifAvailable: true }, l => (l && lockWant ? new Promise(res => { lockFree = res; }) : null)).catch(() => {}); } catch (e) {}
+}
+function dropPlay() { lockWant = false; if (lockFree) { lockFree(); lockFree = null; } }
+async function playHeld() { try { return !!navigator.locks && !!navigator.locks.query && ((await navigator.locks.query()).held || []).some(l => l.name === 'baro-play'); } catch (e) { return false; } }
+let audioOff = 0; // 운동이 끝난 뒤 오디오를 놓는 타이머 (바로 다음 운동을 시작하면 취소)
 function startSession(r) {
+  if (P) return; // 이미 운동 중 (운동 화면 밑의 '시작'이 키보드로 다시 눌려도 새로 시작하지 않는다)
   realStart();
+  clearTimeout(audioOff);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   // lv 난이도 / rest 세트 사이 휴식(초) / at 이번 세트에서 움직인 시간(ms, 안내 그림 템포의 기준)
   // camMode 카메라 모드: 시작할 때 정한다. 카메라 없이 시작한 운동은 중간에 켤 수 없다 (카메라로 시작했으면 껐다 다시 켤 수 있음)
   // carry 이번 운동에서 카메라를 끄기 전까지 쌓인 인정 시간·반복 / seg 이번 세트가 시작될 때의 값 (화면에는 세트별로 보여 줌)
-  P = { r, lv: SC.lvKey(r.level), rest: SC.restOf(r.level), at: 0, i: 0, set: 1, side: 0, phase: 'prep', left: T.PREP, total: T.PREP, paused: false, res: [], quit: false, t0: Date.now(), cam: null, camState: 'off', camFile: false, fb: null, lastSay: 0, lastErr: '', hinted: false,
+  // act 운동이 실제로 흘러간 시간(초): 타이머가 간 1초마다 +1. 일시정지·화면 꺼짐·카메라 인식 대기는 세지 않는다 → 기록의 '운동 시간'(dur)
+  P = { r, lv: SC.lvKey(r.level), rest: SC.restOf(r.level), at: 0, act: 0, i: 0, set: 1, side: 0, phase: 'prep', left: T.PREP, total: T.PREP, paused: false, res: [], quit: false, t0: Date.now(), cam: null, camState: 'off', camFile: false, fb: null, lastSay: 0, lastErr: '', hinted: false,
     camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '' };
+  myT0 = P.t0; holdPlay();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   document.body.style.overflow = 'hidden';
-  $('#play').hidden = false;
-  buildPlay();
+  $('#play').hidden = false; syncInert();
+  buildPlay(); animKick();
   beep(660);
   say(`${minLabel(r.min)} ${P.lv === 'easy' ? '' : LEVELS[P.lv].name + ' '}루틴 시작. 첫 번째, ${introSay()}`);
   if (P.camMode) camStart();
@@ -746,10 +834,13 @@ const sideName = () => (P.side === 0 ? '오른쪽' : '왼쪽');
 // 운동 중 인정이 멈춤: 버티기 자세가 풀렸거나, 반복 운동인데 그 운동을 하고 있지 않음 (자세 오류가 있으면 그쪽 안내가 먼저)
 const isLost = fb => P.phase === 'work' && !P.paused && !!fb.ok && fb.good === false && !fb.errs.length;
 function tick() {
-  if (!P || P.paused || P.phase === 'done') return;
+  if (!P || P.phase === 'done') return;
+  // 카메라가 켜져 있는데 2초 넘게 새 영상이 없으면 초록 테두리·'인식 중'을 내린다 (멈춘 화면을 보고 인정되는 줄 알지 않게). 영상이 다시 오면 저절로 돌아온다
+  if (P.camState === 'on' && P.frameAt && Date.now() - P.frameAt > 2000 && $('#pSig') && !$('#pSig').hidden) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; P.sigHtml = ''; if (P.fb && !P.fb.note) { P.fb = null; renderFb(); } }
+  if (P.paused) return;
   if (P.phase === 'rate') { // 멀리 있어도 되게: 고르지 않으면 8초 뒤 '적당'으로 기록하고 넘어감
     if (P.rateHold) return;
-    P.rateLeft--;
+    P.act++; P.rateLeft--;
     const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 자동으로 넘어가요 `;
     if (P.rateLeft <= 0) rate(0);
     return;
@@ -761,7 +852,7 @@ function tick() {
     if (P.waitSec === 10 || P.waitSec % 20 === 0) waitNudge(); // 10초, 20초, 그 뒤로는 20초마다
     setTxt($('#pPhase'), waitText()); updTimer(); return;
   }
-  P.left--;
+  P.act++; P.left--;
   if (P.left > 0 && P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
   if (P.phase === 'work' && isLastWork() && P.left === 10 && !P.hinted) hintNext();
   if (P.left <= 0) advance(); else updTimer();
@@ -793,12 +884,14 @@ function advance() {
   updPlay();
 }
 // 이번 운동의 카메라 결과: 지금 추적기 + 카메라를 껐다 켜기 전에 쌓인 것 (인정 시간은 계획 시간을 넘지 않게)
+// 영상 파일 분석(카메라를 못 쓸 때의 대안)은 자세 연습용: 자세 점수·반복은 보여 주되 인정 시간은 쌓지 않는다 → 코인이 되지 않는다
+const liveVt = v => (P.camFile ? 0 : v || 0);
 function camRes() {
   const r = P.cam ? P.cam.result() : { form: null, reps: null, vt: 0 }, c = P.carry;
-  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps, vt: Math.min(planSec(cur()), (r.vt || 0) + c.vt) };
+  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps, vt: Math.min(planSec(cur()), liveVt(r.vt) + c.vt) };
 }
 // 화면 표시용 누적값 (매 프레임 들어오는 값 기준)
-const camTot = () => { const f = P.fb || {}, c = P.carry; return { vt: (f.vt || 0) + c.vt, reps: (f.reps || 0) + c.reps, rej: (f.rej || 0) + c.rej }; };
+const camTot = () => { const f = P.fb || {}, c = P.carry; return { vt: liveVt(f.vt) + c.vt, reps: (f.reps || 0) + c.reps, rej: (f.rej || 0) + c.rej }; };
 // 추적기에 지금 운동을 알려 준다: 그 난이도의 템포(너무 빠른 반복을 가려내는 기준)와 함께
 function camSet(active) { const x = curX(); P.cam.setExercise(cur().id, EX[cur().id].view, active, { tp: x.tp, per: x.per }); }
 function rate(d, skip) {
@@ -807,30 +900,53 @@ function rate(d, skip) {
   P.res.push({ d, form: d >= 2 ? null : r.form, reps: d >= 2 ? null : r.reps, ...(P.camMode ? { v: d >= 2 ? 0 : Math.round(r.vt || 0) } : {}), ...(skip ? { skip: true } : {}) });
   P.cres = null; clearAuto();
   if (P.i + 1 >= P.r.steps.length) return finish();
+  saveDraft();
   P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = T.PREP; P.hinted = false; P.fb = null; P.ready = false; P.okSince = 0;
-  P.carry = { vt: 0, reps: 0, rej: 0 }; P.seg = { vt: 0, reps: 0 }; P.lastReps = 0; P.lastRej = 0; P.rejAt = 0;
+  P.carry = { vt: 0, reps: 0, rej: 0 }; P.seg = { vt: 0, reps: 0 }; P.lastReps = 0; P.lastRej = 0; P.rejAt = 0; P.camRetry = 0;
   if (P.cam) camSet(false);
   say(`${P.i + 1}번째, ${introSay()}`);
   updPlay();
 }
+// 끝낸 운동까지를 임시 기록(S.draft)으로 적어 둔다. 앱이 닫히거나 새로고침되거나 뒤에서 종료돼도, 다음에 열 때 '중간 종료' 기록으로 되살아난다 (recoverDraft)
+// 정상으로 끝내거나(finish) 나가면(savePartial · exitPlay) 지운다
+function saveDraft() {
+  S.draft = { t0: P.t0, date: ymd(new Date(P.t0)), cam: P.camMode, dur: P.act, r: { min: P.r.min, level: P.lv, steps: P.r.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: P.res.slice() };
+  save();
+}
+// 앱을 열 때: 끊긴 운동이 남아 있으면 기록으로 옮긴다. 그 운동이 다른 탭에서 아직 진행 중이면(잠금) 그대로 둔다
+async function recoverDraft() {
+  if (!S.draft || P || await playHeld() || !S.draft || P) return;
+  const e = SC.draftEntry(S.draft);
+  delete S.draft;
+  if (!S.history.some(h => entryKey(h) === entryKey(e))) {
+    e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
+    addEntry(S.history, e);
+    notice = `지난 운동이 중간에 끊겨 ${e.holes.length}가지까지 기록했어요`;
+  }
+  save(); recCache = null;
+  if (!P && !tourOpen()) route();
+}
 function finish() {
-  wake(false); camStop(); setTimeout(releaseAudio, 4000);
-  const dur = (Date.now() - P.t0) / 1000;
-  const e = makeEntry(today(), P.r, P.res, dur, Date.now(), P.camMode);
+  wake(false); camStop(); clearTimeout(audioOff); audioOff = setTimeout(releaseAudio, 4000);
+  // 날짜는 시작한 날(자정을 넘겨 끝나도 연속 일수와 그 주의 운동 점수가 어긋나지 않게), 운동 시간은 실제로 흘러간 시간(일시정지 제외), t는 끝낸 시각
+  const e = makeEntry(ymd(new Date(P.t0)), P.r, P.res, P.act, Date.now(), P.camMode);
   const before = { ...S.prog }, changes = [];
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   for (const id of new Set(e.holes.map(h => h.id))) if ((before[id] || 1) !== S.prog[id]) changes.push([id, before[id] || 1, S.prog[id]]);
-  S.history.push(e); save();
-  P.phase = 'done'; P.result = { e, f: formOf(e), changes, ...golfReward() };
+  delete S.draft;
+  S.history.push(e); const saved = save(); dropPlay();
+  if (saved) askPersist();
+  P.phase = 'done'; P.result = { e, f: formOf(e), changes, saved, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
 }
-// 바로 투어 보상: 공·코인·오른 능력치. 골프 쪽이 아직 reward()를 내지 않으면 공만 (award)
+// 바로 투어 보상: 공·코인·오른 능력치
 const STAT_NAME = { dist: '비거리', acc: '정확도', stab: '안정감' };
+const STAT_FROM = { dist: 'strength', acc: 'mobility', stab: 'pelvis' }; // 어느 목적의 운동이 그 능력치가 되는가 (golf.js의 GOAL과 같은 짝)
 function golfReward() {
   let w = null;
-  try { w = Golf.reward ? Golf.reward() : { balls: Golf.award(), coins: 0 }; } catch (e) {}
+  try { w = Golf.reward(); } catch (e) {}
   w = w && typeof w === 'object' ? w : {};
   return { balls: +w.balls || 0, coins: +w.coins || 0, ups: (Array.isArray(w.ups) ? w.ups : []).filter(u => u && STAT_NAME[u.k] && u.to > u.from) };
 }
@@ -838,10 +954,19 @@ function golfReward() {
 function savePartial() {
   if (!P || P.phase === 'done' || !P.res.length) return;
   const r = { ...P.r, steps: P.r.steps.slice(0, P.res.length) };
-  const e = makeEntry(today(), r, P.res, (Date.now() - P.t0) / 1000, Date.now(), P.camMode);
+  const e = makeEntry(ymd(new Date(P.t0)), r, P.res, P.act, Date.now(), P.camMode);
   e.partial = true;
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
+  delete S.draft;
   S.history.push(e); save();
+}
+// 기록이 이 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
+function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist || localStorage.getItem('baro.persist')) return;
+    localStorage.setItem('baro.persist', '1'); // 한 번만 청한다
+    navigator.storage.persist().catch(() => {});
+  } catch (e) {}
 }
 // 운동하는 동안 화면이 꺼지지 않게
 async function wake(on) {
@@ -851,8 +976,10 @@ async function wake(on) {
   } catch (e) {}
 }
 function exitPlay() {
-  wake(false); releaseAudio(); camStop(); clearInterval(timer); P = null;
+  wake(false); clearTimeout(audioOff); releaseAudio(); camStop(); clearInterval(timer); clearTimeout(camNoteT); dropPlay(); P = null;
+  if (S.draft && S.draft.t0 === myT0) { delete S.draft; save(); } // 나갈 때는 임시 기록을 남기지 않는다 (끝낸 운동은 savePartial이 이미 기록)
   $('#play').hidden = true; $('#play').innerHTML = ''; document.body.style.overflow = '';
+  if (extPending) pullExt();
   route();
 }
 
@@ -868,7 +995,7 @@ function buildPlay() {
         <span class="chipv" id="pView"></span><span class="side" id="pSide"></span>
         <div class="sig" id="pSig" hidden></div><div class="bignum" id="pBig" hidden></div><div class="tempo" id="pTempo" aria-hidden="true" hidden></div>
         <div class="fb" id="pFb" role="status" aria-live="polite" hidden></div>
-        ${P.camMode ? '<div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 분석<input type="file" id="camFile" accept="video/*" hidden></label></div>' : ''}
+        ${P.camMode ? '<div class="camrow"><button class="cbtn" id="voiceBtn"></button><button class="cbtn" id="camBtn"></button><label class="cbtn" id="camFileLbl" hidden>영상 파일로 연습 (인정 안 됨)<input type="file" id="camFile" accept="video/*" hidden></label></div>' : ''}
       </div>
       <div class="timer"><div class="ring" id="ring"><svg viewBox="0 0 112 112"><circle class="bgc" cx="56" cy="56" r="48"/><circle class="fg" cx="56" cy="56" r="48" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="0"/></svg><b id="pLeft"></b></div>
         <div class="phase"><b id="pPhase" aria-live="polite"></b><span id="pReps"></span></div></div>
@@ -929,6 +1056,16 @@ function renderRate() {
 }
 
 /* 카메라 코치 */
+// 카메라 상태(P.camState): off 꺼짐 / loading 준비 중 / on 인식 중 / denied 권한 없음 / error 시작 실패 / stalled 켜졌는데 영상이 멈춤
+// 인정은 'on'일 때만 쌓인다. 그 밖에는 인정만 멈추고 운동은 그대로 간다
+let camNoteT = 0;
+// 카메라 위(또는 그림 위)에 몇 초만 띄우는 알림. 계속 띄워 두면 템포 칩과 요령 문구를 가린다
+function camNote(msg, ms = 6000) {
+  if (!P) return;
+  const fb = P.fb = { msg, errs: ['x'], ok: false, note: true };
+  clearTimeout(camNoteT); camNoteT = setTimeout(() => { if (P && P.fb === fb) { P.fb = null; renderFb(); } }, ms);
+  renderFb();
+}
 function camStart(file) {
   if (!P || !P.camMode) return; // 카메라 없이 시작한 운동은 중간에 켤 수 없다
   camStop();
@@ -936,16 +1073,29 @@ function camStart(file) {
   let me = null; // 꺼진 카메라의 늦은 콜백은 무시
   me = P.cam = Coach.open({
     video: $('#cv'), canvas: $('#cc'), file,
-    onState: st => { if (!P || P.cam !== me) return; P.camState = st; P.frameAt = Date.now(); if (st === 'on') updPlay(); else renderCam(); },
+    onState: st => { if (!P || P.cam !== me) return; const was = P.camState; P.camState = st; P.frameAt = Date.now(); if (st === 'on') { if (was === 'stalled') { P.fb = null; resetSeen(); } updPlay(); } else camDown(st); },
     onFrame: fb => { if (!P || P.cam !== me) return; P.fb = fb; P.frameAt = Date.now(); renderFb(); }
   });
   resetSeen(); P.ready = false; P.waitSec = 0;
   camSet(P.phase === 'work' && !P.paused);
   P.camState = 'loading'; renderCam();
 }
+// 카메라가 안 되거나(denied · error) 멈췄다(stalled): 한 번 알리고 인정만 멈춘다. 멈춘 카메라는 스스로 한 번 다시 연결해 본다
+function camDown(st) {
+  renderCam();
+  if (st === 'denied') camNote('카메라를 쓸 수 없어요 · 브라우저 설정에서 카메라를 허용해 주세요');
+  else if (st === 'error') camNote('자세 인식을 시작하지 못했어요 · 운동은 그대로 이어져요');
+  else if (st === 'stalled') {
+    beep(294, 0.18);
+    const again = !P.camFile && (P.camRetry || 0) < 2 && !document.hidden; // 운동 하나에 두 번까지
+    camNote(again ? '카메라가 멈췄어요 · 다시 연결하는 중' : "카메라가 멈췄어요 · '카메라 다시 켜기'를 눌러 주세요");
+    say('카메라가 멈췄어요');
+    if (again) { P.camRetry = (P.camRetry || 0) + 1; const me = P.cam; setTimeout(() => { if (P && P.cam === me && P.camState === 'stalled') camStart(); }, 800); }
+  }
+}
 function camStop() {
   if (P && P.cam) {
-    if (P.phase !== 'done') { const r = P.cam.result(), c = P.carry; P.carry = { vt: c.vt + (r.vt || 0), reps: c.reps + (r.reps || 0), rej: c.rej + (r.rej || 0) }; } // 껐다 켜도 이번 운동의 인정 시간·반복은 이어 간다
+    if (P.phase !== 'done') { const r = P.cam.result(), c = P.carry; P.carry = { vt: c.vt + liveVt(r.vt), reps: c.reps + (r.reps || 0), rej: c.rej + (r.rej || 0) }; } // 껐다 켜도 이번 운동의 인정 시간·반복은 이어 간다
     P.cam.stop(); P.cam = null; P.camState = 'off'; P.fb = null; P.ready = false; resetSeen();
   }
   $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none');
@@ -961,19 +1111,18 @@ function renderCam() {
   $('#camBtn').textContent = on ? '카메라 끄기' : '카메라 다시 켜기';
   $('#voiceBtn').textContent = S.voice ? '음성 끄기' : '음성 안내 켜기';
   $('#voiceBtn').hidden = !on;
-  if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; if (P.autoPaused) { P.paused = false; P.autoPaused = false; } }
-  $('#camFileLbl').hidden = !(st === 'denied' || st === 'error'); // 카메라가 안 될 때만 영상 파일 대안
+  if (!on) { $('#play').classList.remove('rec-good', 'rec-warn', 'rec-bad', 'rec-none'); $('#pSig').hidden = true; $('#pBig').hidden = true; P.seen = false; if (P.autoPaused) { P.paused = false; P.autoPaused = false; } if (P.fb && !P.fb.note) P.fb = null; }
+  $('#camFileLbl').hidden = !(st === 'denied' || st === 'error'); // 카메라가 안 될 때만 영상 파일 대안 (연습용: 인정되지 않는다)
   if (st === 'loading') P.fb = { msg: '자세 인식 준비 중 (처음 한 번은 몇 초 걸려요)' + (S.voice ? '' : ' · 멀리서 할 땐 음성 안내를 켜면 반복 수를 불러 줘요'), errs: [], ok: true, wait: true };
-  // 카메라가 안 되면 인정만 멈추고 운동은 그대로 이어진다
-  if (st === 'denied') P.fb = { msg: '카메라를 쓸 수 없어요 · 운동은 그대로 이어져요 (인정 멈춤)', errs: ['x'], ok: false };
-  if (st === 'error') P.fb = { msg: '자세 인식을 시작하지 못했어요 · 운동은 그대로 이어져요 (인정 멈춤)', errs: ['x'], ok: false };
   renderFb();
 }
 function renderFb() {
   const el = $('#pFb'); if (!el || !P) return;
   const fb = P.fb, id = cur().id, reps = SC.repText(id, P.lv, cur().sec); // 그 난이도의 반복·템포 안내
   // 타이머 아래 한 줄: 카메라 모드면 이번 운동의 인정 시간을 맨 앞에 (카메라가 꺼져 있으면 '인정 멈춤')
-  const vt = P.camMode ? `<em class="vsec${P.camState === 'on' ? '' : ' off'}">${P.camState === 'on' || P.camState === 'loading' ? `인정 ${Math.floor(Math.min(planSec(cur()), camTot().vt))}초` : '인정 멈춤'}</em>` : '';
+  // (영상 파일 분석은 연습용이라 '인정 안 됨', 카메라가 안 되거나 멈췄으면 '인정 멈춤 · 코인만 안 쌓여요')
+  const live = (P.camState === 'on' || P.camState === 'loading') && !P.camFile;
+  const vt = P.camMode ? `<em class="vsec${P.camState === 'on' && !P.camFile ? '' : ' off'}">${live ? `인정 ${Math.floor(Math.min(planSec(cur()), camTot().vt))}초` : P.camFile && P.camState !== 'off' ? '영상 연습 · 인정 안 됨' : P.camState === 'off' ? '인정 멈춤' : '인정 멈춤 · 코인만 안 쌓여요'}</em>` : '';
   // 카메라가 켜져 있을 때(타이머가 옆으로 놓임)만 인정·점수를 윗줄로 나눈다. 꺼져 있으면 예전처럼 한 줄로 이어 버튼 줄이 밀리지 않게
   const line = a => { const top = [vt, ...a].filter(Boolean).join(' · '), h = top ? top + (vt && camGate() ? '<br>' : ' · ') + reps : reps; if (P.repsHtml !== h) { P.repsHtml = h; $('#pReps').innerHTML = h; } };
   if (!fb) { el.hidden = true; return line([]); }
@@ -986,9 +1135,10 @@ function renderFb() {
   const hint = P.hint && Date.now() < P.hint.until && waiting() ? P.hint.msg : '';
   // 반대쪽 준비: 카메라는 좌우를 가리지 못해 앞쪽 자세 그대로도 맞아 보이므로, '좋아요' 대신 바꾸라고 알려 준다
   const sw = P.phase === 'switch' && !fb.wait && fb.ok && !pose && !fb.errs.length;
-  // 대기 중 '무엇을 고칠지'는 멀리서도 읽히게 크게 (big)
-  el.className = 'fb ' + (fb.wait ? 'wait' : rej ? 'bad rej' : hint || sw || !fb.ok || pose || lost || (fb.hint && !fb.errs.length) ? 'view' : fb.errs.length ? 'bad' : 'good') + (!hint && pose && !P.ready ? ' big' : '');
+  // 대기 중 '무엇을 고칠지'와 운동 중 '인정 안 된 이유'는 2~3m 떨어져서도 읽히게 크게 (big)
+  el.className = 'fb ' + (fb.wait ? 'wait' : rej ? 'bad rej big' : hint || sw || !fb.ok || pose || lost || (fb.hint && !fb.errs.length) ? 'view' : fb.errs.length ? 'bad' : 'good') + (!hint && pose && !P.ready ? ' big' : '');
   setTxt(el, hint || (rej ? '인정 안 됨 · ' + P.rejMsg : pose ? fb.fix || fb.msg : sw ? `반대쪽으로 바꿔요 · ${sideName()}` : fb.msg));
+  if (fb.note) { $('#pSig').hidden = true; updBig(); return line([]); } // 카메라 알림(권한 없음·멈춤): 알림만 띄우고 인식 표시는 끈다
   recSignal(fb, id);
   line([fb.score != null ? `자세 ${fb.score}점` : '', !P.camMode && Coach.REPS.includes(id) && fb.reps != null ? `${fb.reps}회` : '']);
   const key = fb.ok ? (fb.errs[0] || (lost ? 'lost:' + (fb.idle || '') : '') || fb.hint || '') : 'view:' + fb.view;
@@ -1076,8 +1226,10 @@ function updBig() {
   let html, cls = '';
   // 대기: 20초가 넘으면 이 칸이 '바로 시작' 버튼이 된다 (아래 버튼 줄까지 가지 않아도 되게)
   if (waiting()) html = sw + ((P.waitSec || 0) >= 20 ? '<button class="bgo" id="bigGo">바로 시작</button>' : `<b class="wait">대기</b>${sw || needPose() ? '' : '<small>인식되면 시작</small>'}`);
-  else if (work && Coach.REPS.includes(id)) { const n = P.lv === 'easy' ? 0 : SC.repsIn(id, P.lv, cur().sec); html = `<b>${Math.max(0, tot.reps - P.seg.reps)}${n ? `<i>/${n}</i>` : ''}</b><small>회 인정 · 남은 ${P.left}초</small>`; cls = fb.good === false ? 'no' : ''; }
-  else if (work) { html = `<b>${Math.max(0, Math.floor(Math.min(planSec(cur()), tot.vt) - P.seg.vt))}</b><small>초 인정 · 남은 ${P.left}초</small>`; cls = fb.good ? 'ok' : 'no'; }
+  // 큰 숫자 = 인정된 것, 단위(회·초)는 숫자 옆에, 아래 줄에 '인정 · 남은 N초' (멀리서 두 숫자를 헷갈리지 않게 20px). 영상 파일 연습은 인정이 없으므로 남은 시간만
+  else if (work && P.camFile) html = `<b>${P.left}<u>초</u></b><small>영상 연습 · 인정 안 됨</small>`;
+  else if (work && Coach.REPS.includes(id)) { const n = P.lv === 'easy' ? 0 : SC.repsIn(id, P.lv, cur().sec); html = `<b>${Math.max(0, tot.reps - P.seg.reps)}${n ? `<i>/${n}</i>` : ''}<u>회</u></b><small>인정 · 남은 ${P.left}초</small>`; cls = fb.good === false ? 'no' : ''; }
+  else if (work) { html = `<b>${Math.max(0, Math.floor(Math.min(planSec(cur()), tot.vt) - P.seg.vt))}<u>초</u></b><small>인정 · 남은 ${P.left}초</small>`; cls = fb.good ? 'ok' : 'no'; }
   else html = `${sw}<b>${P.left}</b>${sw ? '' : `<small>${P.phase === 'work' ? '초' : '초 후 시작'}</small>`}`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   if (el.dataset.c !== cls) { el.dataset.c = cls; el.classList.toggle('ok', cls === 'ok'); el.classList.toggle('no', cls === 'no'); }
@@ -1089,12 +1241,17 @@ function renderResult() {
   const done = e.holes.filter(h => h.d < 2).length, reps = sum(e.holes.map(h => h.reps || 0));
   const got = [balls ? `공 ${balls}개` : '', coins ? `코인 ${coins}개` : ''].filter(Boolean).join(' · ');
   const G = SC.goalSec(e), gt = sum(Object.values(G)) || 1;
+  // 운동이 투어에서 무엇이 됐는지 한 줄로: 이번 운동 점수(난이도 배율) · 그 주의 합계(주말 대회에서 겨루는 값). 능력치 칸에는 어느 목적의 운동에서 왔는지
+  const lv = SC.lvKey(e.lv), pt = Math.round(Golf.xpFor(e) * 10) / 10, wk = Math.round(Golf.weekStats(S.history, Golf.weekOf(e.date)).xp);
+  const grow = pt > 0 ? `운동 점수 +${pt}점${Golf.LVMUL[lv] !== 1 ? ` (${LEVELS[lv].name} ×${Golf.LVMUL[lv]})` : ''} · 이번 주 ${wk}점` : '';
+  const ballsNow = S.golf ? (S.golf.test ? '∞' : S.golf.balls) : balls; // 투어와 같은 표시 (테스트 모드면 ∞)
   const nx = nextAt(S.plan, new Date());
   $('#play').innerHTML = `<div class="in">
     <h1 style="margin-top:20px">오늘 운동 끝</h1>
-    <p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[SC.lvKey(e.lv)].name} · ${today().replace(/-/g, '.')}</p>
+    <p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[lv].name} · ${e.date.replace(/-/g, '.')}</p>
+    ${P.result.saved === false ? '<p class="savebad" role="alert">이 운동을 저장하지 못했어요 · 저장 공간을 확인하고, 기록 탭에서 백업을 내보내 주세요</p>' : ''}
     <div class="tiles"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}${f != null ? `<div><b>${f}점</b>자세 점수</div>` : ''}${reps ? `<div><b>${reps}회</b>${e.cam ? '인정된 반복' : '자동 카운트'}</div>` : ''}<div><b>${streak()}일</b>연속</div></div>
-    ${got || ups.length ? `<button class="golfcta" data-golf><span><small>바로 투어</small><b>${got ? got + ' 받음' : '능력치가 올랐어요'}</b>${ups.length ? `<span class="ups">${ups.map(u => `<i>${STAT_NAME[u.k]} ${u.from}<s>→</s>${u.to}</i>`).join('')}</span>` : ''}<em>바구니 ${S.golf && S.golf.balls != null ? S.golf.balls : balls}개 · 라운드 하러 가기</em></span><i aria-hidden="true">⛳</i></button>` : ''}
+    ${got || ups.length ? `<button class="golfcta" data-golf><span><small>바로 투어</small><b>${got ? got + ' 받음' : '능력치가 올랐어요'}</b>${ups.length ? `<span class="ups">${ups.map(u => `<i>${STAT_NAME[u.k]} ${u.from}<s>→</s>${u.to}<u>${GOALS[STAT_FROM[u.k]]}</u></i>`).join('')}</span>` : ''}${grow ? `<em class="grow">${grow}</em>` : ''}<em>지금 공 ${ballsNow}개 · 라운드 하러 가기</em></span><i aria-hidden="true">⛳</i></button>` : ''}
     <h2>목적별로 쓴 시간</h2>
     <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
     <h2>오늘 단련한 부위</h2>
@@ -1119,9 +1276,10 @@ function pickRadio(t) { for (const b of t.parentElement.children) { const on = b
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
+  if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
   if (d.min) { S.min = +d.min; save(); keepFocus(t, route); return; }
   if (d.lv) { // 난이도 바꾸기: 홈은 다시 그리고, 시트 안에서는 보던 시트(운동 안내 또는 루틴, 보던 위치 그대로)를 다시 그림
-    S.level = okLevel(d.lv); save();
+    S.level = okLevel(d.lv); save(); announce(`${LEVELS[S.level].name} · ${lvDesc(S.level)}`);
     keepFocus(t, () => { if ($('#sheet').hidden) route(); else if (d.ex) exSheet(d.ex, d.back); else { routineTop = $('#sheetBody').scrollTop; routineSheet(true); } });
     return;
   }
@@ -1131,7 +1289,7 @@ document.addEventListener('click', async e => {
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back')); return; }
   if (d.libf) { libF = d.libf; keepFocus(t, route); return; }
-  if ('golf' in d) { if (P) exitPlay(); Golf.open(); return; }
+  if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
   if (d.ck) {
@@ -1152,7 +1310,9 @@ document.addEventListener('click', async e => {
   if ('close' in d) { closeSheet(); return; }
   if (d.rate !== undefined) { rate(+d.rate); return; }
   switch (t.id) {
-    case 'demoClear': { const keep = { plan: S.plan, min: S.min, level: S.level, profile: S.profile }; S = Object.assign(fresh(), keep); save(); route(); break; }
+    case 'demoClear': realStart(); save(); recCache = null; route(); break; // 운동을 시작할 때와 같은 목록을 이어 간다 (카메라·소리 설정, 투어)
+    case 'warnOk': if (lost) lostSeen = true; notice = ''; renderTop(); break;
+    case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
       realStart();
@@ -1161,7 +1321,7 @@ document.addEventListener('click', async e => {
     }
     case 'quit':
       if (P.quit) { savePartial(); exitPlay(); }
-      else { P.quit = true; t.textContent = '정말 나갈까요?'; setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); }
+      else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); break;
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
@@ -1196,9 +1356,30 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'resetProg': S.prog = {}; save(); t.textContent = '초기화했어요'; break;
+    // 운동 기록 지우기: 운동·주간 체크 기록과 시간 배율만. 설정과 바로 투어(쌓은 능력치·코인·클럽)는 그대로 둔다 (V6 3.1 '기록이 지워져도 유지')
     case 'wipe':
-      if (t.dataset.sure) { const keep = { plan: S.plan, min: S.min, level: S.level, profile: S.profile }; S = Object.assign(fresh(), keep); save(); route(); }
+      if (t.dataset.sure) { S = Object.assign(fresh(), keepPrefs()); save(); recCache = null; route(); }
       else { t.dataset.sure = '1'; t.textContent = '한 번 더 누르면 삭제'; }
+      break;
+    // 바로 투어 처음부터: 코인·클럽·능력치·라운드·주간 기록을 지운다. 지난 운동은 이미 받은 것으로 두어 다시 쌓이지 않는다(120타에서 다시 시작)
+    case 'tourReset':
+      if (t.dataset.sure) { S.golf = Golf.blank(S.history, S.golf); save(); route(); }
+      else { t.dataset.sure = '1'; t.textContent = '한 번 더 누르면 초기화'; }
+      break;
+    // 화면을 그리지 못했을 때의 '처음부터 시작': 설정까지 모두 지운다
+    case 'wipeAll':
+      if (t.dataset.sure) { S = fresh(); save(); recCache = null; route(); }
+      else { t.dataset.sure = '1'; t.textContent = '한 번 더 누르면 삭제'; }
+      break;
+    case 'lostOut': {
+      let raw = null; try { raw = localStorage.getItem(LOST_KEY); } catch (e) {}
+      const ok = raw != null && await saveFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
+      t.textContent = ok ? '저장했어요' : '이 화면에선 저장할 수 없어요';
+      break;
+    }
+    case 'lostDel':
+      if (t.dataset.sure) { try { localStorage.removeItem(LOST_KEY); } catch (e) {} lost = false; route(); }
+      else { t.dataset.sure = '1'; t.textContent = '한 번 더'; }
       break;
   }
 });
@@ -1208,16 +1389,24 @@ document.addEventListener('change', e => {
   if (e.target.id === 'camFile' && e.target.files[0] && P && P.camMode) camStart(e.target.files[0]);
   if (e.target.id === 'backupIn' && e.target.files[0]) importBackup(e.target.files[0], e.target);
 });
-// 백업 불러오기: 형식을 확인하고, 현재 기록을 덮어쓰기 전에 한 번 묻는다
+// 백업 불러오기: 먼저 파일을 점검해 깨끗한 상태로 만들고(SC.readState), 덮어쓰기 전에 한 번 묻고, 두 화면이 그려지는지 확인한 뒤에야 바꾸고 저장한다.
+// 어디서든 실패하면 지금 기록은 그대로 남는다
 async function importBackup(file, input) {
-  const lab = input.parentElement;
+  const lab = input.parentElement, tell = t => { if (lab.isConnected) lab.firstChild.textContent = t + ' '; };
+  const prev = S;
   try {
     const j = JSON.parse(await file.text()), d = j && j.app === 'baro' ? j.data : j;
-    if (!d || !(d.v >= 1 && d.v <= 3) || !Array.isArray(d.history)) throw new Error('형식');
-    const m = migrate(d);
-    if (!S.demo && S.history.length && !confirm(`지금 기록(${S.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?`)) return;
-    S = Object.assign(fresh(), m, { profile: okBirth(d.profile) || { birth: null, gender: okGender(d.profile) || S.profile.gender } }); S.demo = false; S.level = okLevel(S.level); save(); recCache = null; route();
-  } catch (e) { lab.firstChild.textContent = '바로 백업 파일이 아니에요 '; }
+    const r = SC.readState(d, Golf.clean);
+    if (!r) throw new Error('형식');
+    const m = r.state;
+    if (!prev.demo && prev.history.length && !confirm(`지금 기록(${prev.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?${r.dropped ? `\n(읽을 수 없는 기록 ${r.dropped}개는 빠져요)` : ''}`)) return;
+    if (!m.profile.gender) m.profile.gender = prev.profile.gender; // 백업에 캐릭터가 없으면 지금 것
+    m.demo = false; delete m.draft;
+    S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
+    try { homeView(); statsView(); } finally { dry = false; }
+    save(); route();
+    if (r.dropped) { notice = `백업에서 읽을 수 없는 기록 ${r.dropped}개는 빼고 불러왔어요`; renderTop(); }
+  } catch (e) { S = prev; recCache = null; tell('바로 백업 파일이 아니에요'); }
   finally { input.value = ''; }
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
@@ -1229,17 +1418,60 @@ document.addEventListener('keydown', e => {
     const all = [...r.closest('[role=radiogroup]').querySelectorAll('[role=radio]')], n = all[(all.indexOf(r) + (/Right|Down/.test(e.key) ? 1 : all.length - 1)) % all.length];
     e.preventDefault(); n.focus(); n.click();
   }
-  if (P && e.key === ' ' && e.target === document.body && P.phase !== 'rate' && P.phase !== 'done') { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
+  // 스페이스 = 일시정지. 운동 화면의 버튼에 초점이 있으면 그 버튼이 눌리는 것이 먼저다(그대로 둔다)
+  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; resetSeen(); updPlay(); }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminder(); if (P && P.phase !== 'done') wake(true); } });
+// 앱으로 돌아왔을 때: 알림 확인, 화면 켜짐 유지 다시 요청, 멈춘 안내음 다시 켜기, 새 버전 확인.
+// 운동 중에 화면이 5초 넘게 꺼져 있었으면 그동안 타이머가 멈춰 있었다고 알려 준다 (카메라가 멈췄으면 coach.js가 'stalled'로 알려 와 다시 연결한다)
+let hiddenAt = 0, hiddenAct = 0, updAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); hiddenAct = P ? P.act : 0; return; }
+  checkReminder();
+  if (!P) recoverDraft(); // 다른 탭에서 하던 운동이 그 탭과 함께 사라졌으면 여기서 되살린다
+  if (P && P.phase !== 'done') {
+    wake(true); wakeAudio();
+    // 꺼져 있던 시간 가운데 타이머가 실제로 서 있던 시간이 5초를 넘으면 알린다 (뒤에서도 타이머가 도는 브라우저에서는 알릴 것이 없다)
+    const stood = hiddenAt ? (Date.now() - hiddenAt) / 1000 - (P.act - hiddenAct) : 0;
+    if (stood > 5 && !P.paused && P.phase !== 'rate') { beep(660, 0.1); say('이어서 할게요'); if (P.camState !== 'on') camNote('화면이 꺼진 동안은 멈춰 있었어요 · 이어서 해요', 4000); }
+  }
+  hiddenAt = 0;
+  if (Date.now() - updAt > 3600e3) { updAt = Date.now(); try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} } // 떠 있던 앱을 다시 볼 때 새 버전 확인 (한 시간에 한 번)
+});
+// 다른 탭(창)이 기록을 저장했다. 이 탭이 쉬고 있으면 바로 그 기록으로 바꾸고, 운동 중이거나 투어를 보는 중이면 미뤄 둔다:
+// 그 사이의 저장은 save()가 그쪽 기록과 합치고, 운동·투어가 끝나면 받아들인다
+let extPending = false;
+function pullExt() {
+  extPending = false;
+  let raw = null; try { raw = localStorage.getItem(KEY); } catch (e) {}
+  if (raw == null || raw === lastRaw) return;
+  const r = parse(raw); if (!r || (r.state.demo && !S.demo)) return;
+  S = r.state; lastRaw = raw; markSynced(); recCache = null;
+}
+window.addEventListener('storage', e => {
+  if (e.key !== KEY || e.newValue == null || e.newValue === lastRaw) return;
+  if ((P && P.phase !== 'done') || (tourOpen() && !document.hidden)) { extPending = true; return; }
+  if (tourOpen()) try { Golf.close(); } catch (err) {} // 뒤에 떠 있는 탭의 투어는 닫는다 (옛 상태로 이어 치지 않게)
+  pullExt();
+  if (!P) route();
+});
 
 /* ---------- 시작 ---------- */
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => checkOffline()).catch(() => { offlineReady = 'unsupported'; });
+  // 새 버전의 서비스 워커가 넘겨받으면(controllerchange) 이 화면은 아직 옛 파일이다. 쉬고 있으면 바로 다시 열고, 무언가 하는 중이면 '새 버전' 줄만 띄운다
+  const had = !!navigator.serviceWorker.controller; // 처음 설치(넘겨받을 옛 버전이 없음)에는 다시 열 필요가 없다
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || reloaded) return;
+    const busy = !!P || tourOpen() || !$('#sheet').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+    if (busy || document.hidden) { update = true; renderTop(); } else { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'ai-ready') fillOffline(); }); // 자세 인식 파일을 다 받았다
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => fillOffline()).catch(() => { offlineReady = 'unsupported'; });
 } else offlineReady = 'unsupported';
 checkOffline();
 route();
 setInterval(checkReminder, 30000);
 checkReminder();
+recoverDraft();
 }

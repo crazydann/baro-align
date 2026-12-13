@@ -3,14 +3,29 @@
 // v6: 배경은 손그림 애니메이션 영화풍. 18홀이 여섯 가지 풍경(링크스·솔숲·마을·모래 언덕·흰 절벽·등대)과 여덟 가지 하늘을 돈다.
 //     미리 그려 둔 층을 붙이기만 해서 가볍다. 치는 땅은 비스듬히 내려다본 평면: 페어웨이·그린·벙커·연못이 그 위에 누워 있다.
 //     골퍼는 갈색 선 + 셀 채색의 남·여 캐릭터(표정·포니테일·옷자락), 임팩트 프레임·잔상·셀풍 먼지와 물보라.
+//     위에서 본 홀 지도(paintMap)도 같은 분위기·같은 색으로 그린 손그림: 바다와 모래사장, 숲과 밭, 이웃 홀, 깎은 줄무늬의 페어웨이, 벙커·연못·그린.
+//     결과·소개 화면의 넓은 그림(paintScene)은 그 홀의 풍경 앞에 골퍼를 크게 세운 컷 장면, 작은 아이콘(paintIcon)은 같은 선과 색의 클럽·코인·공·깃발·우승컵.
 window.GolfArt = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const sstep = t => t * t * (3 - 2 * t);
-  const dbg = e => { if (window.__gdebug) console.error(e); }; // 시험할 때만 오류를 보여 줌
-  // 옛 iOS 사파리(16 미만)에는 roundRect가 없음
-  if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
-    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+  // 시험용 스위치(하나): GolfArt.dev = { log: true } 이면 삼킨 오류를 콘솔에 보여 주고, GolfArt.dev.perf = {} 를 두면 스테이지 그리기 시간을 거기에 적는다(n · ms · max, flush: true면 그린 것을 바로 밀어낸다).
+  // 평소에는 null이라 아무 일도 하지 않는다. window에는 아무것도 두지 않는다
+  let dev = null;
+  const dbg = e => { if (dev && dev.log) console.error(e); };
+  // 캔버스 비트맵 크기 = CSS 크기 × 화면 배율. 한 변 4096 · 넓이 400만 점을 넘으면 배율을 낮춘다(투어의 가장 큰 그림이 240만 점 — 아이폰의 캔버스 한도는 1,670만 점)
+  const MAXSIDE = 4096, MAXAREA = 4e6;
+  const capRatio = (W, H, d) => { const w = Math.max(1, +W || 0), h = Math.max(1, +H || 0); return Math.min(d, MAXSIDE / w, MAXSIDE / h, Math.sqrt(MAXAREA / (w * h))); };
+  // 비트맵 크기를 바꾼다(r = 바꾸기 전에 잰 배치 크기). 바꾸자 배치 크기가 따라 변했다면 CSS가 크기를 정해 주지 않는 것이다(golf.css를 못 받았을 때: 캔버스의 배치 크기 = 비트맵 크기).
+  // 그대로 두면 '배치 크기 × 배율'로 다시 잡을 때마다 커져 몇 프레임 만에 수억 점이 되고 화면이 멈춘다. 그래서 그때는 바꾸기 전 크기로 못 박는다 — 비트맵 크기가 다시는 제 크기에서 나오지 않게
+  function setBitmap(cv, bw, bh, r) {
+    if (cv.width === bw && cv.height === bh) return;
+    cv.width = bw; cv.height = bh;
+    try { const q = cv.getBoundingClientRect(); if (cv.style && r && (Math.abs(q.width - r.width) > 1 || Math.abs(q.height - r.height) > 1)) { cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px'; } } catch (e) { dbg(e); }
+  }
+  // 옛 iOS 사파리(16 미만)에는 roundRect가 없음(캔버스에도, 아이콘이 쓰는 Path2D에도)
+  for (const C of [window.CanvasRenderingContext2D, window.Path2D]) if (C && !C.prototype.roundRect) {
+    C.prototype.roundRect = function (x, y, w, h, r) {
       r = Math.max(0, Math.min(+r || 0, Math.abs(w) / 2, Math.abs(h) / 2));
       this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
     };
@@ -21,7 +36,7 @@ window.GolfArt = (() => {
      ================================================================ */
   const Sfx = (() => {
     const AC = window.AudioContext || window.webkitAudioContext;
-    let ctx = null, out = null, nb = null, on = true, amb = null;
+    let ctx = null, out = null, nb = null, on = true, amb = null, relT = 0, busy = 0;
     function init() {
       if (!AC) return null;
       try {
@@ -36,7 +51,20 @@ window.GolfArt = (() => {
       } catch (e) { dbg(e); return null; }
       return ctx;
     }
-    const ok = () => on && init();
+    // 화면이 가려져 있는 동안에는 오디오를 만들지도 깨우지도 않는다: 가려지면 바로 놓는데(아래 visibilitychange), 그 뒤에 끝난 샷(타이머로 마무리된다)이 파도 소리를 켜며 새로 만들면 돌아올 때까지 켜진 채 남는다.
+    // 돌아온 뒤 화면을 누르면 다시 켜진다(golf.js의 wake)
+    const shown = () => typeof document === 'undefined' || !document.hidden;
+    const ok = () => on && shown() && init();
+    // 오디오 놓기(컨텍스트를 닫는다): 운동 화면이 끝나면 그러듯, 다른 앱의 음악이 원래 볼륨으로 돌아가게. 다음 소리를 낼 때(화면을 누를 때) init()이 새로 만든다.
+    // 투어를 닫을 때 · 화면이 가려질 때는 바로, 그 밖에는 소리가 다 난 뒤에: 파도 소리(amb)가 나는 동안은 두고, 파도를 끄면 잦아드는 1.5초 뒤, 한 번 나는 소리(차임 · 박수)는 5초 뒤
+    function release() {
+      clearTimeout(relT); relT = 0; busy = 0;
+      if (amb) { clearInterval(amb.bird); amb = null; }
+      const c = ctx; ctx = out = nb = null;
+      if (c) try { const p = c.close(); if (p && p.catch) p.catch(() => {}); } catch (e) { dbg(e); }
+    }
+    const later = () => { clearTimeout(relT); relT = setTimeout(() => { relT = 0; if (!amb) release(); }, Math.max(1500, busy - Date.now())); };
+    if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
     function noise({ t = 0, dur = 0.1, type = 'bandpass', f0 = 1000, f1 = f0, q = 1, gain = 0.1, attack = 0.003 } = {}) {
       const t0 = ctx.currentTime + t, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
       s.buffer = nb; s.loop = true; f.type = type; f.Q.value = q;
@@ -50,11 +78,12 @@ window.GolfArt = (() => {
       g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
     }
-    const safe = fn => (...a) => { try { if (ok()) fn(...a); } catch (e) { dbg(e); } };
+    const safe = fn => (...a) => { try { if (ok()) { fn(...a); busy = Date.now() + 5000; if (!amb) later(); } } catch (e) { dbg(e); } };
     const api = {
       set(v) { on = !!v; if (!on) api.ambient(false); },
       get on() { return on; },
-      unlock() { if (on) init(); },
+      unlock() { if (ok() && !amb) later(); },
+      release,
       tick: safe(() => tone({ f0: 1900, f1: 1500, dur: 0.03, type: 'triangle', gain: 0.09 })),
       // 스윙 바람 소리: lead초 뒤(임팩트)에 가장 크게
       swing: safe((power, lead) => noise({ dur: lead + 0.16, type: 'bandpass', f0: 280, f1: 2600, q: 1.3, gain: 0.03 + 0.12 * power, attack: lead * 0.92 })),
@@ -99,7 +128,7 @@ window.GolfArt = (() => {
       // 잔잔한 파도 + 가끔 새소리
       ambient(v) {
         try {
-          if (!v) { if (amb) { const t = ctx.currentTime; amb.g.gain.cancelScheduledValues(t); amb.g.gain.setTargetAtTime(0.0001, t, 0.25); amb.lg.gain.setTargetAtTime(0, t, 0.25); amb.src.stop(t + 1.2); amb.lfo.stop(t + 1.2); clearInterval(amb.bird); amb = null; } return; }
+          if (!v) { if (amb) { const t = ctx.currentTime; amb.g.gain.cancelScheduledValues(t); amb.g.gain.setTargetAtTime(0.0001, t, 0.25); amb.lg.gain.setTargetAtTime(0, t, 0.25); amb.src.stop(t + 1.2); amb.lfo.stop(t + 1.2); clearInterval(amb.bird); amb = null; } if (ctx) later(); return; }
           if (amb || !ok()) return;
           const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
           src.buffer = nb; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500;
@@ -107,7 +136,7 @@ window.GolfArt = (() => {
           lfo.frequency.value = 0.09; lg.gain.value = 0.01; lfo.connect(lg); lg.connect(g.gain); lfo.start();
           src.connect(f); f.connect(g); g.connect(out); src.start();
           const bird = setInterval(() => { if (!on || !ctx || ctx.state !== 'running' || Math.random() < 0.55) return; const b = 2500 + Math.random() * 900; tone({ f0: b, f1: b * 1.25, dur: 0.07, gain: 0.01 }); tone({ t: 0.1, f0: b * 1.1, f1: b * 0.88, dur: 0.08, gain: 0.008 }); }, 5500);
-          amb = { src, g, lg, lfo, bird };
+          amb = { src, g, lg, lfo, bird }; clearTimeout(relT); relT = 0;
         } catch (e) { dbg(e); }
       }
     };
@@ -152,9 +181,9 @@ window.GolfArt = (() => {
   // 몸 비례 맞춤: 머리가 큰 6등신에 맞춰 목은 조금 길게, 어깨·골반은 조금 좁게. 여자는 키가 4.5% 작고 어깨가 더 좁다
   const FIT = { m: { s: 1, sh: 0.9, hip: 0.9 }, f: { s: 0.955, sh: 0.76, hip: 0.94 } };
   // 클럽마다 공 위치·샤프트 길이·스탠스를, 성별('m'|'f')마다 몸 비례를 반영한 자세 묶음
-  function posesFor(kind, gender) {
+  function posesFor(kind, gender, ex) { // ex = 덧붙일 자세 표(결과 장면의 자세)
     if (!BALL[kind]) kind = 'iron';
-    const ball = BALL[kind], fac = SHAFT[kind], w = STANCE[kind], F = FIT[gender === 'f' ? 'f' : 'm'], src = kind === 'putter' ? Object.assign({}, B, PB) : B, out = { ball, kind };
+    const ball = BALL[kind], fac = SHAFT[kind], w = STANCE[kind], F = FIT[gender === 'f' ? 'f' : 'm'], src = kind === 'putter' || ex ? Object.assign({}, B, kind === 'putter' ? PB : null, ex) : B, out = { ball, kind };
     for (const name in src) {
       const p = norm(src[name]), g0 = p.G, c0 = p.CH, nk = p.NK[0];
       for (const [k, s] of [['AL', 1], ['KL', 0.7], ['HL', 0.25], ['AR', -1], ['KR', -0.7], ['HR', -0.25]]) p[k][0] += s * w;
@@ -344,7 +373,7 @@ window.GolfArt = (() => {
   // 머리: 뒤통수(머리카락) → 얼굴 → 눈·눈썹·코·입 → 옆머리 → 모자(남: 캡, 여: 바이저)
   // turn 1 = 목표(오른쪽)로 돌림, down 1 = 공을 내려다봄, smile 1 = 활짝 웃음 · -1 = 아쉬움. fx.blink = 눈 감은 정도, fx.gaze = 눈길
   function drawHead(c, p, K, f, lw, lod, fx) {
-    const t = clamp(p.turn, 0, 1), dn = clamp(p.down, 0, 1), sm = p.smile || 0, happy = sm > 0.5, sad = sm < -0.5;
+    const t = clamp(p.turn, 0, 1), dn = clamp(p.down, 0, 1), sm = p.smile || 0, happy = sm > 0.5, sad = sm < -0.5, wry = sad || fx.wry;
     const [sk, skD] = K.skin, [hr, hrD, hrL] = K.hair, [ht, htD, htL] = K.hat;
     c.save(); c.translate(p.H[0], p.H[1]); c.rotate(headTilt(p));
     const xl = lerp(-12.2, -6, t), xr = 12.2 - t * 1.3, cx = t * 4.2; // 얼굴의 왼쪽 끝(귀 자리)·오른쪽 끝·턱 끝
@@ -382,8 +411,8 @@ window.GolfArt = (() => {
         c.stroke();
       }
       // 눈썹: 평소(공을 볼 때도)에는 반듯하고 차분하게. 힘을 쓰는 순간(ef)에만 안쪽이 내려가고, 아쉬우면 안쪽이 올라간다. 여자는 가늘고 둥글게, 남자는 굵고 반듯하게
-      const by = ey - EY - 1.7 - (happy ? 0.9 : 0) + dn * 0.5 + (sad ? 1.3 : 0); c.strokeStyle = hrD; c.lineWidth = f ? 0.95 : 1.6;
-      for (let i = 0; i < 2; i++) { const x = xe[i], ex = EX * wf[i], side = i ? 1 : -1, iy = sad ? -1.9 : happy ? 0.3 : ef * 1.25, oy = sad ? 1.2 : happy ? 0.5 : f ? 0.4 : 0; c.beginPath(); c.moveTo(x - side * ex * 0.95, by + iy); c.quadraticCurveTo(x, by - (happy ? 1.5 : f ? 1.25 : 0.5) + (iy + oy) * 0.5, x + side * ex * 1.05, by + oy); c.stroke(); }
+      const by = ey - EY - 1.7 - (happy ? 0.9 : 0) + dn * 0.5 + (wry ? 1.3 : 0); c.strokeStyle = hrD; c.lineWidth = f ? 0.95 : 1.6;
+      for (let i = 0; i < 2; i++) { const x = xe[i], ex = EX * wf[i], side = i ? 1 : -1, iy = wry ? -1.9 : happy ? 0.3 : ef * 1.25, oy = wry ? 1.2 : happy ? 0.5 : f ? 0.4 : 0; c.beginPath(); c.moveTo(x - side * ex * 0.95, by + iy); c.quadraticCurveTo(x, by - (happy ? 1.5 : f ? 1.25 : 0.5) + (iy + oy) * 0.5, x + side * ex * 1.05, by + oy); c.stroke(); }
       // 볼
       c.fillStyle = `rgba(255,120,120,${(f ? 0.3 : 0.17) + (happy ? 0.1 : 0)})`; c.beginPath(); c.ellipse(xe[0] - 1.6 * wf[0], ey + EY + 1.5, 2.6 * wf[0], 1.4, 0, 0, 6.2832); c.ellipse(xe[1] + 1.4 * wf[1], ey + EY + 1.5, 2.6 * wf[1], 1.4, 0, 0, 6.2832); c.fill();
       // 코
@@ -428,13 +457,13 @@ window.GolfArt = (() => {
     c.fillStyle = dn > 0.5 ? ht : htD; c.beginPath(); c.ellipse(bx, brimY, brx, bry, 0, 0, 6.2832); c.fill(); if (lw) { c.lineWidth = lw; c.stroke(); }
     if (lod > 1) { c.strokeStyle = LIME; c.lineWidth = 0.95; c.beginPath(); c.ellipse(bx, brimY, brx - 0.9, Math.max(0.6, bry - 0.9), 0, 0.25, 2.89); c.stroke(); c.strokeStyle = INK; }
     if (K.rim && lod > 1) { c.strokeStyle = K.rim; c.lineWidth = 1.4; c.beginPath(); c.arc(-t * 0.8, -3, 12.2, -1.2, 0.2); c.stroke(); c.strokeStyle = INK; } // 노을빛이 머리 오른쪽 위에
-    if (sad && lod > 1) { // 아쉬울 때 땀 한 방울
+    if (wry && lod > 1) { // 아쉬울 때 땀 한 방울
       c.fillStyle = '#bfe6ff'; c.strokeStyle = '#5f9fd0'; c.lineWidth = 0.6; c.beginPath(); c.moveTo(xr - 0.6, -3.6); c.quadraticCurveTo(xr + 1.6, 0.6, xr - 0.6, 1.2); c.quadraticCurveTo(xr - 2.8, 0.6, xr - 0.6, -3.6); c.fill(); c.stroke(); c.strokeStyle = INK;
     }
     c.restore();
   }
   // 골퍼 전체: ox,oy = 화면에서 두 발 사이 땅, sc = 픽셀/골퍼단위(cm), gender = 'm'|'f'
-  // fx(없어도 됨) = { look: 분위기에 맞춘 색, pony: 포니테일 마디, hem: 옷자락이 쏠린 만큼, blink, gaze, lock }
+  // fx(없어도 됨) = { look: 분위기에 맞춘 색, pony: 포니테일 마디, hem: 옷자락이 쏠린 만큼, blink, gaze, lock, effort: 힘준 눈썹, wry: 머쓱한 눈썹과 땀, noClub: 클럽 없이 }
   const NOFX = {};
   function drawGolfer(c, p, kind, ox, oy, sc, gender, fx) {
     fx = fx || NOFX; const f = gender === 'f', K = fx.look || LOOK[f ? 'f' : 'm'], Bd = BODY[f ? 'f' : 'm'];
@@ -443,8 +472,8 @@ window.GolfArt = (() => {
     c.save(); c.translate(ox, oy); c.scale(sc, sc); c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK;
     // 발밑의 짙은 그림자(길게 눕는 그림자는 장면 쪽에서 그린다)
     c.fillStyle = 'rgba(22,40,66,.3)'; c.beginPath(); for (const [A, d] of [[p.AL, 1], [p.AR, -1]]) if (A[1] > -9) { c.moveTo(A[0] + d * 2 + 10.5, 1.8); c.ellipse(A[0] + d * 2, 1.8, 10.5, 2.1, 0, 0, 6.2832); } c.fill();
-    const behind = p.back > 0.5;
-    if (behind) drawClub(c, p, kind, lw);
+    const behind = p.back > 0.5, club = !fx.noClub;
+    if (behind && club) drawClub(c, p, kind, lw);
     if (f) drawPony(c, p, K, lw, lod, fx);
     const hm = mid(p.HL, p.HR), sm = mid(p.SL, p.SR), hipR = add(p.HR, [-0.5, 3]), hipL = add(p.HL, [0.5, 3]);
     drawShoe(c, p.AR, -1, -p.AR[1] - 5, K, lw, lod); drawShoe(c, p.AL, 1, -p.AL[1] - 5, K, lw, lod);
@@ -503,7 +532,7 @@ window.GolfArt = (() => {
       c.fillStyle = tr; c.beginPath(); seg(c, s0, se, Sv[1], Sv[1], 0, 0); c.fill();
     };
     if (p.back > 0.2 && p.turn < 0.4) { arm(p.SR, p.ER, Gt); arm(p.SL, p.EL, p.G); } else { arm(p.SL, p.EL, p.G); arm(p.SR, p.ER, Gt); }
-    if (!behind) drawClub(c, p, kind, lw);
+    if (!behind && club) drawClub(c, p, kind, lw);
     // 손: 왼손 흰 장갑, 오른손 맨손
     // 손: 손등은 둥글납작하고 엄지가 따로 보인다(팔뚝이 뻗은 방향으로 놓임). from = 팔꿈치
     const hand = (P2, from, col, shd) => {
@@ -609,6 +638,8 @@ window.GolfArt = (() => {
     const type = hi < 0 ? 'links' : HOLE_SCENE[hi], r = rng((hi < 0 ? 40 : hi) * 613 + 5);
     return { type, hz: (type === 'cliff' ? 0.325 : 0.36) + (r() - 0.5) * 0.043, ma: { links: 9, pines: 12, village: 14, dunes: 8, cliff: 19, head: 12 }[type] * (0.85 + r() * 0.4), fa: { links: 6, dunes: 6.5 }[type] || 3.6, sunX: 0.42 + r() * 0.22 };
   }
+  // 결과 장면(paintScene)에서 가까이 선 큰 것(나무·등대)이 놓이는 쪽: 1 = 오른쪽, -1 = 왼쪽. 깃대·순위판은 그 반대쪽에 선다(golf.js가 이름표를 깃발 반대쪽에 놓는 데도 쓴다)
+  const heroSide = hi => { const t = hi < 0 ? 'links' : HOLE_SCENE[hi]; return t === 'pines' || t === 'head' ? 1 : -1; };
   const A0 = { type: "links" };
   const satc = (h, k) => { const A = hx(h), m = (A[0] + A[1] + A[2]) / 3; return '#' + A.map(v => clamp(Math.round(v + (v - m) * k), 0, 255).toString(16).padStart(2, '0')).join(''); };
   // 분위기에 맞춘 땅·나무 색: 햇빛 닿은 면은 따뜻하게, 그늘은 푸른 보랏빛으로, d(거리)가 클수록 안개 색에 묻힘
@@ -1085,8 +1116,8 @@ window.GolfArt = (() => {
       return { cv, w: 150 * u, h: 84 * u, x: sw * 0.74 - 124 * u, dy: 84 * u };
     }
     if (type === 'links' || type === 'cliff') { // 바람에 휜 큰 해송
-      const [cv, s] = make(120, 96); knoll(s, 120, 96, 8, P.near); seapine(s, 84 * u, 91 * u, 29 * u, Kp, rnd, sh, 1);
-      return { cv, w: 120 * u, h: 96 * u, x: -34 * u, dy: 96 * u };
+      const [cv, s] = make(120, 100); knoll(s, 120, 100, 8, P.near); seapine(s, 84 * u, 95 * u, 29 * u, Kp, rnd, sh, 1); // 맨 위 잎 뭉치까지 들어가는 높이
+      return { cv, w: 120 * u, h: 100 * u, x: -34 * u, dy: 100 * u };
     }
     const [cv, s] = make(132, 112); knoll(s, 132, 112, 8, P.near); bigTree(s, 52 * u, 107 * u, 38 * u, K, rnd); // 마을 어귀의 큰 나무
     return { cv, w: 132 * u, h: 112 * u, x: -40 * u, dy: 112 * u };
@@ -1215,13 +1246,13 @@ window.GolfArt = (() => {
     const dabs = {}; for (const k in PG) dabs[k] = [0, 1, 2, 3, 4, 5, 6].map(j => mixc(PG[k][0], PG[k][1], (j + 0.5) / 7));
     return { L, M, P, grad, dabs, pat: {}, cvs: [], eh: 0, GP: 0 };
   }
-  // 움직이지 않는 한 장짜리 배경(작은 그림·표지): 같은 화가 함수를 화면 폭으로 한 번씩
+  // 움직이지 않는 한 장짜리 배경(작은 그림·결과 장면): 같은 화가 함수를 화면 폭으로 한 번씩. o.A = 그 홀의 풍경, o.Hv = 풍경의 크기를 정하는 가상 높이, o.cl = 구름 설정
   function paintStill(c, W, H, y0, M, seed, o = {}) {
-    const L = Object.assign(layout(H, y0), o.L || {}), P = palette(M), band = (top, bot, fn) => { c.save(); c.beginPath(); c.rect(0, top, W, bot - top); c.clip(); fn(); c.restore(); };
+    const A = o.A, L = Object.assign(layout(o.Hv || H, y0, A), o.L || {}), P = palette(M), band = (top, bot, fn) => { c.save(); c.beginPath(); c.rect(0, top, W, bot - top); c.clip(); fn(); c.restore(); };
     paintSky(c, W, H, L, M, rng(seed + 1), o.comp);
-    band(0, L.hy + 3 * L.u, () => paintClouds(c, W, L, M, rng(seed + 2), { comp: o.comp, hero: o.hero == null ? 0.22 : o.hero, res: 3 }));
-    band(L.hy - 18 * L.u, H, () => paintSea(c, W, L, M, P, rng(seed + 3)));
-    paintCoast(c, W, L, M, P, rng(seed + 4)); paintMid(c, W, L, M, P, rng(seed + 5)); if (!o.noNear) paintNear(c, W, L, M, P, rng(seed + 6));
+    band(0, L.hy + 3 * L.u, () => paintClouds(c, W, L, M, rng(seed + 2), Object.assign({ comp: o.comp, hero: o.hero == null ? 0.22 : o.hero, res: 3 }, o.cl)));
+    band(L.hy - (A && A.type === 'cliff' ? 42 : 18) * L.u, H, () => paintSea(c, W, L, M, P, rng(seed + 3), A));
+    paintCoast(c, W, L, M, P, rng(seed + 4), A); paintMid(c, W, L, M, P, rng(seed + 5), A); if (!o.noNear) paintNear(c, W, L, M, P, rng(seed + 6), A);
     return { L, P };
   }
   // 한 장짜리 땅(작은 그림용)
@@ -1250,12 +1281,12 @@ window.GolfArt = (() => {
     const shake = { x: 0, y: 0 }, ALL = [{ s0: -1e4, s1: 1e4, t: S.lie }];
     let pend = null; // 바뀌는 중인 크기
     function resize() {
-      const r = cv.getBoundingClientRect(), d = Math.min(3, window.devicePixelRatio || 1), bw = Math.round(r.width * d), bh = Math.round(r.height * d);
+      const r = cv.getBoundingClientRect(), d = capRatio(r.width, r.height, Math.min(3, window.devicePixelRatio || 1)), bw = Math.round(r.width * d), bh = Math.round(r.height * d);
       if (r.width < 2 || r.height < 2) return false;
       if (bw !== cv.width || bh !== cv.height || d !== dpr || !Sc) {
         // 창을 끌거나 화면을 돌리는 동안에는 프레임마다 다시 그리지 않고 예전 그림을 늘려 보여 준다. 크기가 세 프레임 그대로면 그때 한 번 다시 그림
         if (Sc) { if (!pend || pend.w !== bw || pend.h !== bh || pend.d !== d) { pend = { w: bw, h: bh, d, n: 0 }; return true; } if (++pend.n < 3) return true; }
-        pend = null; dpr = d; cv.width = bw; cv.height = bh;
+        pend = null; dpr = d; setBitmap(cv, bw, bh, r);
         if (reduce || !S.shot || !S.shot.launched) S.cam.k = 0; // 새 크기에 맞는 줌으로 바로 맞춤(대기 중일 때)
         const old = Sc; Sc = getScene(r.width, r.height, r.height * 0.83, d, hole, comp); releaseScene(old); FX.look = lookFor(gender, Sc.M); // 미리 그린 배경(같은 홀이면 다시 씀)
         try { // 대기 중 한 장(bg)과, 움직이는 동안 하늘을 합쳐 두는 한 장(sk)
@@ -1761,7 +1792,7 @@ window.GolfArt = (() => {
       raf = 0; if (!alive) return;
       const calm = S.phase === 'idle' && !S.parts.length && !S.pops.length; // 가만히 있을 땐 초당 30번만 그려 배터리 절약
       if (!calm || now - drawn > 30) {
-        drawn = now; const pf = window.__gperf, t0 = pf ? performance.now() : 0; // 시험할 때만 그리기 시간을 잼
+        drawn = now; const pf = dev && dev.perf, t0 = pf ? performance.now() : 0; // 시험할 때만 그리기 시간을 잼(GolfArt.dev)
         try { draw(now); } catch (e) { dbg(e); }
         if (pf) { if (pf.flush) c.getImageData(0, 0, 1, 1); const d = performance.now() - t0; pf.n = (pf.n || 0) + 1; pf.ms = (pf.ms || 0) + d; pf.max = Math.max(pf.max || 0, d); }
       }
@@ -1909,7 +1940,7 @@ window.GolfArt = (() => {
         kick();
       },
       fast() { if (S.shot && S.shot.launched) S.shot.speed = 4; },
-      destroy() { alive = false; if (raf) cancelAnimationFrame(raf); raf = 0; if (ro) ro.disconnect(); else window.removeEventListener('resize', kick); releaseScene(Sc); Sc = null; if (bg) bg.width = bg.height = 0; if (sk) sk.width = sk.height = 0; },
+      destroy() { alive = false; if (raf) cancelAnimationFrame(raf); raf = 0; if (ro) ro.disconnect(); else window.removeEventListener('resize', kick); releaseScene(Sc); Sc = null; if (bg) bg.width = bg.height = 0; if (sk) sk.width = sk.height = 0; try { cv.width = cv.height = 0; } catch (e) {} }, // 화면의 캔버스도 비운다: 샷마다 새로 만드는 화면에서 예전 비트맵(3배 화면에서 3MB)이 치워질 때까지 남지 않게
       get busy() { return S.phase === 'swing'; }
     };
   }
@@ -1917,10 +1948,14 @@ window.GolfArt = (() => {
   /* ================================================================
      작은 그림(투어 홈·홀 결과): 배경 + 골퍼 한 자세
      ================================================================ */
+  // 네 갈래 반짝임 별을 지금 경로에 더한다
+  const star = (c, x, y, r) => { for (let i = 0; i < 8; i++) { const a = i * 0.7854, rr = i % 2 ? r * 0.32 : r; i ? c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : c.moveTo(x + rr, y); } c.closePath(); };
+  // 아쉬움: 머리 (x, y) 위로 처진 선 몇 줄
+  const droop = (c, x, y, sc) => { c.strokeStyle = 'rgba(70,84,150,.75)'; c.lineWidth = Math.max(1, 1.5 * sc); c.lineCap = 'round'; c.beginPath(); for (const [dx, len] of [[-21, 8], [-15, 12], [-9, 9]]) { c.moveTo(x + dx * sc, y - 30 * sc); c.lineTo(x + dx * sc, y - (30 - len) * sc); } c.stroke(); };
   function paintThumb(cv, pose = 'addr', lieK = 'fairway', kind = 'iron', gender) {
-    const r = cv.getBoundingClientRect(), d = Math.min(3, window.devicePixelRatio || 1), W = r.width || 92, H = r.height || 92;
-    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
-    const c = cv.getContext('2d'); c.scale(d, d);
+    const r = cv.getBoundingClientRect(), W = r.width || 92, H = r.height || 92, d = capRatio(W, H, Math.min(3, window.devicePixelRatio || 1));
+    cv.width = cv.height = 0; setBitmap(cv, Math.round(W * d), Math.round(H * d), r); // 크기가 같아도 새로 비운다(그 위에 다시 그리므로)
+    const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
     const y0 = H * 0.86, { L, P: pal } = paintStill(c, W, H, y0, MOODS.noon, 707, { hero: 0.24 });
     paintTurf(c, W, H, L, pal, lieK, rng(11));
     const g = gender === 'f' ? 'f' : 'm', P = posesFor(kind, g), p = P[pose] || P.addr, tall = pose === 'cheer' ? 216 : 188, sc = (y0 - H * 0.05) / tall, gx = W * 0.5 - (pose === 'fin' ? 12 : 2) * sc;
@@ -1928,21 +1963,53 @@ window.GolfArt = (() => {
     drawGolfer(c, p, P.kind, gx, y0, sc, g);
     const hx2 = gx + p.H[0] * sc, hy2 = y0 + p.H[1] * sc, u = Math.max(0.5, sc); c.lineCap = 'round';
     if (pose === 'cheer') { // 기쁨: 머리 둘레의 반짝임
-      for (const [dx, dy, r, col] of [[-33, -8, 6.5, '#ffffff'], [35, -14, 5, '#f1ffae'], [-24, 22, 4, '#f1ffae'], [30, 16, 3.4, '#ffffff']]) { c.fillStyle = col; c.strokeStyle = 'rgba(74,45,34,.55)'; c.lineWidth = 0.7; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * 0.7854, rr = (i % 2 ? r * 0.32 : r) * u; c.lineTo(hx2 + dx * sc + Math.cos(a) * rr, hy2 + dy * sc + Math.sin(a) * rr); } c.closePath(); c.fill(); c.stroke(); }
-    } else if (pose === 'sad') { // 아쉬움: 머리 위로 처진 선 몇 줄
-      c.strokeStyle = 'rgba(70,84,150,.75)'; c.lineWidth = Math.max(1, 1.5 * sc); c.beginPath(); for (const [dx, len] of [[-21, 8], [-15, 12], [-9, 9]]) { c.moveTo(hx2 + dx * sc, hy2 - 30 * sc); c.lineTo(hx2 + dx * sc, hy2 - (30 - len) * sc); } c.stroke();
-    }
+      for (const [dx, dy, r, col] of [[-33, -8, 6.5, '#ffffff'], [35, -14, 5, '#f1ffae'], [-24, 22, 4, '#f1ffae'], [30, 16, 3.4, '#ffffff']]) { c.fillStyle = col; c.strokeStyle = 'rgba(74,45,34,.55)'; c.lineWidth = 0.7; c.beginPath(); star(c, hx2 + dx * sc, hy2 + dy * sc, r * u); c.fill(); c.stroke(); }
+    } else if (pose === 'sad') droop(c, hx2, hy2, sc);
     if (pose === 'addr') { const b = P.ball; c.fillStyle = '#fff'; c.beginPath(); c.arc(gx + b[0] * sc, y0 + (b[1] + LANE) * sc, Math.max(1.6, BALL_R * sc), 0, 7); c.fill(); }
   }
 
+  // 멀리 놓인 그린과 거기까지 굽이지며 좁아지는 페어웨이(표지·홀 소개): gx·gy = 그린 가운데, gry = 그린의 세로 반지름, x0·w0 = 화면 아래에서 페어웨이가 시작하는 자리와 반폭, ph = 깃대 높이
+  // 페어웨이의 길 fw(t) → [가운데 x, y, 반폭] 을 돌려준다(t 0 = 앞, 1 = 그린)
+  // o(홀 소개가 홀마다 다르게 쓴다. 없으면 표지의 구도 그대로): bend 굽는 쪽과 세기(1 = 오른쪽으로 한 번) · s2 두 번 굽음(파 5) · nrib 페어웨이 없음(파 3) · bk 그린 둘레 벙커의 쪽들(-1 왼쪽 앞 · 1 오른쪽 · 0 뒤) · fb 페어웨이 옆 벙커 [t, 쪽]
+  function farGreen(c, W, H, u, P, rnd, gx, gy, gry, x0, w0, ph, o = {}) {
+    const bd0 = o.bend == null ? 1 : o.bend, grx = gry * 5.4, fw = t => { const e = 1 - Math.pow(1 - t, 1.9); return [lerp(x0, gx - grx * 0.5, t) + (o.s2 ? Math.sin(t * TAU) * 0.062 * (1 - t * 0.4) : Math.sin(t * Math.PI) * 0.07) * bd0 * W, lerp(H * 1.04, gy + gry * 0.4, e), lerp(w0, grx * 0.5, Math.pow(t, 0.75))]; };
+    const ribbon = (a, b) => { c.beginPath(); for (let i = 0; i <= 12; i++) { const [x, y, w] = fw(lerp(a, b, i / 12)); i ? c.lineTo(x - w, y) : c.moveTo(x - w, y); } for (let i = 12; i >= 0; i--) { const [x, y, w] = fw(lerp(a, b, i / 12)); c.lineTo(x + w, y); } c.closePath(); };
+    const fg = c.createLinearGradient(0, gy, 0, H); fg.addColorStop(0, P.ground.fairway[0]); fg.addColorStop(1, mixc(P.ground.fairway[0], P.ground.fairway[1], 0.75));
+    if (!o.nrib) {
+      ribbon(0, 1); c.fillStyle = fg; c.fill();
+      c.fillStyle = 'rgba(255,255,214,.16)'; for (let i = 0, t = 0; i < 12; i++) { const t2 = 1 - (1 - t) * 0.78; if (i % 2 === 0) { ribbon(t, t2); c.fill(); } t = t2; }
+      c.save(); ribbon(0, 1); c.clip(); c.lineCap = 'round'; // 잔디 붓 자국
+      for (let i = 0; i < 90; i++) { const t = Math.pow(rnd(), 1.6), [x, y, w] = fw(t), len = (3 + rnd() * 10) * u * (1.4 - t), xx = x + (rnd() * 2 - 1) * w; c.strokeStyle = rnd() < 0.5 ? '#f6ffc4' : '#123c2e'; c.globalAlpha = 0.08 + rnd() * 0.12; c.lineWidth = (0.8 + rnd() * 1.4) * u * (1.3 - t); c.beginPath(); c.moveTo(xx, y); c.lineTo(xx + len, y - rnd() * u); c.stroke(); }
+      c.globalAlpha = 1; c.restore();
+    }
+    // 벙커(턱 그림자 → 모래 → 햇빛 닿은 앞쪽) → 그린 → 깃발(긴 그림자)
+    const sand = (bx, by, rx, ry) => {
+      c.fillStyle = P.nearLo; c.beginPath(); c.ellipse(bx, by - ry * 8 / 35, rx, ry * 36 / 35, -0.05, 0, TAU); c.fill();
+      c.fillStyle = P.ground.bunker[1]; c.beginPath(); c.ellipse(bx, by, rx, ry, -0.05, 0, TAU); c.fill();
+      c.fillStyle = P.ground.bunker[0]; c.beginPath(); c.ellipse(bx + rx * 0.06, by + ry * 8 / 35, rx * 0.88, ry * 5 / 7, -0.05, 0, TAU); c.fill();
+    };
+    for (const [t, sd] of o.fb || []) { const [x, y, w] = fw(t); sand(x + sd * w * 1.22, y - w * 0.05, w * 0.42, Math.max(1.2 * u, w * 0.1)); }
+    for (const sd of o.bk || [-1]) sd < 0 ? sand(gx - grx * 1.25, gy + gry * 1.5, grx * 0.5, gry * 0.7) : sd > 0 ? sand(gx + grx * 1.3, gy + gry * 0.9, grx * 0.42, gry * 0.58) : sand(gx + grx * 0.2, gy - gry * 1.1, grx * 0.46, gry * 0.5);
+    c.fillStyle = P.nearLo; c.beginPath(); c.ellipse(gx, gy + gry * 0.22, grx * 1.03, gry * 1.05, 0, 0, TAU); c.fill();
+    const gg = c.createLinearGradient(gx - grx, 0, gx + grx, 0); gg.addColorStop(0, mixc(P.ground.green[0], P.ground.green[1], 0.45)); gg.addColorStop(0.6, P.ground.green[0]); gg.addColorStop(1, mixc(P.ground.green[0], '#fbffd0', 0.35));
+    c.fillStyle = gg; c.beginPath(); c.ellipse(gx, gy, grx, gry, 0, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(255,255,220,.3)'; c.lineWidth = 0.8 * u; for (const k of [0.45, 0.75]) { c.beginPath(); c.ellipse(gx, gy, grx * k, gry * k, 0, 0, TAU); c.stroke(); }
+    const px = gx + grx * 0.25, fl = ph * 0.42;
+    c.strokeStyle = P.shadow; c.lineWidth = 1.2 * u; c.lineCap = 'round'; c.beginPath(); c.moveTo(px, gy); c.lineTo(px - ph * 0.9, gy + gry * 0.3); c.stroke();
+    c.fillStyle = '#14241c'; c.beginPath(); c.ellipse(px, gy, 1.6 * u, 0.7 * u, 0, 0, TAU); c.fill();
+    c.strokeStyle = '#fdfaf0'; c.lineWidth = Math.max(1, 1.1 * u); c.lineCap = 'butt'; c.beginPath(); c.moveTo(px, gy); c.lineTo(px, gy - ph); c.stroke();
+    c.fillStyle = '#ff6b57'; c.beginPath(); c.moveTo(px, gy - ph); c.quadraticCurveTo(px + fl * 0.5, gy - ph - fl * 0.14, px + fl, gy - ph + fl * 0.2); c.quadraticCurveTo(px + fl * 0.5, gy - ph + fl * 0.34, px, gy - ph + fl * 0.6); c.fill();
+    c.fillStyle = 'rgba(150,24,44,.3)'; c.beginPath(); c.moveTo(px + fl * 0.45, gy - ph - fl * 0.02); c.lineTo(px + fl, gy - ph + fl * 0.2); c.lineTo(px + fl * 0.45, gy - ph + fl * 0.44); c.fill();
+    return fw;
+  }
   /* ================================================================
      투어 홈 표지: 코스 풍경 한 장. 뭉게구름 아래 바다로 뻗은 페어웨이와 그린, 깃발
      mood: 분위기 이름('noon'·'morning'·'high'·'summer'·'gold'·'dusk') 또는 홀 번호(0~17). 없으면 한낮
      ================================================================ */
   function paintCover(cv, o = {}) {
-    const r = cv.getBoundingClientRect(), d = Math.min(3, window.devicePixelRatio || 1), W = r.width || 320, H = r.height || 110;
-    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
-    const c = cv.getContext('2d'); c.scale(d, d);
+    const r = cv.getBoundingClientRect(), W = r.width || 320, H = r.height || 110, d = capRatio(W, H, Math.min(3, window.devicePixelRatio || 1));
+    cv.width = cv.height = 0; setBitmap(cv, Math.round(W * d), Math.round(H * d), r);
+    const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
     const M = moodFor(o.mood), Hv = H * 1.5, y0 = H * 0.5 + 0.36 * Hv, rnd = rng(929);
     const L = layout(Hv, y0), P = palette(M), u = L.u, band = (top, bot, fn) => { c.save(); c.beginPath(); c.rect(0, top, W, bot - top); c.clip(); fn(); c.restore(); };
     paintSky(c, W, H, L, M, rng(930), o.comp);
@@ -1953,30 +2020,8 @@ window.GolfArt = (() => {
     const fy = x => H * (0.71 - 0.05 * Math.sin(x / W * 3.4 + 0.5) - 0.03 * Math.sin(x / W * 8.3 + 2));
     hillBody(c, W, fy, H * 0.62, H, P.near, P.nearHi, P.nearLo, { dens: 1.3, lw: 1.8, sl: 1.1 }, rnd, u);
     const sh = rgba(P.nearLo, 0.55), gx = W * 0.7, gy = fy(gx) + H * 0.085, gry = Math.max(3, H * 0.055), grx = gry * 5.4;
-    // 페어웨이: 앞에서 그린까지 굽이지며 좁아짐, 깎은 줄무늬
-    const fw = t => { const e = 1 - Math.pow(1 - t, 1.9); return [lerp(W * 0.3, gx - grx * 0.5, t) + Math.sin(t * Math.PI) * W * 0.07, lerp(H * 1.04, gy + gry * 0.4, e), lerp(W * 0.21, grx * 0.5, Math.pow(t, 0.75))]; };
-    const ribbon = (a, b) => { c.beginPath(); for (let i = 0; i <= 12; i++) { const [x, y, w] = fw(lerp(a, b, i / 12)); i ? c.lineTo(x - w, y) : c.moveTo(x - w, y); } for (let i = 12; i >= 0; i--) { const [x, y, w] = fw(lerp(a, b, i / 12)); c.lineTo(x + w, y); } c.closePath(); };
-    const fg = c.createLinearGradient(0, gy, 0, H); fg.addColorStop(0, P.ground.fairway[0]); fg.addColorStop(1, mixc(P.ground.fairway[0], P.ground.fairway[1], 0.75));
-    ribbon(0, 1); c.fillStyle = fg; c.fill();
-    c.fillStyle = 'rgba(255,255,214,.16)'; for (let i = 0, t = 0; i < 12; i++) { const t2 = 1 - (1 - t) * 0.78; if (i % 2 === 0) { ribbon(t, t2); c.fill(); } t = t2; }
-    c.save(); ribbon(0, 1); c.clip(); c.lineCap = 'round'; // 잔디 붓 자국
-    for (let i = 0; i < 90; i++) { const t = Math.pow(rnd(), 1.6), [x, y, w] = fw(t), len = (3 + rnd() * 10) * u * (1.4 - t), xx = x + (rnd() * 2 - 1) * w; c.strokeStyle = rnd() < 0.5 ? '#f6ffc4' : '#123c2e'; c.globalAlpha = 0.08 + rnd() * 0.12; c.lineWidth = (0.8 + rnd() * 1.4) * u * (1.3 - t); c.beginPath(); c.moveTo(xx, y); c.lineTo(xx + len, y - rnd() * u); c.stroke(); }
-    c.globalAlpha = 1; c.restore();
-    // 벙커(턱 그림자) → 그린 → 깃발(긴 그림자)
-    const bx = gx - grx * 1.25, by = gy + gry * 1.5;
-    c.fillStyle = P.nearLo; c.beginPath(); c.ellipse(bx, by - gry * 0.16, grx * 0.5, gry * 0.72, -0.05, 0, TAU); c.fill();
-    c.fillStyle = P.ground.bunker[1]; c.beginPath(); c.ellipse(bx, by, grx * 0.5, gry * 0.7, -0.05, 0, TAU); c.fill();
-    c.fillStyle = P.ground.bunker[0]; c.beginPath(); c.ellipse(bx + grx * 0.03, by + gry * 0.16, grx * 0.44, gry * 0.5, -0.05, 0, TAU); c.fill();
-    c.fillStyle = P.nearLo; c.beginPath(); c.ellipse(gx, gy + gry * 0.22, grx * 1.03, gry * 1.05, 0, 0, TAU); c.fill();
-    const gg = c.createLinearGradient(gx - grx, 0, gx + grx, 0); gg.addColorStop(0, mixc(P.ground.green[0], P.ground.green[1], 0.45)); gg.addColorStop(0.6, P.ground.green[0]); gg.addColorStop(1, mixc(P.ground.green[0], '#fbffd0', 0.35));
-    c.fillStyle = gg; c.beginPath(); c.ellipse(gx, gy, grx, gry, 0, 0, TAU); c.fill();
-    c.strokeStyle = 'rgba(255,255,220,.3)'; c.lineWidth = 0.8 * u; for (const k of [0.45, 0.75]) { c.beginPath(); c.ellipse(gx, gy, grx * k, gry * k, 0, 0, TAU); c.stroke(); }
-    const px = gx + grx * 0.25, ph = H * 0.27, fl = ph * 0.42;
-    c.strokeStyle = P.shadow; c.lineWidth = 1.2 * u; c.lineCap = 'round'; c.beginPath(); c.moveTo(px, gy); c.lineTo(px - ph * 0.9, gy + gry * 0.3); c.stroke();
-    c.fillStyle = '#14241c'; c.beginPath(); c.ellipse(px, gy, 1.6 * u, 0.7 * u, 0, 0, TAU); c.fill();
-    c.strokeStyle = '#fdfaf0'; c.lineWidth = Math.max(1, 1.1 * u); c.lineCap = 'butt'; c.beginPath(); c.moveTo(px, gy); c.lineTo(px, gy - ph); c.stroke();
-    c.fillStyle = '#ff6b57'; c.beginPath(); c.moveTo(px, gy - ph); c.quadraticCurveTo(px + fl * 0.5, gy - ph - fl * 0.14, px + fl, gy - ph + fl * 0.2); c.quadraticCurveTo(px + fl * 0.5, gy - ph + fl * 0.34, px, gy - ph + fl * 0.6); c.fill();
-    c.fillStyle = 'rgba(150,24,44,.3)'; c.beginPath(); c.moveTo(px + fl * 0.45, gy - ph - fl * 0.02); c.lineTo(px + fl, gy - ph + fl * 0.2); c.lineTo(px + fl * 0.45, gy - ph + fl * 0.44); c.fill();
+    // 페어웨이(앞에서 그린까지 굽이지며 좁아짐, 깎은 줄무늬) → 벙커 → 그린 → 깃발
+    const fw = farGreen(c, W, H, u, P, rnd, gx, gy, gry, W * 0.3, W * 0.21, H * 0.27);
     // 나무·덤불·들꽃
     const K = P.tree(0), Kp = P.pine(0), tr = H * 0.115;
     for (const [fx, k, p] of [[0.045, 1.15, 0], [0.13, 0.85, 0], [0.19, 0.6, 1], [0.955, 1, 1], [0.9, 0.7, 0], [0.5, 0.42, 2], [0.57, 0.36, 2], [0.985, 0.55, 2]]) { const x = fx * W, y = fy(x) + H * 0.035; if (p === 1) pine(c, x, y, tr * k * 0.8, Kp, rnd, sh); else broadleaf(c, x, p ? y + tr * k * 0.7 : y, tr * k, K, rnd, sh); }
@@ -1988,5 +2033,853 @@ window.GolfArt = (() => {
     grain(c, 0, H * 0.6, W, H * 0.4, rnd, 0.04);
   }
 
-  return { Sfx, createStage, paintThumb, paintCover, buildFlight, buildStrip, posesFor, backPose, drawGolfer, poseAt, downKeys, moodOf: h => HOLE_MOOD[holeIx(h)] || 'noon' };
+  /* ================================================================
+     위에서 본 홀 지도(paintMap): 바로 위에서 내려다본 손그림 지도. 무대(createStage)와 같은 분위기(moodFor)·같은 색(palette)을 쓴다
+     - 지형의 테두리는 게임의 판정(golf.js lie)과 같은 공식: 러프 띠 = 중앙선 cx(y) ± half (y −15 ~ len+35), 페어웨이 = cx(y) ± fwHalf(y) (f0 ~ len−gr),
+       그린 = 핀 둘레 gr, 벙커 = [x, y, r] 원, 물 = [x0, x1, y0, y1] 네모. 손그림 흔들림은 1m 안쪽이고 벙커·물은 판정보다 안으로 줄지 않는다
+     - 빛은 오른쪽 위에서. 높은 것(나무·덤불·집)은 왼쪽 아래로 그림자를 떨구고, 파인 곳(벙커·연못)은 오른쪽 위 안쪽 가장자리가 그늘진다
+     - 좌표: 지도 m → 화면 px. X(x) = ox + (x − view.x)·S, Y(y) = oy − (y + view.y)·S (y는 티 → 핀, 화면에서는 위쪽)
+     - 배율 S(px/m)에 따라 그리는 것이 달라진다: 홀 전체(멀리) · 어프로치 · 그린 위. 붓 자국의 크기는 화면 px 기준이라 어느 배율에서도 또렷하다
+     - 나무·덤불·풀 포기·밭의 자리는 지도 좌표의 격자에서 씨앗(홀 번호)으로 정한다: 같은 홀은 언제나 같은 풍경
+     - 다 그린 그림은 최근 몇 장을 보관해 두고, 같은 홀·티·영역·크기로 다시 부르면 붙이기만 한다
+     - 무거운 것은 '화면 전체에 걸친 복잡한 경로'의 수다(3배 화면에서 한 번에 2~4ms). 그래서 같은 색은 한 경로로 모으고, 나무·풀 포기는 작은 도장을 찍고,
+       띠 모양으로 잘라 내며 그리지 않고 띠 안에 드는 것만 골라 그린다
+     다른 그림(결과 장면·아이콘)에서도 쓸 수 있는 것: ih(i, j, k) 격자 난수 · vn(x, y, k) 값 잡음 · crownSprite() 위에서 본 나무 도장 · grainTile() 종이 결 타일
+     (createPattern으로 한 번 칠한다) · mapPaint 안의 inner()(가장자리 안쪽 그늘·빛 띠), ell()·disc()(한 경로에 여러 개 모으기), roof()(지붕). 색은 moodFor(hole) → palette(M)
+     ================================================================ */
+  // 격자 칸의 난수(0~1)와 부드러운 얼룩(값 잡음)
+  const ih = (i, j, k) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 2246822519) | 0; n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d); n = Math.imul(n ^ n >>> 12, 0x297a2d39); return ((n ^ n >>> 15) >>> 0) / 4294967296; };
+  const vn = (x, y, k) => { const i = Math.floor(x), j = Math.floor(y), fx = sstep(x - i), fy = sstep(y - j); return lerp(lerp(ih(i, j, k), ih(i + 1, j, k), fx), lerp(ih(i, j + 1, k), ih(i + 1, j + 1, k), fx), fy); };
+  // 홀 정보를 숫자로 다듬는다(빠진 값은 golf.js의 기본 공식으로)
+  function mapHole(h, spec) {
+    const num = (v, d) => (Number.isFinite(+v) && v != null ? +v : d), len = num(h.len, 0), dx = num(h.dx, 0), w = Math.max(0, num(h.w, 0)), T = h.tee || {};
+    const fn = (f, d) => { try { if (typeof f === 'function') { if (Number.isFinite(f(1))) return f; if (Number.isFinite(f(h, 1))) return y => f(h, y); } } catch (e) { dbg(e); } return d; };
+    const arr = (a, n) => (Array.isArray(a) ? a : []).filter(b => Array.isArray(b) && b.length >= n && b.slice(0, n).every(Number.isFinite)), half = num(spec.half, 0);
+    return { par: num(h.par, 4), len, dx, w, f0: num(h.f0, 150), gr: clamp(num(h.gr, 13), 2, 60), sea: h.sea > 0 ? 1 : h.sea < 0 ? -1 : 0, tee: { x: num(T.x, 0), y: num(T.y, 0) }, fwd: !!h.fwd,
+      bk: arr(h.bk, 3).filter(b => b[2] > 0), wt: arr(h.wt, 4).map(([a, b, c2, d]) => [Math.min(a, b), Math.max(a, b), Math.min(c2, d), Math.max(c2, d)]),
+      slope: h.slope && Number.isFinite(h.slope.x) && Number.isFinite(h.slope.y) ? h.slope : null,
+      cx: fn(spec.cx, y => dx * clamp(y / len, 0, 1)), fw: fn(spec.fwHalf, y => w / 2 + 2.5 * Math.sin(y / 23 + len)), half: half > 5 ? half : Math.max(w / 2, 20) + 32 };
+  }
+  // 위에서 본 나무 한 그루(작은 캔버스에 미리 그려 두고 찍는다). kind 0 활엽수 · 1 소나무 · 2 낮은 덤불(가시금작화: 노란 꽃)
+  // 들쭉날쭉한 짙은 덩어리 → 오른쪽 위로 밀린 중간 톤 → 오른쪽 위에 모인 밝은 잎 뭉치 → 가장자리의 빛 몇 점
+  function crownSprite(R, res, K, kind, rnd, cvs) {
+    const sz = Math.ceil(R * 2.3) + 2, [cv, s] = mk(sz, sz, res), o = sz / 2, disc = (x, y, q) => { s.moveTo(x + q, y); s.arc(x, y, q, 0, TAU); };
+    cvs.push(cv);
+    if (kind === 1) { // 소나무: 뾰족한 별 모양 세 겹(위에서 보면 층층이 좁아진다)
+      const n = 8 + (rnd() * 3 | 0), a0 = rnd() * TAU;
+      for (const [k, col, d] of [[1, K[0], 0], [0.72, K[1], 0.1], [0.4, K[2], 0.2]]) { s.fillStyle = col; s.beginPath(); for (let i = 0; i < n * 2; i++) { const a = a0 + k * 0.4 + i * Math.PI / n, q = R * k * (i % 2 ? 0.56 : 1) * (0.9 + rnd() * 0.16); s.lineTo(o + d * R + Math.cos(a) * q, o - d * R + Math.sin(a) * q); } s.fill(); }
+      return { cv, sz, R };
+    }
+    const n = kind === 2 ? 5 : 7 + (rnd() * 3 | 0), lobes = [[o, o, R * 0.6]];
+    for (let i = 0; i < n; i++) { const a = (i + rnd() * 0.7) / n * TAU, q = R * (0.34 + rnd() * 0.14), d = R * 0.98 - q - rnd() * R * 0.06; lobes.push([o + Math.cos(a) * d, o + Math.sin(a) * d, q]); }
+    s.save(); s.beginPath(); for (const [x, y, q] of lobes) disc(x, y, q); s.fillStyle = K[0]; s.fill(); s.clip();
+    s.beginPath(); for (const [x, y, q] of lobes) disc(x + R * 0.15, y - R * 0.17, q * 0.9); s.fillStyle = K[1]; s.fill();
+    s.beginPath(); for (let i = 0, m = R > 5 ? 6 : 3; i < m; i++) { const a = -0.25 * Math.PI + (rnd() - 0.5) * 2.1, d = R * (0.2 + rnd() * 0.5); disc(o + Math.cos(a) * d, o + Math.sin(a) * d, R * (0.16 + rnd() * 0.16)); } s.fillStyle = K[2]; s.fill();
+    if (R > 7) { // 그늘 쪽의 잎 자국과 빛 쪽 가장자리의 밝은 점
+      s.fillStyle = K[0]; s.globalAlpha = 0.55; s.beginPath(); for (let i = 0; i < 5; i++) { const a = 0.75 * Math.PI + (rnd() - 0.5) * 2.4, d = R * (0.15 + rnd() * 0.55), ex = o + Math.cos(a) * d, ey = o + Math.sin(a) * d; s.moveTo(ex + R * 0.1, ey - R * 0.084); s.ellipse(ex, ey, R * 0.13, R * 0.07, -0.7, 0, TAU); } s.fill();
+      s.fillStyle = K[4] || K[2]; s.globalAlpha = 0.9; s.beginPath(); for (let i = 0; i < 4; i++) { const a = -0.25 * Math.PI + (rnd() - 0.5) * 1.5, d = R * (0.62 + rnd() * 0.22); disc(o + Math.cos(a) * d, o + Math.sin(a) * d, R * (0.06 + rnd() * 0.05)); } s.fill(); s.globalAlpha = 1;
+    }
+    if (kind === 2 && R > 2.5) { s.fillStyle = '#ffe46a'; s.beginPath(); for (let i = 0; i < 5; i++) { const a = rnd() * TAU, d = R * rnd() * 0.7; disc(o + Math.cos(a) * d, o + Math.sin(a) * d, Math.max(0.5, R * 0.1)); } s.fill(); }
+    s.restore();
+    return { cv, sz, R };
+  }
+  // 종이 결: 밝고 어두운 점을 흩뿌린 작은 타일(한 번만 만든다)
+  let grainCv = null;
+  const grainTile = () => { if (!grainCv) { const [cv, s] = mk(128, 128, 1), r = rng(77); for (const [col, a] of [['#ffffff', 0.06], ['#1a2440', 0.06]]) { s.fillStyle = col; s.globalAlpha = a; s.beginPath(); for (let i = 0; i < 2200; i++) s.rect(r() * 128 | 0, r() * 128 | 0, 1 + (r() * 2 | 0), 1); s.fill(); } grainCv = cv; } return grainCv; };
+
+  function mapPaint(c, W, H, S, ox, oy, v, N, hi, gender, comp, res, cvs) {
+    const hs = hi < 0 ? 40 : hi, M0 = moodFor(hi < 0 ? null : hi), M = comp ? Object.assign({}, M0, { sea: M0.sea.map(x => satc(x, 0.16)) }) : M0, P = palette(M), PG = P.ground;
+    const seed = hs * 7919 + 311, type = HOLE_SCENE[hs] || 'links', ph = hs * 1.7 + 0.6;
+    const { len, gr, half, sea, tee: T, cx: C, fw: FW } = N, pinX = N.dx;
+    const X = x => ox + (x - v.x) * S, Y = y => oy - (y + v.y) * S;
+    const wx0 = v.x - ox / S, wx1 = wx0 + W / S, wy1 = oy / S - v.y, wy0 = wy1 - H / S; // 상자에 보이는 범위(m)
+    const far = S < 1.15, near = S >= 3.2, st = clamp(3 / S, 0.6, 8), sl = 0.7 + M.sun[1] * 2.4, Q = Math.SQRT1_2; // sl 그림자 길이: 해가 낮은 시간일수록 길다
+    const disc = (x, y, q) => { c.moveTo(x + q, y); c.arc(x, y, q, 0, TAU); }, ell = (x, y, rx, ry, rot = 0) => { c.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); c.ellipse(x, y, rx, ry, rot, 0, TAU); };
+    const mid = (k, t) => mixc(PG[k][0], PG[k][1], t), shC = P.sh('#17344a'), seaC = [M.sea[0], mixc(M.sea[1], '#3890c6', clamp(M.wm * 1.3, 0, 0.6)), mixc(M.sea[2], '#5cc6c4', clamp(M.wm * 2.2, 0, 0.75))]; // 금빛·노을 하늘에서도 위에서 본 바다는 물빛이 남게
+    // 홀 전체를 볼 때(far)는 치는 홀의 페어웨이를 한 톤 밝게. 퍼스트 컷·프린지는 판정이 러프라서 러프 쪽 색으로(그린·페어웨이 위처럼 보이지 않게)
+    const cRough = mid('rough', 0.24), cFair0 = mid('fairway', 0.14), cFair = far ? mixc(cFair0, '#f6ffc4', 0.15) : cFair0, cCut = mixc(cFair0, cRough, 0.64), cGreen = mid('green', 0.06), cFringe = mixc(cFair0, cRough, 0.34), cTee = mid('tee', 0.12);
+    const cMeadow = [P.sh('#34604a'), P.lit('#4f7f4a'), P.lit('#6c954f'), P.lit('#98a85c')], cHeath = P.lit('#8f7a8c'), cStraw = P.lit('#d8cf8e'), cFloor = P.sh('#214c3a'), cSand = P.sand, cSandLo = P.sandLo, cRoof = [P.lit('#e2704e'), P.sh('#a24c4c')];
+    const wob = (t, k) => 0.42 * Math.sin(t / 6.3 + k) + 0.3 * Math.sin(t / 2.7 + k * 2.3); // 손그림 흔들림(±0.72)
+    // 세로로 긴 띠의 경로: y = ya ~ yb, 왼쪽 경계 fl(y) · 오른쪽 경계 fr(y). 보이는 범위 밖은 잘라 점 수를 줄인다
+    const band = (ya, yb, fl, fr) => {
+      const a = Math.max(ya, wy0 - 12), b = Math.min(yb, wy1 + 12); if (b <= a) return false;
+      const ys = []; for (let y = a; y < b; y += st) ys.push(y); ys.push(b);
+      c.moveTo(X(fl(a)), Y(a)); for (const y of ys) c.lineTo(X(fl(y)), Y(y)); for (let i = ys.length - 1; i >= 0; i--) c.lineTo(X(fr(ys[i])), Y(ys[i])); c.closePath(); return true;
+    };
+    // 가장자리 안쪽에 그늘·빛 띠: 경로를 (tx, ty)만큼 옮겨 굵게 그으면, 잘라낸 안쪽에는 옮긴 반대쪽 가장자리의 띠만 남는다
+    const inner = (path, tx, ty, w, col) => { c.save(); c.translate(tx, ty); c.beginPath(); path(); c.restore(); c.strokeStyle = col; c.lineWidth = w; c.stroke(); };
+    // 보이는 범위의 격자 칸마다 한 번씩: fn(칸 i, 칸 j)
+    const cells = (g, fn, x0 = wx0, x1 = wx1, y0 = wy0, y1 = wy1) => { for (let j = Math.floor(y0 / g) - 1; j * g < y1 + g; j++) for (let i = Math.floor(x0 / g) - 1; i * g < x1 + g; i++) fn(i, j); };
+    // 지붕: 용마루를 사이에 두고 해 쪽 면은 밝게, 반대쪽은 그늘. 그림자는 왼쪽 아래로
+    const roof = (x, y, w, d, vert) => {
+      const o = sl * Math.min(w, d) * 0.32, rw = Math.max(1, Math.min(w, d) * 0.09); c.fillStyle = rgba(shC, 0.42); c.fillRect(x - w / 2 - o, y - d / 2 + o, w, d);
+      c.fillStyle = cRoof[1]; c.fillRect(x - w / 2, y - d / 2, w, d); c.fillStyle = cRoof[0]; vert ? c.fillRect(x, y - d / 2, w / 2, d) : c.fillRect(x - w / 2, y - d / 2, w, d / 2);
+      c.fillStyle = 'rgba(255,240,214,.75)'; vert ? c.fillRect(x - rw / 2, y - d / 2, rw, d) : c.fillRect(x - w / 2, y - rw / 2, w, rw);
+    };
+
+    /* ---------- 지형의 뼈대(지도 좌표) ---------- */
+    // 바다 쪽: 중앙선에서 모래 언덕 끝·물가까지의 거리. mapSVG의 half + 8 + 3·sin(y/31)이 바탕이고, 군데군데 언덕이 바다 쪽으로 불룩하며 바다 쪽 연못은 감싼다
+    const dune = y => { let d = half + 8 + 3 * Math.sin(y / 31) + 13 * Math.pow(Math.max(0, Math.sin(y / 83 + ph)), 2) + 3 * (1 + Math.sin(y / 43 + ph * 2));
+      for (const [x0, x1, y0, y1] of N.wt) { const o = sea > 0 ? x1 - C(y) : C(y) - x0; if (o > half - 6) d = Math.max(d, lerp(d, o + 10, sstep(clamp(1 - Math.max(y0 - y, y - y1, 0) / 30, 0, 1)))); } return d; };
+    const shore = y => dune(y) + 12 + 4 * Math.sin(y / 37 + ph) + 2 * Math.sin(y / 13 + ph * 3);
+    // 이웃 홀(바다가 아닌 쪽에 하나씩): 나무 띠 너머로 이 홀과 나란히 달리는 페어웨이
+    const nbs = []; for (const s of [-1, 1]) if (s !== sea) { const r = rng(seed + s * 131); if (r() > 0.84) continue; const L = 230 + r() * 170, ya = -90 + r() * Math.max(60, len + 150 - L); nbs.push({ s, D: half + 74 + r() * 34, ya, yb: ya + L, p: r() * 6, w: 12 + r() * 4, up: r() < 0.5, k: r() * 1e4 | 0 }); }
+    const nbx = (n, y) => C(y) + n.s * (n.D + 12 * Math.sin(y / 105 + n.p) + (n.p - 3) * 7 * clamp((y - (n.ya + n.yb) / 2) / 110, -1, 1)); // 살짝 굽은 홀
+    // 카트 길: 바다 반대쪽(바다가 없으면 홀마다 다른 쪽) 러프 바깥을 따라 굽이지며 티에서 그린까지
+    const ps = sea ? -sea : hs % 2 ? 1 : -1, pathX = y => C(y) + ps * (half + 8 + 3.5 * Math.sin(y / 39 + ph) + 2 * Math.sin(y / 17 + ph * 2));
+    const hutY = T.y + 18, hutX = C(hutY) + ps * (half + 21);
+    // 먼 곳(코스에서 200m쯤 떨어진 바깥)은 밭: 살짝 기운 바둑판 모양의 밭뙈기와 밭둑의 나무
+    const fa = (ih(1, 2, seed) - 0.5) * 0.6, fc = Math.cos(fa), fs = Math.sin(fa), FU = 78, FV = 50;
+    const farm = (x, y) => { const off = x - C(y); return (!sea || off * sea < 0) && Math.abs(off) > half + 170 + 70 * vn(y / 170, 3.7, seed + 14); };
+    const fuv = (x, y) => [(x * fc + y * fs) / FU, (y * fc - x * fs) / FV], fxy = (u, w) => [u * FU * fc - w * FV * fs, u * FU * fs + w * FV * fc];
+    const fLead = (a, b) => ((a + b) & 1) === 0, fWide = (a, b) => ih(fLead(a, b) ? a : a - 1, b, seed + 18) < 0.4; // 옆 칸과 합친 넓은 밭(앞 칸이 이끈다)
+    // 숲의 짙기(0~1): 큰 덩어리와 작은 덩어리의 얼룩. 코스 가장자리에는 나무 띠가 서고, 길·이웃 홀·오두막 둘레·바닷가는 비운다
+    const edgeW = { pines: 0.3, links: 0.16, dunes: 0.14 }[type] || 0.24, bias = { pines: 0.08, village: -0.02, dunes: -0.08, links: -0.05, cliff: -0.03 }[type] || 0;
+    const wood = (x, y) => {
+      const off = x - C(y), ao = Math.abs(off), d = Math.max(ao - half, -15 - y, y - len - 35); if (d < 0) return 0;
+      if (sea && off * sea > 0 && ao > half) return ao < dune(y) - 5 ? 0.49 : 0;
+      if (off * ps > 0 && ao > half && Math.abs(x - pathX(y)) < 5.5) return 0;
+      if (farm(x, y)) { const [u, w] = fuv(x, y), a = Math.floor(u), b = Math.floor(w), ld = fLead(a, b), u0 = fWide(a, b) ? (ld ? a : a - 1) : a, u1 = fWide(a, b) ? u0 + 2 : a + 1; return Math.min(Math.min(u - u0, u1 - u) * FU, Math.abs(w - Math.round(w)) * FV) < 4 ? 0.5 + 0.14 * vn(x / 60, y / 60, seed + 15) : 0; } // 밭둑에만 나무(두 칸을 합친 넓은 밭의 가운데 금에는 밭둑이 없다)
+      let w = vn(x / 115, y / 115, seed) * 0.62 + vn(x / 43, y / 43, seed + 7) * 0.38 + bias + edgeW * (1 - sstep(clamp(d / 34, 0, 1)));
+      for (const n of nbs) if (n.s * off > 0 && y > n.ya - 40 && y < n.yb + 40) w *= clamp((Math.abs(x - nbx(n, y)) - n.w - 9) / 12, 0, 1);
+      const hd = Math.hypot(x - hutX, y - hutY); if (hd < 22) w *= clamp((hd - 9) / 13, 0, 1);
+      return w;
+    };
+
+    /* ---------- ① OB 땅: 낮은 해상도의 부드러운 밑칠(풀밭의 밝고 어두운 자리 · 숲 바닥) 위에 또렷한 붓 면(히스밭 · 마른 풀밭 · 이끼) ---------- */
+    {
+      const q = 6, gw = Math.ceil(W / q) + 1, gh = Math.ceil(H / q) + 1, [wc, ws] = mk(gw, gh, 1), id = ws.createImageData(gw, gh), dd = id.data; cvs.push(wc);
+      const rm = cMeadow.map(hx), cf = hx(cFloor), m = q / S;
+      c.fillStyle = cMeadow[1]; c.fillRect(0, 0, W, H);
+      for (let j = 0, o = 0; j < gh; j++) { const y = wy1 - j * q / S, cy = C(y), inY = y > -15 + m && y < len + 35 - m, sd = sea ? shore(y) + m : 0;
+        for (let i = 0; i < gw; i++, o += 4) {
+          const x = wx0 + i * q / S, off = x - cy, ao = Math.abs(off); if ((inY && ao < half - m) || (sea && off * sea > sd)) continue; // 코스 띠 안과 바다는 어차피 덮인다
+          const t = clamp((vn(x / 130, y / 130, seed + 11) * 0.6 + vn(x / 41, y / 41, seed + 12) * 0.4) * 1.4 - 0.2, 0, 0.999) * 3, k = t | 0, f = t - k;
+          const fl = farm(x, y) ? 0.45 : sstep(clamp((vn(x / 115, y / 115, seed) * 0.62 + vn(x / 43, y / 43, seed + 7) * 0.38 + bias - 0.42) * 5, 0, 1)) * 0.8;
+          for (let z = 0; z < 3; z++) { let col = rm[k][z] + (rm[k + 1][z] - rm[k][z]) * f; col += (cf[z] - col) * fl; dd[o + z] = col; }
+          dd[o + 3] = 255;
+        } }
+      ws.putImageData(id, 0, 0); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'; c.drawImage(wc, -q / 2, -q / 2, gw * q, gh * q);
+      // 붓 면: 바람 방향으로 누운 긴 타원. 히스(연보라) · 마른 풀(밝은 황록) · 이끼(짙은 녹색)
+      const pg = Math.max(clamp(26 / S, 9, 44), 10 / S);
+      for (const [k, col, lo] of [[1, rgba(cHeath, 0.42), 0.56], [2, rgba(cMeadow[3], 0.46), 0.5], [3, rgba(cMeadow[0], 0.4), 0.52]]) { c.fillStyle = col; c.beginPath();
+        cells(pg, (i, j) => { if (ih(i, j, seed + k * 10) > 0.6) return; const x = (i + ih(i, j, seed + k * 10 + 1)) * pg, y = (j + ih(i, j, seed + k * 10 + 2)) * pg; if (vn(x / 95, y / 95, seed + 13 + k) < lo) return; const off = x - C(y); if ((y > -5 && y < len + 25 && Math.abs(off) < half - pg * 0.6) || (sea && off * sea > half + 60)) return; // 코스 띠 안이나 바다 밑에 깔릴 것은 건너뛴다
+          const rx = pg * S * (0.3 + ih(i, j, seed + k * 10 + 3) * 0.45), ry = rx * (0.3 + ih(i, j, seed + k * 10 + 4) * 0.3), rot = -0.45 + (ih(i, j, seed + k * 10 + 5) - 0.5) * 0.7, px = X(x), py = Y(y);
+          ell(px, py, rx, ry, rot); ell(px + rx * 0.5, py - ry * 0.5, rx * 0.62, ry * 0.85, rot + 0.5); });
+        c.fill(); }
+    }
+    // 밭: 밀밭 · 풀밭 · 갈아 놓은 밭 · 유채밭. 밭 사이의 좁은 틈은 밭둑(나무가 선다). 군데군데 집이 선 마당
+    const yards = [];
+    if (S > 0.1) {
+      const cs = [[wx0, wy0], [wx1, wy0], [wx0, wy1], [wx1, wy1]].map(([x, y]) => fuv(x, y)), us = cs.map(p => p[0]), ws2 = cs.map(p => p[1]), eu = 2.2 / FU, ev = 2.2 / FV;
+      const cols = [P.lit('#c9c36c'), P.lit('#9cbb5c'), P.lit('#84ad56'), P.lit('#b79a66'), P.lit('#a9b866'), P.lit('#e3d25c')].map(k => (far ? mixc(k, cMeadow[1], 0.36) : k)), pH = type === 'village' ? 0.16 : 0.06; // 홀 전체를 볼 때는 밭 색을 풀밭 쪽으로 가라앉힌다(노란 밭이 치는 홀보다 눈에 띄지 않게)
+      for (let b = Math.floor(Math.min(...ws2)); b <= Math.max(...ws2); b++) for (let a = Math.floor(Math.min(...us)) - 1; a <= Math.max(...us); a++) {
+        const lead = fLead(a, b), wide = fWide(a, b); if (wide && !lead) continue;                // 옆 칸과 합친 넓은 밭은 앞 칸에서 한 번에 그린다
+        const n2 = wide ? 2 : 1, [mx, my] = fxy(a + n2 / 2, b + 0.5); if (!farm(mx, my) || (wide && !farm(...fxy(a + 0.5, b + 0.5)))) continue;
+        const hh = ih(a, b, seed + 16), yard = !wide && ih(a, b, seed + 17) < pH, quad = (e0, e1) => { c.beginPath(); for (const [du, dv] of [[e0, e1], [n2 - e0, e1], [n2 - e0, 1 - e1], [e0, 1 - e1]]) { const [x, y] = fxy(a + du, b + dv); c.lineTo(X(x), Y(y)); } c.closePath(); };
+        quad(eu, ev); c.fillStyle = yard ? P.lit('#b9b08a') : cols[hh < 0.07 ? 5 : (hh * 97 | 0) % 5]; c.fill();
+        if (yard) { yards.push([mx, my, hh]); continue; }
+        c.strokeStyle = rgba(hh < 0.5 ? P.sh('#3c5a3a') : '#fff8d0', 0.16); c.lineWidth = clamp(S * 1.2, 0.8, 3); c.beginPath(); for (let k = 1, n = 4 + (hh * 31 | 0) % 3; k < n; k++) { const [xa, ya] = fxy(a + eu * 2, b + k / n), [xb, yb] = fxy(a + n2 - eu * 2, b + k / n); c.moveTo(X(xa), Y(ya)); c.lineTo(X(xb), Y(yb)); } c.stroke();
+      }
+    }
+    // 풀밭의 마른 풀 자국: 숲이 아닌 곳에 짧은 밝은 획 몇 가닥씩
+    {
+      const mg = Math.max(clamp(11 / S, 3, 18), 4 / S), l = clamp(S * 2.2, 2.4, 8); c.strokeStyle = rgba(cStraw, 0.42); c.lineWidth = clamp(S * 0.4, 0.9, 1.6); c.lineCap = 'round'; c.beginPath();
+      cells(mg, (i, j) => { if (ih(i, j, seed + 18) > 0.42) return; const x = (i + ih(i, j, seed + 19)) * mg, y = (j + ih(i, j, seed + 20)) * mg, w = wood(x, y); if (w > 0.5 || w === 0) return; const px = X(x), py = Y(y); for (let b = 0; b < 3; b++) { c.moveTo(px + b * l * 0.4, py + (b & 1) * l * 0.25); c.lineTo(px + b * l * 0.4 + l * 0.7, py + (b & 1) * l * 0.25 - l * 0.45); } });
+      c.stroke();
+    }
+
+    /* ---------- ② 이웃 홀 · 길 ---------- */
+    for (const n of nbs) {
+      const fx = y => nbx(n, y), fw2 = y => (n.w + 2.4 * Math.sin(y / 27 + n.p)) * clamp(Math.min(y - n.ya, n.yb - y) / 26 + 0.45, 0.45, 1), gy2 = n.up ? n.yb + 14 : n.ya - 14, gx2 = fx(gy2), tyy = n.up ? n.ya - 24 : n.yb + 24, g2 = 11;
+      if (Math.min(X(fx(n.ya)), X(fx(n.yb))) > W + 60 * S || Math.max(X(fx(n.ya)), X(fx(n.yb))) < -60 * S) continue;
+      // 멀리서 볼 때: 이웃 홀은 풀밭보다 조금 밝은 한 덩어리로만(줄무늬·그린·벙커 없이) — 치는 홀과 겨루지 않게
+      if (S < 1.7) { c.beginPath(); band(n.ya, n.yb, y => fx(y) - fw2(y), y => fx(y) + fw2(y)); disc(X(gx2), Y(gy2), g2 * S); c.fillStyle = rgba(mixc(cRough, cMeadow[1], 0.75), 0.5); c.fill(); continue; }
+      const nRough = mixc(cRough, cMeadow[1], 0.6), nFair = mixc(cFair, cMeadow[2], 0.62), nGreen = mixc(cGreen, cMeadow[2], 0.5);
+      c.beginPath(); band(n.ya - 14, n.yb + 14, y => fx(y) - fw2(y) - 8 - 2 * Math.sin(y / 19), y => fx(y) + fw2(y) + 8 + 2 * Math.cos(y / 23)); disc(X(gx2), Y(gy2), (g2 + 8) * S); c.fillStyle = rgba(nRough, 0.8); c.fill();
+      c.beginPath(); if (band(n.ya, n.yb, y => fx(y) - fw2(y), y => fx(y) + fw2(y))) { c.fillStyle = nFair; c.fill(); c.save(); c.clip(); c.beginPath(); for (let y = Math.floor(n.ya / 18) * 18; y < n.yb; y += 18) c.rect(X(fx(y)) - 30 * S, Y(y + 9), 60 * S, 9 * S); c.fillStyle = 'rgba(244,255,190,.06)'; c.fill(); c.restore(); }
+      c.fillStyle = mixc(nFair, nGreen, 0.4); c.beginPath(); disc(X(gx2), Y(gy2), (g2 + 2) * S); c.fill(); c.fillStyle = nGreen; c.beginPath(); disc(X(gx2), Y(gy2), g2 * S); c.fill();
+      for (let k = 0; k < 3; k++) { const r = 4 + ih(k, 3, n.k) * 3, a = ih(k, 4, n.k) * TAU, ym = lerp(n.ya, n.yb, 0.35 + ih(k, 5, n.k) * 0.3), bx = k < 2 ? gx2 + Math.cos(a) * (g2 + r + 2) : fx(ym) + (n.w - 1) * (a > 3 ? 1 : -1), by = k < 2 ? gy2 + Math.sin(a) * (g2 + r + 2) : ym;
+        c.fillStyle = rgba(shC, 0.3); c.beginPath(); c.ellipse(X(bx) + S * 0.5, Y(by) - S * 0.5, r * S * 1.1, r * S * 0.85, 0.3, 0, TAU); c.fill(); c.fillStyle = mixc(cSand, cMeadow[2], 0.18); c.beginPath(); c.ellipse(X(bx), Y(by), r * S * 1.05, r * S * 0.8, 0.3, 0, TAU); c.fill(); }
+      c.fillStyle = mixc(cTee, cMeadow[2], 0.4); c.beginPath(); c.roundRect(X(fx(tyy)) - 5 * S, Y(tyy) - 5 * S, 10 * S, 10 * S, 2 * S); c.fill();
+    }
+    { // 길: 모래 깔린 좁은 길(가장자리는 짙게)
+      const a = Math.max(T.y - 4, wy0 - 12), b = Math.min(len + 22, wy1 + 12), w = clamp(2.4 * S, 1.5, 9);
+      if (b > a) for (const [lw, col] of [[w + 1.2, rgba(P.sh('#5c5a40'), 0.5)], [w, mixc(cSand, cMeadow[3], 0.28)]]) { c.strokeStyle = col; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); for (let y = a; y < b; y += st) c.lineTo(X(pathX(y)), Y(y)); c.lineTo(X(pathX(b)), Y(b)); c.stroke(); }
+    }
+
+    { // 돌담: 풀밭을 길게 가로지르는 낮은 담(밝은 윗면 + 왼쪽 아래 그늘)
+      const ws3 = sea ? ps : -ps, wn = nbs.find(n => n.s === ws3), wallX = y => { const o = half + (sea ? 30 : 26) + 6 * Math.sin(y / 150 + ph * 3) + 2.5 * Math.sin(y / 37 + ph); return C(y) + ws3 * (wn ? Math.min(o + 8, lerp(half, Math.abs(nbx(wn, y) - C(y)) - wn.w - 9, 0.55)) : o); }, a = wy0 - 12, b = wy1 + 12, w = clamp(1.1 * S, 1.1, 5), o = Math.max(0.8, w * 0.6);
+      for (const [dx2, dy2, lw, col] of [[-o, o, w, rgba(shC, 0.4)], [0, 0, w, P.lit('#c9c4b4')], [w * 0.2, -w * 0.2, w * 0.4, 'rgba(255,252,238,.8)']]) { c.strokeStyle = col; c.lineWidth = lw; c.lineCap = 'butt'; c.lineJoin = 'round'; c.setLineDash(dx2 || lw < w ? [] : [clamp(S * 9, 9, 40), 1]); c.beginPath(); for (let y = a, m = 0; y <= b; y += 14, m++) { const px = X(wallX(y)) + dx2, py = Y(y) + dy2; m ? c.lineTo(px, py) : c.moveTo(px, py); } c.stroke(); }
+      c.setLineDash([]);
+    }
+    /* ---------- ③ 바닷가: 모래 언덕 → 모래사장(젖은 가장자리) → 흰 파도선 → 얕은 청록에서 깊은 파랑으로. 바위·섬·배·잔교 ---------- */
+    if (sea && (sea > 0 ? wx1 > Math.min(C(wy0), C(wy1)) + half - 2 : wx0 < Math.max(C(wy0), C(wy1)) - half + 2)) {
+      const out = sea > 0 ? wx1 + 40 : wx0 - 40, sb = (fa2, fb) => { c.beginPath(); return sea > 0 ? band(wy0 - 20, wy1 + 20, y => C(y) + fa2(y), fb ? y => C(y) + fb(y) : () => out) : band(wy0 - 20, wy1 + 20, fb ? y => C(y) - fb(y) : () => out, y => C(y) - fa2(y)); };
+      const ym = (wy0 + wy1) / 2, xs = X(C(ym) + sea * shore(ym)), g = c.createLinearGradient(xs, 0, xs + sea * 170 * Math.max(S, 0.5), 0), SX = (y, d) => X(C(y) + sea * d);
+      g.addColorStop(0, mixc(seaC[2], '#ffffff', 0.2)); g.addColorStop(0.1, seaC[2]); g.addColorStop(0.42, seaC[1]); g.addColorStop(1, seaC[0]);
+      sb(() => half - 1, dune); c.fillStyle = mixc(cSand, cMeadow[2], 0.6); c.fill();                       // 모래 언덕(풀 섞인 모래)
+      sb(dune, shore); c.fillStyle = cSand; c.fill();                                                        // 모래사장
+      sb(dune, y => dune(y) + 2.4 + Math.sin(y / 7)); c.fillStyle = sea < 0 ? rgba(cSandLo, 0.55) : 'rgba(255,252,232,.55)'; c.fill(); // 언덕 턱: 바다가 왼쪽이면 그늘, 오른쪽이면 빛
+      sb(y => shore(y) - 3.4 - 1.2 * Math.sin(y / 9 + ph), shore); c.fillStyle = rgba(mixc(cSand, seaC[1], 0.4), 0.85); c.fill(); // 젖은 모래
+      sb(shore); c.fillStyle = g; c.fill();
+      sb(shore, y => shore(y) + 7 + 2.5 * Math.sin(y / 17 + ph)); c.fillStyle = rgba(mixc(seaC[2], '#ffffff', 0.45), 0.5); c.fill();       // 얕은 물 띠 두 겹
+      sb(shore, y => shore(y) + 21 + 6 * Math.sin(y / 41 + ph * 2)); c.fillStyle = rgba(seaC[2], 0.3); c.fill();
+      { const dg = clamp(14 / S, 5, 20), ya2 = wy0 - 20, yb2 = wy1 + 20; c.fillStyle = rgba(cSand, 0.75); c.beginPath(); // 모래 언덕의 맨모래 자리
+        for (let j = Math.floor(ya2 / dg); j * dg < yb2; j++) { const hh = ih(j, 1, seed + 83), yy = (j + hh) * dg, wd = dune(yy) - half; if (wd < 14 || hh < 0.5) continue; const rx = (2 + hh * 3.5) * S, px = SX(yy, half + 6 + ih(j, 2, seed + 83) * (wd - 11)), py = Y(yy); ell(px, py, rx, rx * 1.9, sea * 0.35); ell(px + rx * 0.5, py - rx * 1.2, rx * 0.7, rx * 1.2, -sea * 0.4); }
+        c.fill();
+        c.strokeStyle = rgba(cSandLo, 0.5); c.lineWidth = clamp(S * 0.35, 0.8, 1.4); c.setLineDash([clamp(S * 5, 4, 14), clamp(S * 4, 3, 11)]); c.beginPath(); // 물결이 남긴 줄
+        for (const f of [0.35, 0.62]) { for (let y = ya2, m = 0; y <= yb2; y += st * 2, m++) { const px = SX(y, lerp(dune(y), shore(y) - 4, f) + Math.sin(y / 11 + f * 9)); m ? c.lineTo(px, Y(y)) : c.moveTo(px, Y(y)); } }
+        c.stroke(); c.setLineDash([]);
+        if (!far) { const pg2 = clamp(5 / S, 1.2, 5), r = clamp(S * 0.25, 0.8, 1.6); c.fillStyle = rgba(P.sh('#8a7a66'), 0.6); c.beginPath(); for (let j = Math.floor(ya2 / pg2); j * pg2 < yb2; j++) for (let q = 0; q < 3; q++) { const hh = ih(j, q, seed + 84); if (hh < 0.55) continue; const yy = (j + hh) * pg2; disc(SX(yy, lerp(dune(yy) + 1, shore(yy) - 1, ih(j, q, seed + 85))), Y(yy), r * (0.6 + hh * 0.7)); } c.fill(); }
+      }
+      { // 얕은 모래톱(밝은 청록 얼룩)과 해초 밭(짙은 얼룩): 물가에서 조금 떨어진 곳에 몇 군데
+        const sp = [[], []]; for (let k = 0; k < 9; k++) { const yy = len * (ih(k, 12, seed + 86) * 1.4 - 0.2); if (yy < wy0 - 60 || yy > wy1 + 60) continue; const d = shore(yy) + 22 + ih(k, 13, seed + 86) * 120, rx = (9 + ih(k, 14, seed + 86) * 16) * S; sp[k % 3 ? 0 : 1].push([SX(yy, d), Y(yy), rx, rx * (1.5 + ih(k, 15, seed + 86))]); }
+        for (const q of [0, 1]) { c.fillStyle = q ? rgba(mixc(seaC[0], '#16305c', 0.45), 0.2) : rgba(mixc(seaC[2], '#ffffff', 0.3), 0.26); c.beginPath(); for (const [x, y, rx, ry] of sp[q]) { ell(x, y, rx, ry, 0.25 * sea); ell(x + rx * 0.5, y - ry * 0.6, rx * 0.7, ry * 0.6, -0.3 * sea); } c.fill(); }
+      }
+      // 너울: 물가와 나란한 가늘고 끊어진 밝은 선. 멀수록 드물고 옅다
+      const sm = shore(ym), y0 = wy0 - 20, y1 = wy1 + 20; c.lineCap = 'round'; c.lineWidth = clamp(S * 0.8, 0.9, 1.6);
+      for (let k = 0; k < 22; k++) { const d0 = 15 + k * (8 + k * 1.5); if ((sm + d0) * S > Math.max(W, H) * 1.6) break; const f = clamp(d0 / 140, 0, 1);
+        c.strokeStyle = rgba('#ffffff', 0.34 - f * 0.2); c.setLineDash([(18 + ih(k, 1, seed) * 30) * (0.5 + f), 6 + ih(k, 2, seed) * 14, 7 + ih(k, 3, seed) * 12, 9 + ih(k, 4, seed) * 22]); c.lineDashOffset = ih(k, 5, seed) * 90;
+        c.beginPath(); for (let y = y0; y <= y1; y += st * 2) c.lineTo(SX(y, lerp(shore(y), sm, f) + d0 + 2.5 * Math.sin(y / 23 + k * 2.1)), Y(y)); c.stroke(); }
+      c.setLineDash([]);
+      { // 햇빛 반짝임: 먼 물 위의 짧은 흰 획 무리
+        const gg = clamp(34 / S, 12, 70), l = clamp(S * 3, 2.5, 7); c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = clamp(S * 0.4, 0.9, 1.4); c.beginPath();
+        cells(gg, (i, j) => { if (ih(i, j, seed + 87) > 0.3) return; const x = (i + ih(i, j, seed + 88)) * gg, y = (j + ih(i, j, seed + 89)) * gg; if ((x - C(y)) * sea < shore(y) + 30) return; const px = X(x), py = Y(y); for (let b = 0; b < 2; b++) { const ox2 = (ih(i + b, j, seed + 90) - 0.5) * l * 7, oy2 = (ih(i, j + b, seed + 90) - 0.5) * l * 3; c.moveTo(px + ox2, py + oy2); c.lineTo(px + ox2 + l * (0.4 + 0.9 * ih(i, j + b, seed + 91)), py + oy2); } });
+        c.stroke();
+      }
+      const fw3 = Math.max(1.5, 1.5 / S); sb(y => shore(y) - 0.5 - 0.6 * Math.sin(y / 3.7 + ph), y => shore(y) + fw3 * 0.6 + fw3 * 0.5 * Math.sin(y / 5.3)); c.fillStyle = 'rgba(255,255,255,.94)'; c.fill(); // 물가의 흰 파도선
+      c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = clamp(S * 0.9, 0.9, 2); c.setLineDash([9, 5, 4, 7]); c.beginPath(); for (let y = y0; y <= y1; y += st) c.lineTo(SX(y, shore(y) + 5 + 1.4 * Math.sin(y / 6.1 + ph)), Y(y)); c.stroke(); c.setLineDash([]);
+      // 억새 포기: 모래 언덕과 모래사장 위쪽에 바람 쪽으로 누운 짧은 풀
+      c.strokeStyle = rgba(P.sh('#5d7a3a'), 0.8); c.lineWidth = clamp(S * 0.4, 0.8, 1.5); c.beginPath();
+      const mc = clamp(8 / S, 2.2, 12), bl = clamp(S * 1.6, 2, 7);
+      for (let j = Math.floor(y0 / mc); j * mc < y1; j++) { const yy = j * mc, n = Math.ceil((dune(yy) - half + 5) / mc);
+        for (let i = 0; i < n; i++) { if (ih(i, j, seed + 21) < 0.4) continue; const x = SX(yy, half + 1 + (i + ih(i, j, seed + 22)) * mc), y = Y(yy + ih(i, j, seed + 23) * mc); for (let b = -1; b <= 1; b++) { c.moveTo(x + b * bl * 0.25, y); c.lineTo(x + b * bl * 0.5 - bl * 0.3, y - bl * (0.7 + 0.3 * (b === 0))); } } }
+      c.stroke();
+      // 바위: 물가 가까이 두세 덩이씩. 흰 물거품 테두리, 햇빛 받은 윗면
+      const rocks = []; for (let k = 0; k < 6; k++) { const ry = len * (ih(k, 7, seed + 24) * 1.3 - 0.15); if (ry < y0 || ry > y1) continue; for (let q = 0, n = 2 + (ih(k, 8, seed + 24) * 3 | 0); q < n; q++) { const yy = ry + (ih(k, q, seed + 26) - 0.5) * 18; rocks.push([SX(yy, shore(yy) + 1.5 + ih(k, q, seed + 25) * 14), Y(yy), clamp((1.5 + ih(k, q, seed + 27) * 3) * S, 1.5, 40), k * 7 + q]); } }
+      const rock = (x, y, r, k, f) => { for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + k, q = r * f * (0.75 + 0.35 * ih(i, k, seed + 28)), px = x + Math.cos(a) * q, py = y + Math.sin(a) * q * 0.85; i ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); };
+      c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); for (const [x, y, r] of rocks) ell(x - r * 0.2, y + r * 0.25, r * 1.4, r * 1.15, 0.4); c.fill();
+      c.fillStyle = P.sh('#4e4f66'); c.beginPath(); for (const [x, y, r, k] of rocks) rock(x, y, r, k, 1); c.fill();
+      c.fillStyle = P.lit('#b9b0a2'); c.beginPath(); for (const [x, y, r, k] of rocks) rock(x + r * 0.16, y - r * 0.2, r, k, 0.66); c.fill();
+      // 작은 섬(곶·절벽 홀): 얕은 물 테두리 → 바위 → 풀. 곶 홀에는 등대(흰 몸통에 붉은 띠, 긴 그림자)
+      if (type === 'head' || type === 'cliff') {
+        const iy = len * (0.5 + ih(1, 9, seed) * 0.35), ix = SX(iy, shore(iy) + 85 + ih(2, 9, seed) * 60), py = Y(iy), R = clamp((15 + ih(3, 9, seed) * 9) * S, 7, 200), isl = f => { c.beginPath(); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, q = R * f * (0.8 + 0.4 * ih(i, 5, seed + 29)); c.lineTo(ix + Math.cos(a) * q * 0.8, py + Math.sin(a) * q * 1.15); } c.closePath(); };
+        isl(1.5); c.fillStyle = rgba(mixc(seaC[2], '#ffffff', 0.35), 0.55); c.fill(); isl(1.12); c.fillStyle = 'rgba(255,255,255,.8)'; c.fill(); isl(1); c.fillStyle = P.sh('#5d5a70'); c.fill();
+        c.save(); c.translate(R * 0.07, -R * 0.08); isl(0.86); c.fillStyle = P.lit('#c9c0ae'); c.fill(); c.translate(R * 0.05, -R * 0.05); isl(0.62); c.fillStyle = cMeadow[2]; c.fill(); c.restore();
+        if (type === 'head') { const lr = clamp(2.3 * S, 2.2, 18), o = sl * lr; c.strokeStyle = rgba(shC, 0.45); c.lineWidth = lr * 1.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(ix, py); c.lineTo(ix - o * 3.2, py + o * 3.2); c.stroke();
+          for (const [f, col] of [[1.25, '#d9d4c6'], [1, '#e2523f'], [0.72, '#fffdf4'], [0.34, '#ffe9a0']]) { c.fillStyle = col; c.beginPath(); disc(ix, py, lr * f); c.fill(); } }
+      }
+      // 돛단배 한 척: 뒤로 갈라지는 흰 물살
+      { const by = len * (0.2 + ih(3, 10, seed) * 0.6), x = SX(by, shore(by) + 45 + ih(4, 10, seed) * 60), y = Y(by), L = clamp(9 * S, 7, 34), d = ih(5, 10, seed) < 0.5 ? -1 : 1;
+        c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = Math.max(0.8, L * 0.07); c.lineCap = 'round'; c.beginPath(); c.moveTo(x - L * 0.55, y + d * L * 2); c.lineTo(x, y + d * L * 0.2); c.lineTo(x + L * 0.55, y + d * L * 2); c.moveTo(x - L * 0.2, y + d * L * 1.5); c.lineTo(x, y + d * L * 0.6); c.lineTo(x + L * 0.2, y + d * L * 1.5); c.stroke();
+        const hull = (f, dx2, dy2) => { c.beginPath(); c.moveTo(x + dx2, y + dy2 - d * L * 0.6 * f); c.quadraticCurveTo(x + dx2 + L * 0.34 * f, y + dy2 - d * L * 0.1, x + dx2 + L * 0.2 * f, y + dy2 + d * L * 0.45 * f); c.lineTo(x + dx2 - L * 0.2 * f, y + dy2 + d * L * 0.45 * f); c.quadraticCurveTo(x + dx2 - L * 0.34 * f, y + dy2 - d * L * 0.1, x + dx2, y + dy2 - d * L * 0.6 * f); };
+        hull(1, -L * 0.12, L * 0.12); c.fillStyle = rgba(shC, 0.35); c.fill(); hull(1, 0, 0); c.fillStyle = '#fffdf4'; c.fill(); hull(0.62, 0, 0); c.fillStyle = P.lit('#e0b684'); c.fill();
+        c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(x, y - d * L * 0.3); c.lineTo(x + L * 0.42, y + d * L * 0.1); c.lineTo(x, y + d * L * 0.16); c.fill(); c.fillStyle = '#e2523f'; c.beginPath(); disc(x, y - d * L * 0.3, Math.max(0.8, L * 0.07)); c.fill(); }
+      // 잔교(링크스·마을·모래 언덕 홀): 모래사장에서 바다로 뻗은 나무다리
+      if (type === 'links' || type === 'village' || type === 'dunes') { const py = len * (0.12 + ih(6, 11, seed) * 0.7), xa = SX(py, dune(py) + 4), xb = SX(py, shore(py) + 24), y = Y(py), w = clamp(2.6 * S, 1.6, 10), o = sl * w * 0.5, x0 = Math.min(xa, xb), L = Math.abs(xb - xa);
+        if (!N.wt.some(([, , a, b]) => py > a - 25 && py < b + 25)) { c.fillStyle = rgba(shC, 0.35); c.fillRect(x0 - o, y - w / 2 + o, L, w); c.fillRect(xb - w * 1.1 - o, y - w * 1.1 + o, w * 2.2, w * 2.2);
+          c.fillStyle = P.lit('#b9905e'); c.fillRect(x0, y - w / 2, L, w); c.fillRect(xb - w * 1.1, y - w * 1.1, w * 2.2, w * 2.2); c.fillStyle = 'rgba(255,240,206,.5)'; c.fillRect(x0, y - w / 2, L, Math.max(0.6, w * 0.22));
+          if (w > 3.5) { c.strokeStyle = rgba(P.sh('#5a4030'), 0.35); c.lineWidth = 0.8; c.beginPath(); for (let x = x0 + w * 0.6; x < x0 + L; x += w * 0.6) { c.moveTo(x, y - w / 2); c.lineTo(x, y + w / 2); } c.stroke(); } } }
+    }
+
+    /* ---------- ④ 코스: 러프 띠 → 퍼스트 컷 → 페어웨이(깎은 줄무늬) → 티 → 프린지 → 벙커 → 그린 → 연못 ---------- */
+    const L0 = y => C(y) - half - 0.7 * wob(y, 1.3), R0 = y => C(y) + half + 0.7 * wob(y, 4.1), bandP = () => band(-15, len + 35, L0, R0);
+    { // 러프 바깥의 긴 풀(페스큐) 띠: 코스 가장자리를 밝은 지푸라기색 획으로 두른다
+      const fg = clamp(5 / S, 1.6, 7), l = clamp(S * 1.8, 2.2, 7), a = Math.max(-15, wy0 - fg), b = Math.min(len + 35, wy1 + fg); c.strokeStyle = rgba(cStraw, 0.7); c.lineWidth = clamp(S * 0.4, 0.9, 1.6); c.lineCap = 'round'; c.beginPath();
+      for (const s of [-1, 1]) if (s !== sea) for (let j = Math.floor(a / fg); j * fg < b; j++) for (let q = 0; q < 3; q++) { if (ih(j, q * s, seed + 38) < 0.3) continue; const yy = (j + ih(j, q * s + 7, seed + 39)) * fg, x = X(C(yy) + s * (half + 0.4 + q * 1.7 + ih(j, q * s + 3, seed + 40) * 1.5)), y = Y(yy); c.moveTo(x, y); c.lineTo(x + l * 0.35, y - l * 0.8); c.moveTo(x + l * 0.3, y + l * 0.1); c.lineTo(x + l * 0.75, y - l * 0.6); }
+      c.stroke();
+    }
+    c.beginPath();
+    if (bandP()) {
+      c.fillStyle = cRough; c.fill();
+      // 띠 안에 드는 것만 골라 그린다(띠 모양으로 잘라 내며 그리는 것보다 훨씬 가볍다). m = 가장자리에서 띄울 거리
+      const inB = (wx, wy, m) => wy > -15 + m && wy < len + 35 - m && Math.abs(wx - C(wy)) < half - 0.6 - m, yA = Math.max(-15, wy0), yB = Math.min(len + 35, wy1), a = clamp(S * 2.4, 1.6, 8);
+      c.beginPath(); band(-15, len + 35, y => R0(y) - (a + 0.8 * Math.sin(y / 9)) / S, R0); c.fillStyle = rgba(P.sh('#143a34'), 0.24); c.fill();     // OB의 키 큰 풀·나무가 떨군 그늘(오른쪽 가장자리)
+      c.beginPath(); band(-15, len + 35, L0, y => L0(y) + (a * 0.5 + 0.5 * Math.sin(y / 7)) / S); c.fillStyle = rgba(PG.rough[0], 0.4); c.fill();      // 왼쪽 가장자리의 빛
+      c.beginPath(); band(-15, len + 35, y => R0(y) - 7 - 3 * Math.sin(y / 17 + ph) - 2 * Math.sin(y / 6.1), R0); band(-15, len + 35, L0, y => L0(y) + 6 + 3 * Math.sin(y / 19 + ph * 2) + 2 * Math.sin(y / 7.3)); c.fillStyle = rgba(PG.rough[1], 0.17); c.fill(); // 가장자리 쪽의 깊은 러프
+      // 얼룩: 넓고 옅은 밝은·어두운 자리
+      const bc = clamp(24 / S, 7, 30);
+      for (const li of [1, 0]) { c.fillStyle = li ? rgba(PG.rough[0], 0.3) : rgba(PG.rough[1], 0.2); c.beginPath();
+        cells(bc, (i, j) => { if ((ih(i, j, seed + 31) < 0.5) !== !!li || ih(i, j, seed + 32) < 0.2) return; const wx = (i + ih(i, j, seed + 33)) * bc, wy = (j + ih(i, j, seed + 34)) * bc, rx = bc * (0.34 + ih(i, j, seed + 35) * 0.4); if (inB(wx, wy, rx)) ell(X(wx), Y(wy), rx * S, rx * S * (0.4 + ih(i, j, seed + 36) * 0.3), -0.3 + (ih(i, j, seed + 37) - 0.5) * 1.1); }, wx0, wx1, yA, yB);
+        c.fill(); }
+      // 풀 포기: 무리 지어 난 풀. 멀리서는 작은 점 자국, 가까이서는 미리 그려 둔 포기 도장(짙은 잎 사이에 밝은 잎 한두 가닥)을 찍는다
+      const tc = near ? 2 : clamp(7 / S, 2.4, 9), tl = clamp(S * 1.15, 2.2, 7.5), cD = rgba(PG.rough[1], far ? 0.32 : 0.62), cL = rgba(mixc(PG.rough[0], '#f4ffbe', 0.35), 0.7);
+      if (far) for (const li of [0, 1]) { c.fillStyle = li ? cL : cD; c.beginPath(); cells(tc, (i, j) => { const hh = ih(i, j, seed + 41); if (hh < 0.56 || (hh < 0.78) !== !li) return; const wx = (i + ih(i, j, seed + 42)) * tc, wy = (j + ih(i, j, seed + 43)) * tc; if (inB(wx, wy, 1)) c.rect(X(wx), Y(wy), 2, 1); }, wx0, wx1, yA, yB); c.fill(); }
+      else {
+        const z = tl * 1.2, sw = Math.ceil(z * 2.2) + 2, sh2 = Math.ceil(z * 1.1) + 2, tf = [], rt = rng(seed + 45);
+        for (let q = 0; q < 8; q++) { const [tv, ts] = mk(sw, sh2, res), m = near ? 3 + q % 3 : 2 + q % 3; cvs.push(tv); tf.push(tv); ts.lineWidth = clamp(S * 0.33, 0.9, 1.7); ts.lineJoin = 'round';
+          for (const li of [0, 1]) { ts.strokeStyle = li ? cL : cD; ts.beginPath(); for (let b = 0; b < m; b++) { if (((b + q) % 3 === 0) !== !!li && q < 6) continue; const t = (b + 0.5) / m - 0.5, bx = sw / 2 + t * z * 0.55, lean = t * z * 1.5 + (rt() - 0.4) * z * 0.5, hgt = z * (1 - Math.abs(t) * 0.7) * (0.75 + rt() * 0.25); ts.moveTo(bx, sh2 - 1); if (near) ts.lineTo(bx + lean * 0.3, sh2 - 1 - hgt * 0.62); ts.lineTo(bx + lean, sh2 - 1 - hgt); } ts.stroke(); } }
+        cells(tc, (i, j) => { const hh = ih(i, j, seed + 41); if (hh < 0.3) return; const wx = (i + ih(i, j, seed + 42)) * tc, wy = (j + ih(i, j, seed + 43)) * tc; if (!inB(wx, wy, 1) || vn(wx / 9, wy / 9, seed + 44) * 0.6 + vn(wx / 29, wy / 29, seed + 96) * 0.4 < 0.44) return; const k = 0.68 + 0.64 * ih(i, j, seed + 97); // 포기마다 크기가 다르고(0.7~1.3배), 크고 작은 얼룩을 따라 무리 지어 난다(빈 자리도 넓게)
+          c.drawImage(tf[hh * 64 & 7], Math.round((X(wx) - sw * k / 2) * res) / res, Math.round((Y(wy) - (sh2 - 1) * k) * res) / res, sw * k, sh2 * k); }, wx0, wx1, yA, yB);
+      }
+      if (!far) { // 들꽃: 러프 여기저기에 무리 지어 핀 작은 흰·노란 점
+        const fgc = clamp(9 / S, 2, 9), r = clamp(S * 0.22, 0.8, 1.5);
+        for (const [k, col] of [[0, '#fffdf0'], [1, '#ffe46a']]) { c.fillStyle = col; c.beginPath(); cells(fgc, (i, j) => { const hh = ih(i, j, seed + 46); if (hh > 0.2 || (hh < 0.1) !== !k || vn(i * fgc / 26, j * fgc / 26, seed + 46) < 0.56) return; const wx = (i + ih(i, j, seed + 47)) * fgc, wy = (j + ih(i, j, seed + 48)) * fgc; if (!inB(wx, wy, 2)) return; const x = X(wx), y = Y(wy); for (let b = 0; b < 3; b++) disc(x + (ih(i, b, seed + 49) - 0.5) * r * 9, y + (ih(j, b, seed + 50) - 0.5) * r * 7, r); }, wx0, wx1, yA, yB); c.fill(); }
+      }
+    }
+    { // 코스 띠의 테: 해 쪽(오른쪽) 가장자리에 밝은 선, 반대쪽에 짙은 선 — 바깥 풍경 위로 한 장 떠 보이게
+      const a = Math.max(-15, wy0 - 12), b = Math.min(len + 35, wy1 + 12); c.lineCap = 'butt'; c.lineJoin = 'round';
+      if (b > a) for (const [f, col, lw] of [[R0, 'rgba(255,248,234,.36)', 1.5], [L0, 'rgba(31,18,10,.26)', 2]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); for (let y = a, m = 0; y < b + st; y += st, m++) { const yy = Math.min(y, b), px = X(f(yy)), py = Y(yy); m ? c.lineTo(px, py) : c.moveTo(px, py); } c.stroke(); }
+    }
+    // 티에서 페어웨이까지 깎아 놓은 걸음 길(판정은 러프)
+    { const yb = (N.w ? N.f0 : len - gr) - 3; c.beginPath(); if (yb > T.y + 12 && band(T.y + 9, yb, y => C(y) - 1.7 - 0.4 * wob(y, 2), y => C(y) + 1.7 + 0.4 * wob(y, 5))) { c.fillStyle = rgba(cCut, 0.5); c.fill(); } }
+    const gx = X(pinX), gy = Y(len), gR = gr * S;
+    const ring = (r0, am, k) => { c.beginPath(); for (let i = 0, n = clamp(Math.round(r0 * S * 0.7), 20, 90); i < n; i++) { const a = i / n * TAU, q = (r0 + am * (0.6 * Math.sin(a * 3 + k) + 0.4 * Math.sin(a * 5 + k * 2))) * S, px = gx + Math.cos(a) * q, py = gy + Math.sin(a) * q; i ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); };
+    ring(gr + 3.3, 0.9, ph); c.fillStyle = cCut; c.fill();                                                           // 그린 둘레의 퍼스트 컷(테두리가 살짝 들쭉날쭉하다)
+    if (N.w > 0 && N.f0 < len - gr) {
+      // 페어웨이의 테두리 경로. 두 끝의 모서리는 둥글게(반지름 4m — 판정보다 안쪽으로만 깎인다), e = 바깥으로 넓히는 양, cut = 퍼스트 컷(너비 1.5~4m, 자리마다 다르다 — 자로 그은 띠가 아니게)
+      const ya = N.f0, yb = len - gr, rc = Math.min(4, (yb - ya) / 3), cutw = (y, k) => 1.5 + 2.5 * vn(y / 13 + k, k * 1.7, seed + 95);
+      const fwP = (e = 0, cut = 0) => {
+        const a0 = ya - e, b0 = yb + e, a = Math.max(a0, wy0 - 12), b = Math.min(b0, wy1 + 12), r = rc + e, ys = []; if (b <= a) return false;
+        for (let y = a; y < b; y += (y - a0 < r || b0 - y < r + st ? Math.min(st, Math.max(0.4, r / 8)) : st)) ys.push(y); ys.push(b);
+        const hw = (y, k) => { const d = Math.min(y - a0, b0 - y), q = d >= r ? 0 : r - Math.sqrt(Math.max(0, r * r - (r - d) * (r - d))), w = Math.max(0, FW(y) + (cut ? cutw(y, k) : 0) - q); return w + Math.min(1, w / 3) * 0.3 * wob(y, k); };
+        c.moveTo(X(C(a) - hw(a, 7)), Y(a)); for (const y of ys) c.lineTo(X(C(y) - hw(y, 7)), Y(y)); for (let i = ys.length - 1; i >= 0; i--) c.lineTo(X(C(ys[i]) + hw(ys[i], 9)), Y(ys[i])); c.closePath(); return true;
+      };
+      c.lineJoin = 'round'; c.beginPath(); if (fwP(2.6, 1)) { c.fillStyle = cCut; c.fill(); }                           // 퍼스트 컷
+      c.beginPath();
+      if (fwP()) {
+        c.fillStyle = cFair; c.fill(); c.save(); c.clip();
+        // 깎은 줄무늬: 중앙선에 직각인 띠(도그렉을 따라 기운다) + 길이 방향의 옅은 줄
+        const m = N.dx / len, sw = S < 0.45 ? 16 : 8, k0 = Math.floor(Math.max(ya - 20, wy0 - 40) / sw), k1 = Math.min(yb + 20, wy1 + 40) / sw;
+        for (const odd of [1, 0]) { c.beginPath(); for (let k = k0; k < k1; k++) if ((k & 1) === odd) { const y0 = k * sw, y1 = y0 + sw, x0 = C(y0), x1 = C(y1); c.moveTo(X(x0 - 70), Y(y0 + 70 * m)); c.lineTo(X(x0 + 70), Y(y0 - 70 * m)); c.lineTo(X(x1 + 70), Y(y1 - 70 * m)); c.lineTo(X(x1 - 70), Y(y1 + 70 * m)); c.closePath(); } c.fillStyle = odd ? 'rgba(246,255,196,.15)' : 'rgba(22,84,52,.07)'; c.fill(); }
+        c.beginPath(); for (let q = -27; q < 27; q += 12) band(ya, yb, y => C(y) + q, y => C(y) + q + 6); c.fillStyle = 'rgba(255,255,214,.055)'; c.fill();
+        const a = clamp(S * 1.2, 1, 4.5);
+        inner(() => fwP(), -a * Q, a * Q, a * 2, rgba(P.sh('#1c5a3c'), 0.2)); inner(() => fwP(), a * Q * 0.6, -a * Q * 0.6, a * 1.2, 'rgba(246,255,196,.22)');
+        if (!far) { // 잔디 결: 짧고 옅은 가로 붓 자국
+          const dg = clamp(6 / S, 1.2, 5), l = clamp(S * 1.6, 2.5, 8);
+          for (const li of [1, 0]) { c.strokeStyle = li ? 'rgba(246,255,196,.2)' : 'rgba(22,84,52,.12)'; c.lineWidth = clamp(S * 0.3, 0.8, 1.6); c.beginPath(); cells(dg, (i, j) => { const hh = ih(i, j, seed + 58); if (hh < 0.45 || (hh < 0.72) !== !li) return; const x = X((i + ih(i, j, seed + 59)) * dg), y = Y((j + ih(i, j, seed + 60)) * dg); c.moveTo(x, y); c.lineTo(x + l * (0.5 + hh * 0.5), y - l * 0.12); }, Math.max(wx0, pinX - 60), Math.min(wx1, pinX + 60), Math.max(ya, wy0), Math.min(yb, wy1)); c.stroke(); }
+        }
+        c.restore();
+      }
+    }
+    // 티 박스: 살짝 도드라진 네모 잔디 + 마커 두 개(남 흰색 · 여 산호색). 판정과 같은 자리: 앞 티는 티 둘레 12×12m, 뒤 티는 러프 띠의 끝(y −15)까지 뒤로 긴 티잉 구역
+    {
+      const ty0 = N.fwd ? T.y - 4 : Math.min(T.y - 4, -14.4), x = X(T.x - 6), y = Y(T.y + 8), w = 12 * S, hgt = (T.y + 8 - ty0) * S, rr = Math.min(2.2 * S, w / 3), a = clamp(S * 0.8, 0.8, 3.5);
+      c.fillStyle = rgba(shC, 0.32); c.beginPath(); c.roundRect(x - a, y + a, w, hgt, rr); c.fill();
+      c.fillStyle = cTee; c.beginPath(); c.roundRect(x, y, w, hgt, rr); c.fill();
+      c.save(); c.clip(); c.fillStyle = 'rgba(246,255,196,.16)'; c.beginPath(); for (let i = 0; i < 6; i += 2) c.rect(x + i * 2 * S, y, 2 * S, hgt); c.fill(); c.restore();
+      const col = gender === 'f' ? ['#ff6b57', '#c2463f', '#ffc2b6'] : ['#ffffff', '#c3cae6', '#ffffff'], mr = clamp(S * 0.75, 1.5, 5);
+      for (const sx of [-4, 4]) { const mx = X(T.x + sx), my = Y(T.y + 2.2);
+        c.fillStyle = rgba(shC, 0.4); c.beginPath(); ell(mx - mr * 0.9, my + mr * 0.9, mr * 1.2, mr * 0.8, -0.78); c.fill();
+        c.fillStyle = col[1]; c.beginPath(); disc(mx, my, mr); c.fill(); c.fillStyle = col[0]; c.beginPath(); disc(mx + mr * 0.14, my - mr * 0.14, mr * 0.8); c.fill();
+        if (mr > 2.4) { c.fillStyle = col[2]; c.beginPath(); disc(mx + mr * 0.32, my - mr * 0.34, mr * 0.26); c.fill(); } }
+    }
+    ring(gr + 1.3, 0.25, ph * 2); c.fillStyle = cFringe; c.fill();                                                     // 프린지: 1m 남짓한 좁은 띠(판정은 러프 — 그린이 넓어 보이지 않게)
+    // 벙커: 판정 원보다 안으로는 줄지 않고 밖으로만 0~0.9m 나온 덩어리. 오른쪽 위 턱 아래는 그늘, 왼쪽 아래 안쪽 벽은 햇빛, 고무래 자국
+    N.bk.forEach(([bx, by, r], bi) => {
+      if (X(bx + r + 3) < 0 || X(bx - r - 3) > W || Y(by - r - 3) < 0 || Y(by + r + 3) > H) return;
+      const k = bi * 2.7 + hs, n = clamp(Math.round(r * S * 0.9), 14, 56), blob = e => () => { for (let i = 0; i <= n; i++) { const a = i / n * TAU, q = r + e + 0.08 + 0.8 * (0.5 + 0.5 * Math.sin(a * 3 + k * 2.1) * Math.cos(a * 2 + k * 1.3)); c.lineTo(X(bx + Math.cos(a) * q), Y(by + Math.sin(a) * q)); } c.closePath(); };
+      const a = clamp(r * S * 0.2, 1.1, 9), lip = clamp(S * 0.5, 0.8, 2.6);
+      c.save(); c.translate(lip * 0.7, -lip * 0.7); c.beginPath(); blob(lip / S * 0.6)(); c.restore(); c.fillStyle = mixc(PG.rough[1], shC, 0.25); c.fill();   // 잔디 턱(오른쪽 위가 두껍다)
+      c.beginPath(); blob(0)(); c.fillStyle = mid('bunker', 0.3); c.fill(); c.save(); c.clip();
+      inner(blob(0), -a * Q, a * Q, a * 2, rgba(mixc(PG.bunker[1], '#6a5f8c', 0.38), 0.6));       // 턱 그늘
+      inner(blob(0), a * Q * 0.5, -a * Q * 0.5, a, 'rgba(255,253,236,.8)');                        // 햇빛 받은 안쪽 벽
+      if (S >= 0.9) { // 고무래 자국: 나란한 호 몇 줄
+        const cx2 = X(bx - r * 0.5), cy2 = Y(by - r * 1.1); c.lineWidth = clamp(S * 0.22, 0.7, 1.4);
+        for (const [dy, col] of [[0, rgba(P.sh('#b08e58'), 0.4)], [clamp(S * 0.3, 0.7, 1.6), 'rgba(255,253,236,.55)']]) { c.strokeStyle = col; c.beginPath(); for (let q = r * 0.5; q < r * 2.3; q += clamp(2.2 / S, 0.55, 1.6)) { c.moveTo(cx2 + q * S * Math.cos(-1.35), cy2 + dy + q * S * Math.sin(-1.35)); c.arc(cx2, cy2 + dy, q * S, -1.35, -0.15); } c.stroke(); }
+      }
+      c.restore();
+    });
+    // 그린: 고운 결(비스듬한 깎은 줄), 경사 쪽으로 살짝 짙어지는 음영, 가장자리 빛
+    c.fillStyle = cGreen; c.beginPath(); disc(gx, gy, gR); c.fill();
+    c.save(); c.clip();
+    if (N.slope && N.slope.m > 0) { const m = Math.hypot(N.slope.x, N.slope.y) || 1, ux = N.slope.x / m, uy = -N.slope.y / m, k = clamp(m / 0.04, 0.2, 1) * 0.2, g = c.createLinearGradient(gx - ux * gR, gy - uy * gR, gx + ux * gR, gy + uy * gR);
+      g.addColorStop(0, rgba('#f8ffd0', k)); g.addColorStop(0.5, rgba('#f8ffd0', 0)); g.addColorStop(0.5, rgba(P.sh('#1c5a3c'), 0)); g.addColorStop(1, rgba(P.sh('#1c5a3c'), k * 1.1)); c.fillStyle = g; c.fillRect(gx - gR, gy - gR, gR * 2, gR * 2); }
+    if (S >= 1.4) { const sw = 2.2 * S; c.beginPath(); for (let d = -gR * 2; d < gR * 2; d += sw * 2) { c.moveTo(gx + d - gR, gy + gR); c.lineTo(gx + d + gR, gy - gR); c.lineTo(gx + d + gR + sw, gy - gR); c.lineTo(gx + d - gR + sw, gy + gR); c.closePath(); } c.fillStyle = 'rgba(248,255,208,.13)'; c.fill(); }
+    if (near) { // 고운 결: 아주 짧은 밝은·어두운 점획
+      const dg = 0.9, l = 2.6; for (const li of [1, 0]) { c.strokeStyle = li ? 'rgba(250,255,214,.3)' : 'rgba(28,90,60,.14)'; c.lineWidth = 1; c.beginPath(); cells(dg, (i, j) => { const hh = ih(i, j, seed + 72); if (hh < 0.5 || (hh < 0.75) !== !li) return; const x = X((i + ih(i, j, seed + 73)) * dg), y = Y((j + ih(i, j, seed + 74)) * dg); c.moveTo(x, y); c.lineTo(x + l * 0.7, y - l * 0.7); }, Math.max(wx0, pinX - gr), Math.min(wx1, pinX + gr), Math.max(wy0, len - gr), Math.min(wy1, len + gr)); c.stroke(); }
+    }
+    { const a = clamp(S * 0.9, 0.8, 4); inner(() => disc(gx, gy, gR), -a * Q, a * Q, a * 2, 'rgba(250,255,214,.3)'); inner(() => disc(gx, gy, gR), a * Q, -a * Q, a * 2, rgba(P.sh('#1c5a3c'), 0.16)); }
+    c.restore();
+    // 연못: 네모 판정을 그대로 덮는 못. 열린 물은 그 안에 들어앉은 둥근 윤곽이고, 네모와의 사이(모서리 쪽이 넓다)는 물에 잠긴 갈대밭(판정은 물)
+    // 자로 그은 수영장처럼 보이지 않게 네모 바깥의 윤곽을 흩뜨린다: 들쭉날쭉한 늪 둑(0.5~6m, 러프에 가까운 젖은 풀빛 — 판정은 러프), 물가를 넘나드는 갈대 무리, 납작한 돌 몇 개, 짧은 나무 잔교
+    // 얕은 가장자리, 둑이 떨군 그늘, 하늘과 구름의 비침, 잔물결, 수련 잎
+    N.wt.forEach(([x0, x1, y0, y1], wi) => {
+      if (X(x1 + 9) < 0 || X(x0 - 9) > W || Y(y0 - 9) < 0 || Y(y1 + 9) > H) return;
+      const k = wi * 3.1 + hs, hw = (x1 - x0) / 2, hh2 = (y1 - y0) / 2, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, rc = Math.min(2.4, hw / 2, hh2 / 2), pts = [];
+      const seg = (ax, ay, bx, by, nx, ny) => { const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / st)); for (let i = 0; i < n; i++) pts.push([ax + (bx - ax) * i / n, ay + (by - ay) * i / n, nx, ny]); }, arc = (cx2, cy2, a0) => { for (let i = 0; i <= 5; i++) { const a = a0 + i / 5 * Math.PI / 2; pts.push([cx2 + Math.cos(a) * rc, cy2 + Math.sin(a) * rc, Math.cos(a), Math.sin(a)]); } };
+      seg(x0 + rc, y0, x1 - rc, y0, 0, -1); arc(x1 - rc, y0 + rc, -Math.PI / 2); seg(x1, y0 + rc, x1, y1 - rc, 1, 0); arc(x1 - rc, y1 - rc, 0); seg(x1 - rc, y1, x0 + rc, y1, 0, 1); arc(x0 + rc, y1 - rc, Math.PI / 2); seg(x0, y1 - rc, x0, y0 + rc, -1, 0); arc(x0 + rc, y0 + rc, Math.PI);
+      const dd = [0]; for (let i = 1; i < pts.length; i++) dd.push(dd[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); // 둘레를 따라 잰 거리(m)
+      const per = dd[dd.length - 1] + Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]), tw = n => TAU * Math.max(1, Math.round(per / n)) / per; // 둘레를 한 바퀴 돌면 이어지는 물결 수
+      const bankW = i => 0.5 + 5.5 * Math.pow(0.5 + 0.5 * Math.sin(dd[i] * tw(26) + k) * Math.cos(dd[i] * tw(11) + k * 1.9), 2) * (0.55 + 0.45 * Math.sin(dd[i] * tw(6.5) + k * 3.1)); // 늪 둑의 너비: 군데군데 불룩하다
+      const outW = i => 0.25 + 1.7 * (0.5 + 0.5 * Math.sin(dd[i] * tw(24) + k * 1.3)) * (0.55 + 0.45 * Math.sin(dd[i] * tw(9) + k * 2.2));                          // 얕은 물이 네모 밖으로 넘친 만큼(안으로는 줄지 않는다)
+      const pond = fn => () => { pts.forEach(([x, y, nx, ny], i) => { const q = fn(i), px = X(x + nx * q), py = Y(y + ny * q); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); };
+      // 열린 물의 윤곽: 네모 둘레의 점을 가운데 쪽으로 당긴 초타원(모서리마다 둥글기가 다르다) + 잔 굴곡
+      const nq = [0, 1, 2, 3].map(q => 2.7 + 2.6 * ih(q, wi, seed + 75)), op = pts.map(([x, y], i) => { const dx = x - mx, dy = y - my, n = nq[(dx > 0 ? 0 : 1) + (dy > 0 ? 0 : 2)], dl = Math.hypot(dx, dy) || 1, f = Math.pow(Math.pow(Math.abs(dx) / hw, n) + Math.pow(Math.abs(dy) / hh2, n), -1 / n) * 0.985 - Math.min(0.2, (0.3 + 1.2 * (0.5 + 0.5 * Math.sin(dd[i] * tw(25) + k * 1.7)) + 0.5 * (0.5 + 0.5 * Math.sin(dd[i] * tw(8) + k * 2.6))) / dl); return [mx + dx * f, my + dy * f]; }); // 물가가 ±1m쯤 굽이진다
+      const open = () => { op.forEach(([x, y], i) => { i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y)); }); c.closePath(); };
+      const a = clamp(S * 1.3, 1.2, 6), g = c.createLinearGradient(X(x1), Y(y1), X(x0), Y(y0)), wA = mixc(M.sky[1], seaC[0], 0.4), wB = mixc(M.sky[1], seaC[1], 0.6), wC = mixc(M.sky[2], seaC[2], 0.7);
+      g.addColorStop(0, wA); g.addColorStop(0.55, wB); g.addColorStop(1, wC);
+      const cBank = mixc(cRough, P.sh('#35614c'), 0.62), cMarsh = mixc(wB, P.sh('#2f6a4c'), 0.5);
+      c.beginPath(); pond(i => outW(i) + bankW(i))(); c.fillStyle = cBank; c.fill();                                               // 늪 둑: 젖은 풀밭(너비가 들쭉날쭉)
+      c.beginPath(); pond(outW)(); c.fillStyle = cMarsh; c.fill();                                                                 // 갈대가 자라는 얕은 물: 청록빛 늪(열린 물보다 풀빛이지만 물로 읽혀야 한다 — 판정은 물)
+      { const a2 = clamp(S * 0.9, 0.8, 4); c.save(); c.clip(); inner(pond(outW), -a2 * Q, a2 * Q, a2 * 2, rgba(P.sh('#1f4a3c'), 0.4)); c.restore(); }       // 오른쪽 위 둑 아래의 그늘(판 물은 땅보다 낮다)
+      c.beginPath(); open(); c.fillStyle = g; c.fill(); c.save(); c.clip();
+      c.strokeStyle = rgba(mixc(wC, '#ffffff', 0.3), 0.5); c.lineWidth = a * 2.6; c.beginPath(); open(); c.stroke();              // 얕은 가장자리
+      inner(open, -a * Q, a * Q, a * 2, rgba(mixc(seaC[0], '#1a2a5c', 0.4), 0.4));                                                // 둑과 갈대가 떨군 그늘
+      inner(open, a * Q * 0.4, -a * Q * 0.4, a * 0.8, 'rgba(255,255,255,.5)');                                                    // 맞은편 물가의 반짝임
+      const cw = hw * 2 * S, chh = hh2 * 2 * S, px = X(x0), py = Y(y1);
+      c.fillStyle = 'rgba(255,255,255,.2)'; c.beginPath(); for (let i = 0; i < 3; i++) { const ex = px + cw * (0.3 + ih(i, wi, seed + 51) * 0.4), ey = py + chh * (0.2 + ih(i, wi, seed + 52) * 0.6), rx = Math.min(cw, chh) * (0.14 + ih(i, wi, seed + 53) * 0.1); ell(ex, ey, rx, rx * 0.5, -0.3); ell(ex + rx * 0.8, ey + rx * 0.2, rx * 0.7, rx * 0.36, -0.3); } c.fill(); // 구름 비침
+      c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = clamp(S * 0.3, 0.8, 1.4); c.lineCap = 'round'; c.beginPath();
+      for (let i = 0, n = clamp(Math.round(cw * chh / 900), 3, 14); i < n; i++) { const ex = px + cw * (0.12 + 0.76 * ih(i, wi, seed + 54)), ey = py + chh * (0.1 + 0.8 * ih(i, wi, seed + 55)), l = clamp(S * 2.5, 3, 9) * (0.6 + ih(i, wi, seed + 56)); c.moveTo(ex - l, ey); c.quadraticCurveTo(ex, ey - l * 0.25, ex + l, ey); }
+      c.stroke(); c.restore();
+      // 갈대: 크고 작은 무리가 물가를 넘나든다(띠가 넓은 모서리에 많고, 일부는 둑 위까지), 둑 위의 짧은 풀, 수련 잎
+      const rl = clamp(S * 1.5, 2, 7), stp = Math.max(1, Math.round(clamp(3.4 / S, 1, 5) / st));
+      c.strokeStyle = rgba(P.lit('#a9c266'), 0.9); c.lineWidth = clamp(S * 0.35, 0.8, 1.5); c.lineCap = 'butt'; c.beginPath();
+      for (let i = 0; i < pts.length; i += stp) { const [x, y, nx, ny] = pts[i], [ux, uy] = op[i], wd = Math.hypot(ux - x, uy - y), big = 0.55 + 0.9 * ih(i, 9, seed + 57 + wi); // big = 그 무리의 크기
+        for (let q = 0, n = clamp(Math.round(wd / 1.6 * big), 1, 6); q < n; q++) { const hh = ih(i, q, seed + 57 + wi); if (hh < 0.3) continue; const f = (q + hh) / n - 0.22, o = f < 0 ? -f * (outW(i) + bankW(i) * 0.7) / 0.22 : 0, g = Math.max(0, f), rx = X(lerp(x, ux, g) + nx * o), ry = Y(lerp(y, uy, g) + ny * o), l = rl * big * (0.75 + hh * 0.4);
+          c.moveTo(rx, ry); c.lineTo(rx + l * 0.25, ry - l * 0.8); if (hh > 0.6) { c.moveTo(rx + l * 0.35, ry + l * 0.1); c.lineTo(rx + l * 0.75, ry - l * 0.6); } } }
+      c.stroke();
+      if (S >= 0.7) {
+        c.strokeStyle = rgba(P.sh('#3d5c2c'), 0.9); c.beginPath();
+        for (let i = 0; i < pts.length; i += stp * 2) { const [x, y, nx, ny] = pts[i], hh = ih(i, wi, seed + 76); if (hh > (nx < 0 || ny < 0 ? 0.62 : 0.3)) continue; const o = outW(i) + 0.4 + hh * bankW(i), rx = X(x + nx * o), ry = Y(y + ny * o); for (let b = -1; b <= 1; b++) { c.moveTo(rx + b * rl * 0.2, ry); c.lineTo(rx + b * rl * 0.45 + rl * 0.1, ry - rl * (b ? 0.75 : 1)); } }
+        c.stroke();
+      }
+      if (S >= 0.45) { // 둑 위의 납작한 돌 두세 개: 왼쪽 아래 그림자 → 짙은 밑동 → 햇빛 받은 윗면
+        const stones = []; for (let q = 0, n = 2 + (ih(wi, 3, seed + 99) * 2 | 0); q < n; q++) { const i = (ih(q, wi, seed + 100) * pts.length) | 0, [x, y, nx, ny] = pts[i], o = outW(i) + 0.3 + bankW(i) * 0.45; stones.push([X(x + nx * o), Y(y + ny * o), clamp((0.9 + ih(q, wi, seed + 101) * 0.9) * S, 1.3, 14), q + wi * 3]); }
+        const rock = (x, y, r, kk, f) => { for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + kk, q = r * f * (0.8 + 0.3 * ih(i, kk, seed + 102)), px = x + Math.cos(a) * q * 1.25, py = y + Math.sin(a) * q * 0.8; i ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); };
+        c.fillStyle = rgba(shC, 0.34); c.beginPath(); for (const [x, y, r, kk] of stones) rock(x - r * 0.45, y + r * 0.45, r, kk, 1); c.fill();
+        c.fillStyle = P.sh('#5b5a68'); c.beginPath(); for (const [x, y, r, kk] of stones) rock(x, y, r, kk, 1); c.fill();
+        c.fillStyle = P.lit('#c2bbae'); c.beginPath(); for (const [x, y, r, kk] of stones) rock(x + r * 0.14, y - r * 0.16, r, kk, 0.7); c.fill();
+        // 잔교: 페어웨이 쪽 물가에서 물 안으로 뻗은 짧은 널다리(끝에 말뚝 둘)
+        const sd = mx > C(my) ? -1 : 1, ex = sd < 0 ? x0 : x1, jy = my + (ih(wi, 5, seed + 99) - 0.5) * hh2 * 0.9, L = Math.min(8, hw * 0.7), jw = clamp(1.5 * S, 1.6, 9), xa = X(ex + sd * 2.2), xb = X(ex - sd * L), py = Y(jy), jx = Math.min(xa, xb), jl = Math.abs(xb - xa), o = sl * jw * 0.45;
+        c.fillStyle = rgba(shC, 0.36); c.fillRect(jx - o, py - jw / 2 + o, jl, jw);
+        c.fillStyle = P.lit('#b9905e'); c.fillRect(jx, py - jw / 2, jl, jw); c.fillStyle = 'rgba(255,240,206,.55)'; c.fillRect(jx, py - jw / 2, jl, Math.max(0.6, jw * 0.24));
+        if (jw > 3.2) { c.strokeStyle = rgba(P.sh('#5a4030'), 0.38); c.lineWidth = 0.8; c.beginPath(); for (let x = jx + jw * 0.55; x < jx + jl; x += jw * 0.55) { c.moveTo(x, py - jw / 2); c.lineTo(x, py + jw / 2); } c.stroke(); }
+        c.fillStyle = P.sh('#5a4030'); c.beginPath(); for (const s2 of [-1, 1]) disc(xb, py + s2 * jw * 0.5, Math.max(0.8, jw * 0.2)); c.fill();
+      }
+      if (S >= 1.2) { const lr = clamp(S * 0.6, 1.4, 4.5), pads = []; for (let i = 0; i < pts.length; i += stp * 3) { if (ih(i, wi, seed + 77) > 0.3) continue; const [ux, uy] = op[i], f = 0.82 + ih(i, wi, seed + 78) * 0.12; pads.push([X(mx + (ux - mx) * f), Y(my + (uy - my) * f), lr * (0.7 + ih(i, wi, seed + 79) * 0.6)]); }
+        c.fillStyle = P.sh('#3a7a4a'); c.beginPath(); for (const [x, y, r] of pads) { disc(x, y, r); disc(x + r * 1.5, y + r * 0.9, r * 0.7); } c.fill(); c.fillStyle = P.lit('#8fca6a'); c.beginPath(); for (const [x, y, r] of pads) { disc(x + r * 0.15, y - r * 0.15, r * 0.72); disc(x + r * 1.6, y + r * 0.8, r * 0.5); } c.fill(); }
+    });
+    if (!far) { // OB 말뚝: 흰 말뚝이 띄엄띄엄(가까이 볼 때만)
+      const r = clamp(S * 0.3, 1, 2.2); c.fillStyle = rgba(shC, 0.45); c.beginPath(); for (const s of [-1, 1]) for (let y = Math.ceil(Math.max(-15, wy0) / 20) * 20; y < Math.min(len + 35, wy1); y += 20) c.rect(X(C(y) + s * (half + 0.6)) - r * 2.4, Y(y) + r * 0.4, r * 2.4, r * 0.9); c.fill();
+      c.fillStyle = '#fffdf4'; c.beginPath(); for (const s of [-1, 1]) for (let y = Math.ceil(Math.max(-15, wy0) / 20) * 20; y < Math.min(len + 35, wy1); y += 20) c.rect(X(C(y) + s * (half + 0.6)) - r * 0.5, Y(y) - r * 0.5, r, r); c.fill();
+    }
+
+    /* ---------- ⑤ 나무·덤불: 그림자를 한꺼번에 깔고, 왼쪽 아래 것부터 오른쪽 위 것 순으로 찍는다 ---------- */
+    {
+      const g0 = Math.max(S < 0.42 ? 14 : S < 0.8 ? 11 : S < 1.5 ? 9.5 : 8.5, 3.6 / S), list = [], occ = new Set(), // 칸 크기에는 화면 기준 바닥을 둔다(터무니없이 넓은 영역을 줘도 칸 수가 화면 크기에 묶인다)
+         inWater = (x, y, r) => N.wt.some(([x0, x1, y0, y1]) => x > x0 - r - 2 && x < x1 + r + 2 && y > y0 - r - 2 && y < y1 + r + 2);
+      const pineT = { pines: 0.4, cliff: 0.6, head: 0.62, dunes: 0.6 }[type] || 0.7;
+      cells(g0, (i, j) => {
+        const x = (i + 0.5 + (ih(i, j, seed + 61) - 0.5) * 0.8) * g0, y = (j + 0.5 + (ih(i, j, seed + 62) - 0.5) * 0.8) * g0, w = wood(x, y), hh = ih(i, j, seed + 63); if (w <= 0 || hh > Math.max(0.025, (w - 0.46) * 8)) return;
+        const pine = vn(x / 70, y / 70, seed + 64) > pineT || (sea && (x - C(y)) * sea > half), r = g0 * (0.46 + 0.36 * ih(i, j, seed + 65)) * (pine ? 0.8 : 1);
+        if (Math.max(Math.abs(x - C(y)) - half, -15 - y, y - len - 35) < r + 0.6 || inWater(x, y, r)) return;
+        list.push([X(x), Y(y), r * S, pine ? 1 : 0, ih(i, j, seed + 66) * 4 | 0, i, j]); occ.add(i * 8192 + j);
+      });
+      // 코스 가장자리의 가시금작화 덤불: OB 경계를 따라 띄엄띄엄
+      for (const s of [-1, 1]) for (let y = Math.max(-15, Math.floor((wy0 - 6) / 5) * 5); y < Math.min(len + 35, wy1 + 6); y += 5) { const j = Math.round(y / 5), hh = ih(j, s, seed + 67); if (hh < (s === sea ? 0.72 : 0.46) || vn(y / 31, s * 2.7, seed + 98) < 0.36) continue; // 군데군데 길게 비고(잡음), 크기와 물러선 거리도 저마다 — 한 줄로 늘어서지 않게
+        const q = ih(j, s, seed + 68), o = ih(j, s, seed + 70), r = 1 + q * q * 2.2, yy = y + ih(j, s, seed + 69) * 5, x = C(yy) + s * (half + r + 0.7 + o * o * 5.5); if (inWater(x, yy, r)) continue; list.push([X(x), Y(yy), r * S, 2, hh * 40 % 3 | 0]); }
+      if (list.length) {
+        list.sort((a, b) => (a[0] - a[1]) - (b[0] - b[1]));
+        // 그림자: 숲 속(왼쪽 아래 세 칸이 모두 나무)은 어차피 가려지므로 건너뛴다
+        const o = sl * 0.8 * Q; c.fillStyle = rgba(shC, 0.36); c.beginPath(); for (const [x, y, r, , , i, j] of list) if (i == null || !(occ.has((i - 1) * 8192 + j) && occ.has((i - 1) * 8192 + j - 1) && occ.has(i * 8192 + j - 1))) disc(x - r * o, y + r * o, r * 0.96); c.fill();
+        const K0 = P.tree(0), KL = mixc(K0[1], K0[2], 0.6), K = [[K0[0], K0[1], KL, K0[3], K0[2]], P.pine(0), [P.sh('#1f4f3a'), P.lit('#3f7f45'), P.lit('#86b850')]], rs = rng(seed + 71), spr = [[], [], []];
+        const rmax = [0, 0, 0]; for (const t of list) rmax[t[3]] = Math.max(rmax[t[3]], t[2]);
+        for (let k = 0; k < 3; k++) if (rmax[k]) for (let q = 0; q < (k === 2 ? 3 : 4); q++) spr[k].push(crownSprite(rmax[k], res, k === 0 && q === 3 ? [mixc(K0[0], K0[1], 0.25), mixc(K0[1], KL, 0.5), mixc(KL, '#e9ee9a', 0.35), 0, mixc(K0[2], '#f2f5a0', 0.4)] : K[k], k, rs, cvs));
+        for (const [x, y, r, k, q] of list) { const sp = spr[k][q % spr[k].length], z = sp.sz * r / sp.R; c.drawImage(sp.cv, x - z / 2, y - z / 2, z, z); }
+      }
+      // 출발 오두막과 밭 사이의 집들: 붉은 지붕
+      const hw = clamp(8 * S, 6, 60), hx2 = X(hutX), hy2 = Y(hutY);
+      if (hx2 > -hw * 2 && hx2 < W + hw * 2 && hy2 > -hw * 2 && hy2 < H + hw * 2) roof(hx2, hy2, hw, hw * 0.72, 1);
+      for (const [mx, my, hh] of yards) { const u = clamp(9 * S, 4.5, 50); roof(X(mx - 8), Y(my + 3), u * 1.5, u, hh < 0.5); roof(X(mx + 12), Y(my - 6), u, u * 1.3, 1); if (hh > 0.3) roof(X(mx + 6), Y(my + 12), u * 0.8, u * 0.7, 0); }
+    }
+
+    { // 양 떼: 숲도 밭도 아닌 풀밭 한 곳에 예닐곱 마리(흰 몸, 짙은 머리, 왼쪽 아래 그림자)
+      for (let k = 0; k < 8; k++) { const s = sea ? -sea : k & 1 ? 1 : -1, yy = len * (0.1 + ih(k, 16, seed + 92) * 0.85), xx = C(yy) + s * (half + 34 + ih(k, 17, seed + 92) * 110), w = wood(xx, yy); if (w < 0.2 || w > 0.42 || farm(xx, yy)) continue;
+        const r = clamp(S * 1.0, 1.3, 7), fl = []; for (let q = 0, n = 5 + (ih(k, 18, seed + 92) * 4 | 0); q < n; q++) fl.push([X(xx + (ih(q, 1, seed + 93) - 0.5) * 34), Y(yy + (ih(q, 2, seed + 93) - 0.5) * 24), r * (0.8 + ih(q, 3, seed + 93) * 0.4), ih(q, 4, seed + 93) * TAU]);
+        c.fillStyle = rgba(shC, 0.38); c.beginPath(); for (const [x, y, q] of fl) ell(x - q * 0.7, y + q * 0.7, q * 1.2, q * 0.8, -0.78); c.fill();
+        c.fillStyle = '#fffdf2'; c.beginPath(); for (const [x, y, q, a] of fl) ell(x, y, q * 1.25, q * 0.85, a); c.fill();
+        c.fillStyle = '#3a2c2a'; c.beginPath(); for (const [x, y, q, a] of fl) disc(x + Math.cos(a) * q * 1.3, y + Math.sin(a) * q * 1.3, q * 0.42); c.fill(); break; }
+      if (sea) { // 갈매기: 물가 위를 나는 작은 흰 새 서너 마리(그림자는 물 위에 멀리 떨어진다)
+        const z = clamp(S * 2.2, 2.6, 9), gl = []; for (let q = 0; q < 4; q++) { const yy = len * (0.15 + ih(q, 5, seed + 94) * 0.7); gl.push([X(C(yy) + sea * (shore(yy) - 8 + ih(q, 6, seed + 94) * 46)), Y(yy), z * (0.8 + ih(q, 7, seed + 94) * 0.4)]); }
+        for (const [dx2, dy2, col, lw] of [[-z * 1.6, z * 1.6, rgba(shC, 0.3), 1.1], [0, 0, '#ffffff', 1]]) { c.strokeStyle = col; c.lineWidth = Math.max(1, z * 0.22) * lw; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); for (const [x, y, q] of gl) { c.moveTo(x + dx2 - q, y + dy2 - q * 0.25); c.quadraticCurveTo(x + dx2 - q * 0.4, y + dy2 - q * 0.55, x + dx2, y + dy2); c.quadraticCurveTo(x + dx2 + q * 0.4, y + dy2 - q * 0.55, x + dx2 + q, y + dy2 - q * 0.25); } c.stroke(); }
+      }
+    }
+    /* ---------- ⑥ 대회 날: 티 뒤의 깃발 줄, 그린 뒤의 갤러리 줄과 구경꾼 ---------- */
+    if (comp) {
+      const cols = ['#ff6b57', '#cdf24a', '#fffdf4'], yb = Y(T.y - 5.5), xa = X(T.x - 9), xb = X(T.x + 9), fz = clamp(S * 1.1, 1.6, 6), n = Math.max(5, Math.round((xb - xa) / (fz * 1.9)));
+      c.strokeStyle = 'rgba(255,253,244,.9)'; c.lineWidth = Math.max(0.8, fz * 0.18); c.beginPath(); c.moveTo(xa, yb); c.quadraticCurveTo((xa + xb) / 2, yb + fz, xb, yb); c.stroke();
+      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = lerp(xa, xb, t), y = yb + fz * 2 * t * (1 - t); c.fillStyle = cols[i % 3]; c.beginPath(); c.moveTo(x - fz * 0.55, y); c.lineTo(x + fz * 0.55, y); c.lineTo(x, y + fz * 1.3); c.fill(); }
+      for (const x of [xa, xb]) { c.fillStyle = rgba(shC, 0.4); c.fillRect(x - fz * 1.6, yb + fz * 0.3, fz * 1.6, fz * 0.5); c.fillStyle = '#fffdf4'; c.beginPath(); disc(x, yb, Math.max(1, fz * 0.4)); c.fill(); }
+      const rr = gr + 8.5, a0 = 0.12 * Math.PI, a1 = 0.88 * Math.PI, hit = (x, y) => N.bk.some(([bx, by, r]) => Math.hypot(x - bx, y - by) < r + 2) || N.wt.some(([p, q, r2, s2]) => x > p - 2 && x < q + 2 && y > r2 - 2 && y < s2 + 2);
+      c.strokeStyle = 'rgba(255,253,244,.8)'; c.lineWidth = Math.max(0.8, S * 0.25); c.setLineDash([Math.max(2, S * 1.5), Math.max(1.5, S * 0.8)]); c.beginPath(); c.arc(gx, gy, rr * S, -a1, -a0); c.stroke(); c.setLineDash([]);
+      const pr = clamp(S * 0.55, 1.1, 3.6);
+      for (let i = 0, m = 26; i < m; i++) { const a2 = lerp(a0, a1, (i + ih(i, 1, seed + 82)) / m), d = rr + 1.6 + ih(i, 2, seed + 82) * 4.5, wx = pinX + Math.cos(a2) * d, wy = len + Math.sin(a2) * d; if (hit(wx, wy) || ih(i, 3, seed + 82) < 0.25) continue; const x = X(wx), y = Y(wy);
+        c.fillStyle = rgba(shC, 0.4); c.beginPath(); ell(x - pr * 0.9, y + pr * 0.9, pr * 1.2, pr * 0.7, -0.78); c.fill(); c.fillStyle = ['#ff6b57', '#fffdf4', '#5aa8e6', '#ffd75a', '#cdf24a'][ih(i, 4, seed + 82) * 5 | 0]; c.beginPath(); disc(x, y, pr); c.fill(); c.fillStyle = '#4a2d22'; c.beginPath(); disc(x + pr * 0.1, y - pr * 0.1, pr * 0.5); c.fill(); }
+    }
+
+    /* ---------- ⑦ 마무리: 구름 그림자 → 따뜻한 빛과 차가운 그늘 → 종이 결 → 가장자리 어둡게 ---------- */
+    { // 구름 그림자(가장자리가 부드럽다) + 오른쪽 위의 따뜻한 빛과 왼쪽 아래의 차가운 그늘 + 가장자리 어둡게: 1/4 해상도 한 장에 그려 한 번에 얹는다
+      const q = 4, lw = Math.ceil(W / q), lh = Math.ceil(H / q), [lc, s] = mk(lw, lh, 1); cvs.push(lc); s.scale(lw / W, lh / H);
+      if (!near) { s.fillStyle = rgba(shC, 0.13); s.beginPath(); for (let k = 0; k < 3; k++) { const r = rng(seed + 81 + k), cy = len * (0.1 + 0.4 * k + r() * 0.2), ccx = C(clamp(cy, 0, len)) + (r() - 0.5) * 320, R = 60 + r() * 60; for (let i = 0; i < 6; i++) { const a = r() * TAU, d = R * r() * 0.7, x = X(ccx + Math.cos(a) * d * 1.5), y = Y(cy + Math.sin(a) * d * 0.7), rx = R * S * (0.45 + r() * 0.25); s.moveTo(x + rx, y); s.ellipse(x, y, rx, R * S * (0.3 + r() * 0.15), 0, 0, TAU); } } s.fill(); }
+      { // 치는 홀에 눈이 가게: 코스 띠 바깥의 뭍(숲·풀밭·밭·이웃 홀)을 한 톤 가라앉힌다(어둡고 덜 선명하게). 바닷가와 바다는 그대로. 이 층은 4분의 1 해상도라 띠의 가장자리에서 저절로 번진다
+        const m = 5, ya = wy0 - 20, yb = wy1 + 20, inY = y => y >= -15 - m && y <= len + 35 + m, a = sea ? ya : Math.max(ya, -15 - m), b = sea ? yb : Math.min(yb, len + 35 + m), d2 = st * 2;
+        const eL = y => (sea < 0 ? wx0 - 60 : inY(y) ? C(y) - half - m : C(y) + half - 2), eR = y => (sea > 0 ? wx1 + 60 : inY(y) ? C(y) + half + m : C(y) - half + 2);
+        s.fillStyle = `rgba(34,48,58,${far ? 0.25 : S < 1.7 ? 0.2 : 0.14})`; s.beginPath(); s.rect(-8, -8, W + 16, H + 16);
+        if (b > a) { s.moveTo(X(eL(a)), Y(a)); for (let y = a + d2; y < b; y += d2) s.lineTo(X(eL(y)), Y(y)); s.lineTo(X(eL(b)), Y(b)); s.lineTo(X(eR(b)), Y(b)); for (let y = b - d2; y > a; y -= d2) s.lineTo(X(eR(y)), Y(y)); s.lineTo(X(eR(a)), Y(a)); s.closePath(); }
+        s.fill('evenodd');
+      }
+      let g = s.createLinearGradient(W, 0, 0, H); g.addColorStop(0, rgba(M.warm, 0.09 + M.wm * 0.4)); g.addColorStop(0.5, rgba(M.warm, M.wm * 0.1)); g.addColorStop(0.5, rgba('#3a3486', M.wm * 0.12)); g.addColorStop(1, rgba('#3a3486', 0.06 + M.wm * 0.45)); s.fillStyle = g; s.fillRect(0, 0, W, H);
+      g = s.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.hypot(W, H) * 0.56); g.addColorStop(0, 'rgba(16,24,52,0)'); g.addColorStop(1, 'rgba(16,24,52,.2)'); s.fillStyle = g; s.fillRect(0, 0, W, H);
+      c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'low'; c.drawImage(lc, 0, 0, W, H);
+    }
+    { const k = Math.max(1, Math.round(res / 2)); c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.imageSmoothingEnabled = false; c.fillStyle = c.createPattern(grainTile(), 'repeat'); c.fillRect(0, 0, W * res / k + 1, H * res / k + 1); c.restore(); }
+  }
+  // 보관: 최근 몇 장만(아이폰 3배 화면에서 한 장이 3MB쯤)
+  const mapKeep = [], MAP_KEEP = 4;
+  function paintMap(cv, spec) {
+    let oc = null; const cvs = [];
+    try {
+      const h = spec && spec.h, v = spec && spec.view;
+      if (!cv || !cv.getContext || !h || !v || !(+h.len > 0) || !(+v.w > 0) || !(+v.h > 0) || !Number.isFinite(+v.x) || !Number.isFinite(+v.y)) return null;
+      const r = cv.getBoundingClientRect(), W = r.width, H = r.height; if (!(W >= 2) || !(H >= 2)) return null;
+      const dpr = capRatio(W, H, clamp(window.devicePixelRatio || 1, 1, 3)), bw = Math.round(W * dpr), bh = Math.round(H * dpr), vw = { x: +v.x, y: +v.y, w: +v.w, h: +v.h };
+      const S = Math.min(W / vw.w, H / vw.h), ox = (W - vw.w * S) / 2, oy = (H - vw.h * S) / 2, out = { scale: S, ox, oy };
+      const N = mapHole(h, spec), hi = holeIx(spec.hole), g = spec.gender === 'f' || (spec.gender == null && N.fwd) ? 'f' : 'm';
+      const key = [hi, g, spec.comp ? 1 : 0, bw, bh, vw.x, vw.y, vw.w, vw.h, N.len, N.dx, N.w, N.f0, N.gr, N.sea, N.tee.x, N.tee.y, N.fwd ? 1 : 0, N.half, N.bk.join(';'), N.wt.join(';'), N.slope ? N.slope.x + ',' + N.slope.y : ''].join('|');
+      const i = mapKeep.findIndex(m => m.key === key); let e = i < 0 ? null : mapKeep.splice(i, 1)[0];
+      if (!e) {
+        oc = document.createElement('canvas'); oc.width = bw; oc.height = bh; const s = oc.getContext('2d'); if (!s) throw new Error('canvas');
+        s.scale(bw / W, bh / H); mapPaint(s, W, H, S, ox, oy, vw, N, hi, g, !!spec.comp, dpr, cvs);
+        e = { key, cv: oc }; oc = null;
+      }
+      mapKeep.unshift(e); while (mapKeep.length > MAP_KEEP) { const old = mapKeep.pop(); old.cv.width = old.cv.height = 0; }
+      setBitmap(cv, bw, bh, r);
+      const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.drawImage(e.cv, 0, 0);
+      return out;
+    } catch (err) { dbg(err); if (oc) oc.width = oc.height = 0; return null; }
+    finally { for (const t of cvs) t.width = t.height = 0; } // 그리는 동안만 쓴 작은 캔버스(밑칠·나무 도장)는 바로 돌려준다
+  }
+
+  /* ================================================================
+     결과·소개 장면(paintScene): 가로로 긴 한 장짜리 그림. 글자는 그리지 않는다(golf.js가 위에 올린다)
+     - 배경은 무대와 같은 화가 함수를 그 홀의 풍경(HOLE_SCENE)·분위기(moodFor)·씨앗으로 부른다 → 그 홀의 세계 그대로
+     - 구도는 치는 화면과 다르다: 카메라를 낮춰 땅은 화면 아래 4분의 1만 차지하고, 골퍼가 화면 높이의 절반 넘게 서서 머리는 하늘과 구름을 등진다.
+       그린은 발밑에 크게 눕고, 깎은 줄무늬는 수평선 위 한 점으로 모인다
+     - 골퍼와 소품(우승컵·가방)은 갈색 선의 셀 그림, 배경은 선 없는 붓 그림. 골퍼의 그림자는 그 자세 그대로 땅에 눕는다(해가 낮을수록 길게)
+     - kind: holeout 그린 위(tone great 환호 · par 담담 · over 아쉬움) / round 18홀을 마친 노을빛(가까이 선 깃대, 가방을 메고 손 흔드는 골퍼)
+       / comp 주말 대회(깃발 줄·풍선·순위판. tone win 우승컵 · even·first 다부진 미소 · lose 머쓱한 웃음) / intro 그 홀의 풍경을 넓게(왼쪽 아래는 글자 자리라 어둡고 차분하게)
+     - 같은 kind·홀·성별·tone·크기는 언제나 같은 그림. 최근 두 장은 보관해 두고, 다시 부르면 붙이기만 한다. 그렸으면 true, 못 그렸으면 false(예외는 내지 않는다)
+     ================================================================ */
+  // 장면에만 쓰는 자세(B와 같은 뼈대): 주먹 불끈 · 담담한 마무리(한 손은 허리에) · 손 흔들기, 그리고 그 변주(펄쩍 · 우승컵 번쩍 · 머쓱하게 뒷머리 · 가방끈을 잡고)
+  const SB = {
+    pump: { H: [3, -150], NK: [1.5, -136], SL: [18.5, -133], SR: [-16.5, -135], EL: [27, -111], ER: [-33, -121], G: [25, -88], HT: [-28, -146], HL: [12.5, -89], HR: [-11.5, -89], KL: [15, -47], KR: [-15, -47], AL: [19, -5], AR: [-21, -5], CH: [33, -2], smile: 1 },
+    nod: { H: [4.5, -148.5], NK: [2, -135], SL: [19, -132], SR: [-16, -133], EL: [26, -110], ER: [-28, -112], G: [23, -88], HT: [-18, -93], HL: [13, -88.5], HR: [-11, -88], KL: [15.5, -47], KR: [-13.5, -46], AL: [18, -5], AR: [-18, -5], CH: [31, -2], smile: 0.45 },
+    wave: { H: [2, -150], NK: [1, -136], SL: [18, -134], SR: [-17, -134], EL: [25, -111], ER: [-33, -150], G: [21, -90], HT: [-38, -180], HL: [12, -89], HR: [-12, -89], KL: [15, -47], KR: [-12, -46], AL: [17, -5], AR: [-14, -8], CH: [30, -3], smile: 1 }
+  };
+  SB.leap = Object.assign({}, B.cheer, { HL: [12, -91], HR: [-12, -91], KL: [25, -63], KR: [-15, -50], AL: [10, -33], AR: [-27, -13] }); // 펄쩍: 한쪽 무릎은 접어 올리고 다른 다리는 뒤로 끌린다
+  SB.hoist = Object.assign({}, B.cheer, { EL: [29, -163], ER: [-29, -163], G: [12, -190], HT: [-12, -190] });
+  SB.oops = Object.assign({}, SB.nod, { ER: [-32, -142], HT: [-13, -160], smile: 1 });
+  SB.hold = Object.assign({}, SB.nod, { ER: [-22, -108], HT: [3, -119], smile: 0.4 });
+  // 셀 채색 한 조각(아이콘·소품): 그늘 색으로 칠하고, 빛 쪽으로 (dx, dy) 옮긴 같은 모양을 바탕색으로 덮으면 반대쪽 가장자리에 그늘이 남는다 → 덧칠(more) → 갈색 선
+  function celp(c, P, base, dark, dx, dy, more) {
+    c.save(); c.clip(P); c.fillStyle = dark; c.fill(P); c.translate(dx, dy); c.fillStyle = base; c.fill(P); c.translate(-dx, -dy); if (more) more(); c.restore(); c.stroke(P);
+  }
+  // 펄럭이는 깃발 천: 깃대 꼭대기 (x, yt)에서 dir 쪽으로. 접힌 면마다 밝고 어둡게. lw가 있으면 갈색 선(아이콘)
+  function drawFlag(c, x, yt, fw, fh, dir, ph, lw) {
+    const n = 7, top = [], btm = [], P = new Path2D();
+    for (let i = 0; i <= n; i++) { const t = i / n, a = yt + Math.sin(ph - t * 5.4) * fh * 0.22 * (0.15 + t) + t * fh * 0.08, X = x + dir * fw * (t - 0.03 * Math.sin(t * 9 + ph) * t); top.push([X, a]); btm.push([X + dir * fw * 0.03 * t, a + fh * (1 - 0.14 * t)]); }
+    top.forEach((p, i) => i ? P.lineTo(p[0], p[1]) : P.moveTo(p[0], p[1])); for (let i = n; i >= 0; i--) P.lineTo(btm[i][0], btm[i][1]); P.closePath();
+    c.fillStyle = '#ff6b57'; c.fill(P);
+    for (let i = 1; i <= n; i++) { c.fillStyle = top[i][1] > top[i - 1][1] + 0.02 * fh ? 'rgba(150,24,44,.3)' : 'rgba(255,236,190,.22)'; c.beginPath(); c.moveTo(top[i - 1][0], top[i - 1][1]); c.lineTo(top[i][0], top[i][1]); c.lineTo(btm[i][0], btm[i][1]); c.lineTo(btm[i - 1][0], btm[i - 1][1]); c.fill(); }
+    if (lw) { c.lineWidth = lw; c.strokeStyle = INK; c.stroke(P); }
+  }
+  // 우승컵(64칸 안의 그림): 금빛 잔·손잡이·받침. 아이콘과 대회 우승 장면이 함께 쓴다
+  function trophy(c, lw) {
+    const G0 = '#ffd24a', G1 = '#e09a22', P = new Path2D(), Q = new Path2D(), R = new Path2D();
+    c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK;
+    for (const col of [INK, G1]) { c.strokeStyle = col; c.lineWidth = col === INK ? 3.6 + lw * 2 : 3.6; c.beginPath(); for (const s of [-1, 1]) { c.moveTo(32 + s * 15, 15); c.bezierCurveTo(32 + s * 28, 13, 32 + s * 27, 30, 32 + s * 11, 31); } c.stroke(); } // 손잡이
+    c.strokeStyle = INK; c.lineWidth = lw;
+    R.roundRect(18, 50, 28, 7.5, 1.6); celp(c, R, '#7a5240', '#55372c', 5, -1);
+    Q.moveTo(29.5, 36); Q.lineTo(34.5, 36); Q.lineTo(35, 45); Q.lineTo(41.5, 50); Q.lineTo(22.5, 50); Q.lineTo(29, 45); Q.closePath(); celp(c, Q, G0, G1, 3.4, 0);
+    P.moveTo(14.5, 10.5); P.lineTo(49.5, 10.5); P.bezierCurveTo(49.5, 27, 42, 37, 32, 38); P.bezierCurveTo(22, 37, 14.5, 27, 14.5, 10.5); P.closePath();
+    celp(c, P, G0, G1, 6, -1, () => {
+      c.fillStyle = '#fff6c0'; c.beginPath(); c.ellipse(43, 19, 2.1, 6.5, 0.22, 0, TAU); c.fill();
+      c.fillStyle = '#c47f1c'; c.beginPath(); c.ellipse(32, 10.5, 17, 2.7, 0, 0, TAU); c.fill(); // 잔의 입
+      c.fillStyle = '#fff3a8'; c.beginPath(); star(c, 30.5, 24, 6.2); c.fill();
+    });
+  }
+  // 깃발 줄: (x0, y0) ~ (x1, y1)에 처진 줄과 삼각 깃발 n개. sag = 처진 깊이, s = 깃발 크기
+  function bunting(c, x0, y0, x1, y1, sag, n, s) {
+    const at = t => [lerp(x0, x1, t), lerp(y0, y1, t) + sag * 4 * t * (1 - t)], cols = ['#ff6b57', '#cdf24a', '#fffdf4', '#8fd0ff'];
+    c.strokeStyle = 'rgba(255,253,244,.95)'; c.lineWidth = Math.max(0.6, s * 0.12); c.beginPath(); for (let i = 0; i <= 24; i++) { const p = at(i / 24); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); } c.stroke();
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, [x, y] = at(t), q = at(t + 0.01); c.save(); c.translate(x, y); c.rotate(Math.atan2(q[1] - y, q[0] - x) + Math.sin(i * 2.4) * 0.12);
+      c.fillStyle = cols[i % 4]; c.beginPath(); c.moveTo(-s * 0.5, 0); c.lineTo(s * 0.5, 0); c.lineTo(s * 0.06, s * 1.3); c.fill();
+      c.fillStyle = 'rgba(60,50,110,.2)'; c.beginPath(); c.moveTo(-s * 0.5, 0); c.lineTo(-s * 0.14, 0); c.lineTo(s * 0.06, s * 1.3); c.fill(); c.restore();
+    }
+  }
+  // 장면의 땅: 러프 바탕 → 먼 가장자리 한쪽의 벙커 → 프린지 → 발밑에 크게 누운 그린. hs = 큰 나무·등대가 선 쪽(-1 왼쪽, 1 오른쪽)
+  function sceneGreen(c, W, H, L, P, rnd, hs) {
+    const u = L.u, gb = L.gb, bd = H - gb, PG = P.ground, cx = W * (0.5 - hs * 0.07), cy = H + bd * 0.1, rx = W * 0.84, ry = bd * 0.98;
+    const el = (x, y, a, b, r) => { c.beginPath(); c.ellipse(x, y, a, b, r || 0, 0, TAU); c.fill(); };
+    paintTurf(c, W, H, L, P, 'rough', rnd);
+    const bx = W * (0.5 - hs * 0.37), by = gb + bd * 0.15, brx = W * 0.16, bry = bd * 0.1; // 벙커: 먼 턱의 그늘 → 모래 → 햇빛 닿은 앞쪽
+    c.fillStyle = P.nearLo; el(bx, by - bry * 0.3, brx * 1.03, bry * 1.05, -0.03); c.fillStyle = PG.bunker[1]; el(bx, by, brx, bry, -0.03); c.fillStyle = PG.bunker[0]; el(bx + brx * 0.04, by + bry * 0.3, brx * 0.9, bry * 0.64, -0.03);
+    c.fillStyle = mixc(PG.fairway[0], PG.green[1], 0.4); el(cx, cy, rx + 6 * u, ry + 3.4 * u); // 프린지
+    const gg = c.createLinearGradient(0, 0, W, 0); gg.addColorStop(0, mixc(PG.green[0], PG.green[1], 0.62)); gg.addColorStop(0.62, PG.green[0]); gg.addColorStop(1, mixc(PG.green[0], '#fbffd0', 0.3));
+    c.fillStyle = gg; el(cx, cy, rx, ry);
+    c.save(); c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, TAU); c.clip();
+    const vx = W * (0.5 + hs * 0.16), vy = L.hy, st = W * 0.085; // 깎은 줄무늬: 수평선 위 한 점에서 퍼지는 부챗살
+    c.fillStyle = 'rgba(250,255,204,.13)'; c.beginPath(); for (let i = -22; i < 22; i += 2) { c.moveTo(vx, vy); c.lineTo(vx + i * st * 1.6, vy + (H - vy) * 1.6); c.lineTo(vx + (i + 1) * st * 1.6, vy + (H - vy) * 1.6); } c.fill();
+    c.fillStyle = rgba(P.nearLo, 0.2); el(W * (0.5 - hs * 0.3), H * 1.02, W * 0.42, bd * 0.4); c.fillStyle = 'rgba(255,255,214,.1)'; el(W * (0.5 + hs * 0.28), gb + bd * 0.42, W * 0.3, bd * 0.16); // 구름 그늘과 햇빛 든 자리
+    c.translate(0, gb); paintGrass(c, W, bd, u, 'green', rnd); c.restore();
+    c.strokeStyle = rgba(P.nearHi, 0.55); c.lineWidth = 1.1 * u; c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, Math.PI, TAU); c.stroke(); // 먼 가장자리의 밝은 테
+  }
+  // 깃대: 긴 그림자 → 홀컵과 그 안의 공 → 대 → 깃발. (x, y) = 홀컵, ph = 높이, kx·ky = 그림자가 눕는 방향, wv = 깃발 물결의 자리
+  function scenePin(c, x, y, ph, P, kx, ky, wv, ball) { // ball = 1: 공이 홀컵을 살짝 지나쳐 멈춰 있다(아쉬운 장면)
+    const lw = Math.max(1.3, ph * 0.017), fw = ph * 0.25, fh = ph * 0.165, rx = Math.max(3, ph * 0.042), ry = rx * 0.36, tx = x - ph * kx, ty = y + ph * ky;
+    c.strokeStyle = c.fillStyle = P.shadow; c.lineWidth = lw * 1.3; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke();
+    c.beginPath(); c.moveTo(tx, ty); c.lineTo(lerp(tx, x, 0.17), lerp(ty, y, 0.17)); c.lineTo(lerp(tx, x, 0.1) - fw * 0.9, lerp(ty, y, 0.1) + fw * 0.1); c.lineTo(tx - fw * 0.8, ty + fw * 0.03); c.fill(); // 깃발의 그림자
+    c.fillStyle = '#14241c'; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, TAU); c.fill();
+    if (ball) { const bx = x + rx * 2.9, by = y + ry * 1.5, br = rx * 0.46; c.fillStyle = P.shadow; c.beginPath(); c.ellipse(bx - br * 1.5 * kx, by + br * 0.75, br * 1.7 * kx, br * 0.42, 0, 0, TAU); c.fill(); c.fillStyle = '#d3d9ea'; c.beginPath(); c.arc(bx, by, br, 0, TAU); c.fill(); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(bx + br * 0.14, by - br * 0.14, br * 0.8, 0, TAU); c.fill(); }
+    else { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x + rx * 0.34, y + ry * 0.75, rx * 0.4, Math.PI, TAU); c.fill(); } // 홀컵에 떨어진 공
+    c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 0.9; c.beginPath(); c.ellipse(x, y, rx, ry, 0, Math.PI, TAU); c.stroke();
+    c.lineCap = 'butt'; c.strokeStyle = '#fdfaf0'; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - ph); c.stroke();
+    c.strokeStyle = 'rgba(104,112,160,.55)'; c.lineWidth = lw * 0.4; c.beginPath(); c.moveTo(x - lw * 0.3, y); c.lineTo(x - lw * 0.3, y - ph); c.stroke();
+    drawFlag(c, x, y - ph + 1, fw, fh, -1, wv, 0);
+    c.fillStyle = '#ffd98a'; c.beginPath(); c.arc(x, y - ph, lw * 0.95, 0, TAU); c.fill();
+  }
+  // 장면의 골퍼: 따로 그려 두었다가 ① 한 색으로 물들여 땅에 눕힌 그림자 ② 본 그림 차례로 얹는다. back·front = 골퍼 뒤·앞에 그리는 소품(골퍼 단위 좌표)
+  function sceneGolfer(c, p, x, y, sc, g, fx, res, cvs, shc, kx, ky, back, front) {
+    const q = v => Math.ceil(v * res) / res, bw = q(236 * sc), bh = q(262 * sc), ox = q(112 * sc), oy = q(250 * sc), [gc, gs] = mk(bw, bh, res), [hc, hs] = mk(bw, bh, res), lw = clamp(1.2 / sc, 1.15, 2.3);
+    cvs.push(gc, hc); x = Math.round(x * res) / res; y = Math.round(y * res) / res;
+    const prop = fn => { if (fn) { gs.save(); gs.translate(ox, oy); gs.scale(sc, sc); gs.lineJoin = gs.lineCap = 'round'; gs.strokeStyle = INK; gs.lineWidth = lw; fn(gs, lw); gs.restore(); } };
+    prop(back); drawGolfer(gs, p, 'putter', ox, oy, sc, g, fx); prop(front);
+    hs.setTransform(1, 0, 0, 1, 0, 0); hs.drawImage(gc, 0, 0); hs.globalCompositeOperation = 'source-in'; hs.fillStyle = shc; hs.fillRect(0, 0, hc.width, hc.height);
+    c.save(); c.transform(1, 0, kx, -ky, x, y); c.globalAlpha = 0.3; c.drawImage(hc, -ox, -oy, bw, bh); c.restore();
+    c.drawImage(gc, x - ox, y - oy, bw, bh);
+  }
+  const sceneKeep = [];
+  function scenePaint(c, W, H, kind, tone, g, hi, comp, mn, res, cvs, hd) {
+    const intro = kind === 'intro', round = kind === 'round', A = Object.assign(sceneOpt(hi), { sw: W, comp }), hs = heroSide(hi); // hs = 가까이 선 큰 것(나무·등대)이 놓이는 쪽
+    const big = tone === 'great' || tone === 'win', M0 = MOODS[mn], seed = (hi < 0 ? 40 : hi) * 7919 + (comp ? 4001 : 17), rnd = rng(seed + 31 + kind.length * 7 + tone.length);
+    // 해는 큰 나무·등대의 반대쪽 위에. 대회 날은 하늘·바다 색을 조금 더 짙게, 18홀을 잘 마친 날은 빛을 더 환하게(아쉬운 날은 차분하게)
+    const M = Object.assign({}, M0, { sun: [hs > 0 ? 0.66 : M0.sun[0], M0.sun[1]] }, comp ? { sky: M0.sky.map((v, i) => (i < 3 ? satc(v, 0.22) : v)), sea: M0.sea.map(v => satc(v, 0.16)) } : null,
+      round && big ? { glow: M0.glow * 1.15, rays: 1 } : round && tone === 'over' ? { glow: M0.glow * 0.8, sat: (M0.sat || 0) - 0.1 } : null);
+    // 세로 배치: 땅의 먼 끝(gb)은 화면 높이의 76%(홀 소개는 60%: 땅을 더 넓게 내려다본다), 풍경의 크기는 u
+    // 홀 결과의 카메라는 홀에 따라 바뀐다(늘 같은 전신 그림이 아니게): cam 1 = 버디 이상의 짝수 번째 홀은 허리 위로 바짝 당긴 그림(얼굴이 두 배로 크다), cam 2 = 보기 이상의 홀수 번째 홀은 멀찍이 물러난 그림(작은 골퍼, 긴 그림자, 홀컵을 지나친 공)
+    const cam = kind === 'holeout' && hi >= 0 ? (tone === 'great' && hi % 2 === 0 ? 1 : tone === 'over' && hi % 2 === 1 ? 2 : 0) : 0;
+    const u = H / (intro ? 184 : 205), gx0 = W * (0.5 + (intro ? 0 : kind === 'holeout' ? -hs * 0.05 : hs * 0.03)), gx = cam === 1 ? W * (0.5 + hs * 0.1) : gx0;
+    const { L, P } = paintStill(c, W, H, H * (intro ? 0.6 : 0.76) + 26 * u, M, seed, { A, Hv: 211 * u, comp, hero: clamp(gx0 / W - hs * 0.1, 0.12, 0.88), cl: { res: Math.min(res, 2), sunX: M.sun[0] * W } });
+    const gb = L.gb, bd = H - gb, hero = paintHero(A.type, u, P, M, rng(seed + 8), W, Math.min(res, 2), cvs), kx = (0.5 + M.wm * 2.6) * (cam === 2 ? 1.5 : 1), ky = 0.17 - M.wm * 0.1, shc = P.sh('#17344a');
+    c.drawImage(hero.cv, intro && hs < 0 && A.type !== 'dunes' ? W - hero.w * 0.6 : hero.x, gb + 5 * u - hero.dy, hero.w, hero.h); // 홀 소개는 큰 나무를 오른쪽 가장자리로(왼쪽 아래는 글자 자리). 모래 둔덕은 왼쪽 끝이 화면 밖으로 이어지는 모양이라 제자리에
+    const look = lookFor(g, M), fx = { look }, sx = M.sun[0] * W, sy = M.sun[1] * H, bl = c.createRadialGradient(sx, sy, 0, sx, sy, W * 0.6);
+    bl.addColorStop(0, rgba(M.sunC, 0.16 + 0.3 * M.wm)); bl.addColorStop(1, rgba(M.warm, 0)); c.fillStyle = bl; c.fillRect(0, 0, W, H); // 해 주변의 따뜻한 번짐(배경 위에만)
+    const stars = list => { c.lineWidth = 0.7; c.strokeStyle = 'rgba(74,45,34,.5)'; for (const [x, y, r, col] of list) { c.fillStyle = col || '#ffffff'; c.beginPath(); star(c, x, y, r); c.fill(); c.stroke(); } };
+    const streaks = (x, y, R) => { // 셀풍 빛줄기: 골퍼 뒤에서 위로 퍼지는 가는 쐐기
+      for (let i = 0; i < 9; i++) {
+        const a = -Math.PI * (0.05 + 0.9 * (i + rnd() * 0.7) / 9), w = 0.018 + rnd() * 0.04, r0 = R * (0.3 + rnd() * 0.12), r1 = R * (0.85 + rnd() * 0.5), lg = c.createLinearGradient(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+        lg.addColorStop(0, 'rgba(255,255,236,0)'); lg.addColorStop(0.22, 'rgba(255,255,236,.5)'); lg.addColorStop(1, 'rgba(255,255,236,0)');
+        c.fillStyle = lg; c.beginPath(); c.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); c.lineTo(x + Math.cos(a - w) * r1, y + Math.sin(a - w) * r1); c.lineTo(x + Math.cos(a + w) * r1, y + Math.sin(a + w) * r1); c.fill();
+      }
+    };
+    const flecks = (n, cols, top, bot) => { for (let i = 0; i < n; i++) { const s = (1.1 + rnd() * 2.2) * u; c.save(); c.translate(rnd() * W, H * lerp(top, bot, rnd())); c.rotate(rnd() * TAU); c.globalAlpha = 0.5 + rnd() * 0.5; c.fillStyle = cols[rnd() * cols.length | 0]; c.beginPath(); c.ellipse(0, 0, s, s * (0.35 + rnd() * 0.3), 0, 0, TAU); c.fill(); c.restore(); } }; // 꽃잎·색종이
+    if (intro) { // 티에서 바라본 그 홀(골퍼는 작게). 앞 풍경은 홀마다 다르다(hd — golf.js가 넘긴 홀 정보에서):
+      // 파 3은 페어웨이 없이 가깝고 큰 그린(물을 넘기는 홀은 앞에 연못)과 발밑의 티 마커, 파 4는 한 번 굽은 페어웨이, 파 5는 멀리 작은 그린까지 두 번 굽은 페어웨이와 옆 벙커.
+      // 굽는 쪽은 핀이 치우친 쪽, 그린 둘레 벙커는 그 홀의 벙커가 놓인 쪽, 물은 물이 있는 쪽. 왼쪽 아래(글자 자리)는 늘 비워 둔다
+      paintTurf(c, W, H, L, P, 'rough', rnd);
+      const sc = H * 0.2 / 182, Pg = posesFor('driver', g), par = hd.par, lr = hd.lr, el = (x, y, a, b) => { c.beginPath(); c.ellipse(x, y, a, b, 0, 0, TAU); c.fill(); };
+      const pond = (x, y, rx, ry) => { // 연못: 먼 둑의 그늘 → 하늘빛 물 → 구름 비침·잔물결 → 가까운 물가의 밝은 테와 갈대
+        c.fillStyle = P.nearLo; el(x, y - ry * 0.2, rx * 1.03, ry * 1.08);
+        const wg = c.createLinearGradient(0, y - ry, 0, y + ry); wg.addColorStop(0, mixc(M.sky[2], M.sea[2], 0.5)); wg.addColorStop(1, mixc(M.sky[1], M.sea[0], 0.55)); c.fillStyle = wg; el(x, y, rx, ry);
+        c.fillStyle = 'rgba(255,255,255,.24)'; el(x - rx * 0.28, y - ry * 0.18, rx * 0.34, ry * 0.24); el(x + rx * 0.3, y + ry * 0.3, rx * 0.22, ry * 0.16);
+        c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = Math.max(0.8, 0.7 * u); c.lineCap = 'round'; c.beginPath(); for (const [fx2, fy2, l] of [[-0.5, 0.35, 0.16], [0.15, -0.3, 0.2], [0.45, 0.1, 0.12]]) { c.moveTo(x + rx * (fx2 - l), y + ry * fy2); c.lineTo(x + rx * (fx2 + l), y + ry * fy2); } c.stroke();
+        c.strokeStyle = rgba(P.nearHi, 0.7); c.lineWidth = Math.max(0.9, u); c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke();
+        c.strokeStyle = rgba(mixc(P.nearHi, '#e8f0a0', 0.4), 0.9); c.lineWidth = Math.max(0.8, 0.8 * u); c.beginPath(); for (let i = 0; i < 9; i++) { const sd = i < 5 ? -1 : 1, rx2 = x + sd * rx * (0.74 + 0.05 * (i % 5)) , ry2 = y + ry * (0.7 - 0.12 * (i % 3)), l = (3.5 + (i * 7 % 4)) * u; c.moveTo(rx2, ry2); c.lineTo(rx2 + sd * l * 0.2 + l * 0.15, ry2 - l); } c.stroke();
+      };
+      let ax, ay;
+      if (par === 3) {
+        const gxx = W * (0.57 + 0.03 * lr), gy = gb + bd * 0.31, gry = Math.max(3, bd * 0.105);
+        ax = W * 0.77; ay = gb + bd * 0.87;
+        c.fillStyle = rgba(P.ground.fairway[0], 0.5); c.beginPath(); c.moveTo(ax - 9 * u, ay); c.quadraticCurveTo(lerp(ax, gxx, 0.5) + lr * W * 0.05, lerp(ay, gy, 0.55), gxx + gry * 0.6, gy + gry); c.lineTo(gxx - gry * 0.4, gy + gry); c.quadraticCurveTo(lerp(ax, gxx, 0.5) + lr * W * 0.05 - 9 * u, lerp(ay, gy, 0.5), ax - 26 * u, ay); c.fill(); // 그린까지 깎아 놓은 걸음 길
+        farGreen(c, W, H, u, P, rnd, gxx, gy, gry, ax, W * 0.05, H * 0.25, { nrib: 1, bk: hd.bk });
+        if (hd.pond) pond(W * (0.6 + 0.02 * lr), gb + bd * 0.6, W * 0.19, bd * 0.1);
+        c.fillStyle = P.nearLo; el(ax - 5 * u, ay + 2.4 * u, 43 * u, 8 * u); c.fillStyle = P.ground.tee ? P.ground.tee[0] : P.ground.fairway[0]; el(ax - 4 * u, ay + 1.2 * u, 42 * u, 7.6 * u); // 티잉 구역
+        for (const s of [-1, 1]) { const mx = ax - 4 * u + s * 30 * u, my = ay + 1.5 * u + s * 1.5 * u, r = 2.5 * u; c.fillStyle = P.shadow; el(mx - r * kx * 1.6, my + r * 0.5, r * 1.5 * kx, r * 0.45); c.fillStyle = g === 'f' ? '#c2463f' : '#c3cae6'; el(mx, my - r * 0.6, r, r); c.fillStyle = g === 'f' ? '#ff6b57' : '#ffffff'; el(mx + r * 0.15, my - r * 0.75, r * 0.78, r * 0.78); } // 티 마커 둘
+      } else {
+        const five = par >= 5, gxx = W * (0.6 + 0.035 * lr), gy = gb + bd * (five ? 0.105 : 0.17), gry = Math.max(five ? 2 : 2.5, bd * (five ? 0.058 : 0.085)), o = hd.raw ? { bend: five ? lr * 0.9 : lr, s2: five, bk: hd.bk, fb: hd.fb } : {};
+        const fw = farGreen(c, W, H, u, P, rnd, gxx, gy, gry, W * 0.73, W * 0.22, H * (five ? 0.155 : 0.2), o);
+        if (hd.pond) { const [x, y, w] = fw(hd.pond > 1 ? 0.86 : 0.6); hd.pond > 1 ? pond(x + w * 0.2, y + w * 0.06, w * 2.3, Math.max(2.5 * u, w * 0.4)) : pond(x + hd.pond * w * 1.75, y - w * 0.04, w * 0.95, Math.max(2.5 * u, w * 0.2)); }
+        [ax, ay] = fw(0.13);
+      }
+      if (M.wm > 0.05) { const wg = c.createLinearGradient(W, gb, 0, H); wg.addColorStop(0, rgba(M.warm, M.wm * 0.8)); wg.addColorStop(1, rgba(M.warm, M.wm * 0.32)); c.fillStyle = wg; c.fillRect(0, gb - u, W, H - gb + u); } // 금빛·노을 홀은 앞의 풀밭에도 따뜻한 빛을 얹는다(하늘만 물들지 않게)
+      c.fillStyle = P.shadow; c.beginPath(); c.ellipse(ax - 60 * sc * kx, ay + 2 * sc, 78 * sc * kx, 5 * sc, 0, 0, TAU); c.fill();
+      drawGolfer(c, Pg.addr, 'driver', ax, ay, sc, g, fx);
+    } else {
+      sceneGreen(c, W, H, L, P, rnd, hs);
+      const sc = H * (round ? 0.52 : cam === 1 ? 1.16 : cam === 2 ? 0.47 : 0.58) / 168, fy = cam === 1 ? H + 82 * sc : gb + bd * (round ? 0.42 : cam === 2 ? 0.5 : 0.56), SP = posesFor('putter', g, SB), wv = seed % 7;
+      let p, back = null, front = null;
+      if (kind === 'comp') {
+        // 순위판(글자 없이 칸과 줄만) → 풍선 → 머리 위를 가로지르는 깃발 줄
+        const bx = W * (0.5 - hs * 0.31), bw = W * 0.2, bh = H * 0.25, by = gb + bd * 0.04 - H * 0.07, r = H * 0.036;
+        c.fillStyle = P.shadow; c.beginPath(); c.ellipse(bx - bw * 0.5 * kx, gb + bd * 0.07, bw * 0.75, bd * 0.035, 0, 0, TAU); c.fill();
+        c.fillStyle = '#5a4a56'; c.fillRect(bx - bw * 0.4, by - 1, bw * 0.055, H * 0.075); c.fillRect(bx + bw * 0.345, by - 1, bw * 0.055, H * 0.075);
+        c.fillStyle = '#2f3a66'; c.beginPath(); c.roundRect(bx - bw / 2, by - bh, bw, bh, 2 * u); c.fill();
+        c.fillStyle = P.lit('#fffdf4'); c.fillRect(bx - bw * 0.46, by - bh * 0.76, bw * 0.92, bh * 0.7); c.fillStyle = '#ff6b57'; c.fillRect(bx - bw * 0.46, by - bh * 0.94, bw * 0.92, bh * 0.14);
+        for (let i = 0; i < 4; i++) { const y = by - bh * (0.66 - i * 0.16); c.fillStyle = i ? 'rgba(58,68,104,.5)' : LIME; c.fillRect(bx - bw * 0.4, y, bw * (0.46 - (i * 5 % 3) * 0.06), bh * 0.07); c.fillStyle = ['#ff6b57', '#3a4468', '#3a4468', '#8fd0ff'][i]; c.fillRect(bx + bw * 0.24, y, bw * 0.14, bh * 0.07); }
+        c.fillStyle = 'rgba(60,50,110,.2)'; c.fillRect(bx - bw / 2, by - bh, bw * 0.24, bh);
+        for (const [dx, dy, k, col] of [[-0.9, -0.3, 0.86, '#ffd166'], [0.85, -0.75, 0.9, LIME], [0, 0, 1, '#ff6b57']]) { // 풍선 셋
+          const x = bx + hs * bw * 0.5 + dx * r * 1.1 + hs * r, y = by - bh - r * 3.6 + dy * r * 1.3;
+          c.strokeStyle = 'rgba(255,253,244,.8)'; c.lineWidth = 0.5 * u; c.beginPath(); c.moveTo(x, y + r * k * 1.2); c.quadraticCurveTo(x - dx * r * 0.5, y + r * 2.6, bx + hs * bw * 0.48, by - bh); c.stroke();
+          c.fillStyle = col; c.beginPath(); c.ellipse(x, y, r * k, r * k * 1.2, dx * 0.16, 0, TAU); c.fill(); c.beginPath(); c.moveTo(x, y + r * k * 1.1); c.lineTo(x - r * 0.22, y + r * k * 1.45); c.lineTo(x + r * 0.22, y + r * k * 1.45); c.fill();
+          c.fillStyle = 'rgba(60,50,110,.2)'; c.beginPath(); c.ellipse(x - r * k * 0.3, y + r * k * 0.2, r * k * 0.68, r * k * 0.96, 0.3, 1.2, 4.2); c.fill(); c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.ellipse(x + r * k * 0.36, y - r * k * 0.5, r * k * 0.18, r * k * 0.32, 0.5, 0, TAU); c.fill();
+        }
+        bunting(c, -W * 0.03, H * 0.05, W * 1.03, H * 0.01, H * 0.13, 17, H * 0.055);
+        if (tone === 'win') { p = SP.hoist; fx.noClub = 1; back = (s, lw) => { s.translate((p.G[0] + p.HT[0]) / 2 - 28.8, p.G[1] - 45); s.scale(0.9, 0.9); trophy(s, lw / 0.9); }; }
+        else if (tone === 'lose') { p = SP.oops; fx.wry = 1; }
+        else { p = norm(SP.pump); p.smile = 0.45; fx.effort = 0.55; }
+      } else if (round) {
+        scenePin(c, W * (0.5 - hs * 0.27), gb + bd * 0.86, H * 0.84, P, kx, ky, wv);
+        p = norm(tone === 'over' ? SP.hold : SP.wave); if (tone === 'par') p.smile = 0.45; if (tone === 'over') p.turn = hs > 0 ? 0 : 0.5;
+        // 등에 멘 가방: 왼 어깨 위로 솟은 입구와 클럽(덮개 씌운 우드 하나, 아이언 둘), 반대쪽 허리 아래로 내려온 밑동. 가슴을 가로지르는 끈은 골퍼 위에
+        const T = add(p.SL, [17, -27]), Bm = add(p.HR, [-9, 13]), d = [(T[0] - Bm[0]) / 102, (T[1] - Bm[1]) / 102], n = [-d[1], d[0]];
+        back = (s, lw) => {
+          for (const [o, l, r, col] of [[-5.5, 12, 2.5, '#eef1f7'], [5.5, 8, 2.5, '#d5dae6'], [0, 19, 5.4, LIME]]) { const a = add(T, n, o), b = add(a, d, l); tube(s, [a, b], [0.9, 0.9], '#9aa3bd', lw); tube(s, [b, add(b, [r * 0.8, -r * 0.3])], [r, r * 0.86], col, lw); }
+          tube(s, [T, Bm], [10, 9.5], look.bot[0], lw); tube(s, [add(T, n, 4.5), add(Bm, n, 4.5)], [5, 4.6], look.bot[1], 0); tube(s, [add(T, d, -7), add(T, d, -12)], [10, 10], LIME, 0, 0); tube(s, [add(T, d, 1), add(T, d, -2.2)], [10.9, 10.9], look.white[0], lw, 0);
+        };
+        front = s => { const a = add(p.SL, [-2.5, -6]), b = add(p.HR, [-3.5, -13]); s.strokeStyle = INK2; s.lineWidth = 3.6; s.lineCap = 'butt'; s.beginPath(); s.moveTo(a[0], a[1]); if (tone === 'over') { s.lineTo(p.HT[0] + 3.4, p.HT[1] - 4.6); s.moveTo(p.HT[0] - 3.6, p.HT[1] + 4.4); } s.lineTo(b[0], b[1]); s.stroke(); };
+      } else {
+        scenePin(c, W * (0.5 - hs * (cam === 2 ? 0.25 : 0.3)), gb + bd * (cam === 2 ? 0.62 : 0.46), H * (cam === 2 ? 0.6 : 0.72), P, kx, ky, wv, cam === 2);
+        p = norm(tone === 'great' ? (cam === 1 ? SP.pump : SP.leap) : tone === 'over' ? SP.sad : SP.nod); if (tone === 'par' && hs < 0) p.turn = 0.3;
+        if (p.AL[1] < -15) { fx.hem = -3; fx.pony = [[-9, -4], [-18, -1], [-24, 8]].map(v => add(ponyAnchor(p, headTilt(p)), v)); } // 뛰어오르면 포니테일과 옷자락이 따라 뜬다
+      }
+      const hx = gx + p.H[0] * sc, hy = fy + p.H[1] * sc, k = sc / 0.6;
+      if (big) { const rg = c.createRadialGradient(gx, fy - 110 * sc, 0, gx, fy - 110 * sc, H * 0.62); rg.addColorStop(0, 'rgba(255,255,230,.42)'); rg.addColorStop(1, 'rgba(255,255,230,0)'); c.fillStyle = rg; c.fillRect(0, 0, W, H); streaks(gx, fy - 100 * sc, H * 0.75); }
+      sceneGolfer(c, p, gx, fy, sc, g, fx, res, cvs, shc, kx, ky, back, front);
+      if (big) { stars([[hx - 52 * sc, hy - 20 * sc, 7 * k], [hx + 58 * sc, hy - 34 * sc, 5.4 * k, '#f1ffae'], [hx - 70 * sc, hy + 44 * sc, 4 * k, '#f1ffae'], [hx + 66 * sc, hy + 30 * sc, 3.4 * k], [hx + 18 * sc, hy - 70 * sc, 3 * k]]); flecks(round || comp ? 46 : 14, round ? ['#ffd9e2', '#fff3f6', '#ffb7c8', '#fff0b8'] : ['#cdf24a', '#ff8a78', '#8fd0ff', '#ffd59a', '#ffffff'], 0.02, round || comp ? 0.9 : 0.5); }
+      else if (tone === 'first') stars([[hx - 46 * sc, hy - 26 * sc, 4.6 * k], [hx + 50 * sc, hy - 8 * sc, 3.4 * k, '#f1ffae']]);
+      else if (tone === 'over' && !round) droop(c, hx, hy, sc);
+    }
+    // 마감: 가장자리를 차갑게 어둡게(종이 결은 화가 함수들이 이미 얹었다). 홀 소개는 왼쪽 아래(글자 자리)를 더 어둡고 차분하게
+    const vg = c.createRadialGradient(W * 0.55, H * 0.42, H * 0.5, W * 0.5, H * 0.5, W * 0.76); vg.addColorStop(0, 'rgba(22,28,70,0)'); vg.addColorStop(1, 'rgba(22,28,70,.2)'); c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    if (intro) {
+      const dg = c.createRadialGradient(0, 0, 0, 0, 0, 1); dg.addColorStop(0, 'rgba(10,16,40,.84)'); dg.addColorStop(0.55, 'rgba(10,16,40,.6)'); dg.addColorStop(1, 'rgba(10,16,40,0)');
+      c.save(); c.translate(0, H); c.scale(W * 0.78, H * 0.7); c.fillStyle = dg; c.fillRect(0, -1, 1, 1); c.restore();
+      const lg = c.createLinearGradient(0, H * 0.62, 0, H); lg.addColorStop(0, 'rgba(10,16,40,0)'); lg.addColorStop(1, 'rgba(10,16,40,.3)'); c.fillStyle = lg; c.fillRect(0, 0, W, H);
+    }
+  }
+  function paintScene(cv, spec) {
+    let oc = null; const cvs = [], o = spec || {};
+    try {
+      if (!cv || !cv.getContext) return false;
+      const r = cv.getBoundingClientRect(), W = r.width, H = r.height; if (!(W >= 2) || !(H >= 2)) return false;
+      const dpr = capRatio(W, H, clamp(window.devicePixelRatio || 1, 1, 3)), bw = Math.round(W * dpr), bh = Math.round(H * dpr), has = (a, v) => a.indexOf(v) >= 0;
+      const kind = has(['round', 'comp', 'intro'], o.kind) ? o.kind : 'holeout', comp = kind === 'comp' || !!o.comp, g = o.gender === 'f' ? 'f' : 'm';
+      const tone = kind === 'intro' ? '' : kind === 'comp' ? (has(['win', 'lose', 'first'], o.tone) ? o.tone : 'even') : has(['great', 'over'], o.tone) ? o.tone : 'par';
+      const hi = holeIx(o.hole) < 0 && kind === 'round' ? 17 : holeIx(o.hole), mi = o.mood === '' ? -1 : holeIx(o.mood); // 18홀을 마친 장면은 마지막 홀의 풍경에 노을빛(mood를 주면 그 분위기)
+      const mn = typeof o.mood === 'string' && MOODS.hasOwnProperty(o.mood) ? o.mood : mi >= 0 ? HOLE_MOOD[mi] : kind === 'round' ? 'dusk' : HOLE_MOOD[hi] || 'noon';
+      // 홀 소개의 앞 풍경을 정하는 홀 정보(spec.h — golf.js의 홀: par · len · dx · bk · wt). 없거나 이상하면 예전 구도(파 4, 오른쪽으로 굽음, 왼쪽 앞 벙커 하나)
+      const hh = kind === 'intro' && o.h && typeof o.h === 'object' ? o.h : null, hl = hh && +hh.len > 0 ? +hh.len : 0, hdx = hh ? +hh.dx || 0 : 0, arr = a => (Array.isArray(a) ? a.filter(v => Array.isArray(v) && v.every(Number.isFinite)) : []);
+      const hd = { raw: !!hl, par: hl && hh.par >= 3 && hh.par <= 5 ? Math.round(hh.par) : 4, lr: hdx > 0 ? 1 : hdx < 0 ? -1 : hl && hi % 2 ? -1 : 1, bk: undefined, fb: [], pond: 0 };
+      if (hl) {
+        const bk = arr(hh.bk), wt = arr(hh.wt).filter(v => v.length >= 4), nearG = bk.filter(b => b[1] > hl - 45), w = wt[0];
+        hd.bk = [...new Set(nearG.map(b => (Math.abs(b[0] - hdx) < 4 ? 0 : b[0] < hdx ? -1 : 1)))].slice(0, 3);
+        hd.fb = bk.filter(b => b[1] <= hl - 45).slice(0, 2).map((b, k) => [0.5 + k * 0.2, b[0] < hdx * b[1] / hl ? -1 : 1]);
+        if (w) { const mx = (w[0] + w[1]) / 2 - hdx * ((w[2] + w[3]) / 2) / hl; hd.pond = hd.par === 3 || (w[0] < 0 && w[1] > 0 && Math.abs(mx) < 12) ? 2 : mx < 0 ? -1 : 1; } // 2 = 가로지르는 물, ±1 = 옆의 물
+      }
+      const key = [kind, tone, g, hi, comp ? 1 : 0, mn, bw, bh, hd.raw ? [hd.par, hd.lr, hd.bk.join(''), hd.fb.join(''), hd.pond].join('.') : ''].join('|'), i = sceneKeep.findIndex(m => m.key === key); let e = i < 0 ? null : sceneKeep.splice(i, 1)[0];
+      if (!e) {
+        oc = document.createElement('canvas'); oc.width = bw; oc.height = bh; const s = oc.getContext('2d'); if (!s) throw new Error('canvas');
+        s.scale(bw / W, bh / H); scenePaint(s, W, H, kind, tone, g, hi, comp, mn, dpr, cvs, hd); e = { key, cv: oc }; oc = null;
+      }
+      sceneKeep.unshift(e); while (sceneKeep.length > 2) { const old = sceneKeep.pop(); old.cv.width = old.cv.height = 0; }
+      setBitmap(cv, bw, bh, r);
+      const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.drawImage(e.cv, 0, 0);
+      return true;
+    } catch (err) { dbg(err); if (oc) oc.width = oc.height = 0; return false; }
+    finally { for (const t of cvs) t.width = t.height = 0; } // 그리는 동안만 쓴 작은 캔버스(큰 나무·골퍼)는 바로 돌려준다
+  }
+
+  /* ================================================================
+     작은 아이콘(paintIcon): 24~64px, 투명 바탕. 64칸 안에 그려 크기에 맞춰 줄인다. 갈색 선 + 바탕색 + 그늘 한 톤(빛은 오른쪽 위)
+     클럽(driver · iron · wedge · putter)은 머리를 크게, 샤프트가 오른쪽 위로 뻗게 비스듬히. level 0~4 맨 쇠·나무, 5~9 라임 띠, 10 금테와 반짝임
+     그 밖: coin 코인 · ball 공 · flag 깃발 · trophy 우승컵
+     ================================================================ */
+  const GOLD = '#ffd24a', STEEL = ['#eef1f7', '#a9b2cb'];
+  function clubIcon(c, kind, lv, lw) {
+    const acc = lv >= 10 ? GOLD : lv >= 5 ? LIME : null, wood = kind === 'driver', P = new Path2D(), ln = (x0, y0, x1, y1, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+    c.save(); c.translate(wood ? 37 : 36.5, wood ? 28.5 : 27.5); c.rotate(0.62);
+    // 샤프트 → 띠(레벨 5부터) → 머리. 이 안에서는 샤프트가 곧게 선 좌표라 빛이 바로 위에서 온다
+    ln(10, -22, 10, 4, 3.6 + lw * 2, INK); ln(10, -22, 10, 4, 3.6, wood ? '#7682ab' : STEEL[0]); ln(8.9, -21.5, 8.9, 4, 1.2, wood ? '#4d5779' : STEEL[1]); // 샤프트는 칸 안에서 둥글게 끝난다
+    c.lineCap = 'butt'; if (acc) { ln(10, -17.5, 10, -10.5, 5.2 + lw * 2, INK); ln(10, -17.5, 10, -10.5, 5.2, acc); }
+    c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = lw;
+    const trim = () => { if (lv >= 10) { c.strokeStyle = GOLD; c.lineWidth = lw + 3.4; c.stroke(P); c.strokeStyle = INK; c.lineWidth = lw; } }; // 금테: 선 안쪽을 따라
+    if (wood) {
+      P.moveTo(13, 1); P.bezierCurveTo(16, 14, 9, 28, -6, 28); P.bezierCurveTo(-20, 28, -27, 18, -25, 8); P.bezierCurveTo(-23, -1, -9, -4, 3, -2); P.quadraticCurveTo(10, -1.5, 13, 1); P.closePath();
+      celp(c, P, '#cf8f55', '#9a5c33', 0, -4.5, () => {
+        c.strokeStyle = 'rgba(122,70,38,.5)'; c.lineWidth = 1.1; c.beginPath(); c.ellipse(-6, 13, 12, 7.5, 0, 0.3, 2.9); c.ellipse(-6, 13, 6.5, 3.6, 0, 0.2, 3); c.stroke(); // 나뭇결
+        c.fillStyle = '#f6cf9f'; c.beginPath(); c.ellipse(-5, 3.4, 10, 2.3, -0.06, 0, TAU); c.fill();
+        if (acc) { c.fillStyle = acc; c.fillRect(-30, 15.5, 50, 4.6); c.fillStyle = 'rgba(74,45,34,.22)'; c.fillRect(-30, 19, 50, 1.1); }
+        c.fillStyle = '#e4e8f2'; c.fillRect(8.6, 1, 6, 22); c.fillStyle = 'rgba(74,45,34,.3)'; c.fillRect(8, 1, 0.9, 24); // 페이스의 쇠판
+        trim(); c.strokeStyle = INK; c.lineWidth = lw;
+      });
+    } else if (kind === 'putter') {
+      c.lineJoin = 'miter'; for (const [w, col] of [[3.6 + lw * 2, INK], [3.6, STEEL[0]]]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(10, 2); c.lineTo(10, 6.5); c.lineTo(3, 6.5); c.lineTo(3, 12); c.stroke(); } // 꺾인 목
+      c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = lw; P.roundRect(-26, 11, 42, 17, 4.8);
+      celp(c, P, STEEL[0], STEEL[1], 0, -4.6, () => { c.fillStyle = '#8791ad'; c.beginPath(); c.roundRect(-21, 12.4, 32, 5.2, 2.2); c.fill(); c.fillStyle = acc || '#ffffff'; c.fillRect(-6.8, 11, 3.4, 10.5); if (acc) { c.fillStyle = acc; c.fillRect(-26, 23.4, 42, 2); } trim(); });
+    } else {
+      const wd = kind === 'wedge';
+      if (wd) { c.translate(10, 0); c.rotate(0.3); c.scale(0.92, 0.92); c.translate(-10, 0); } // 웨지는 페이스를 더 눕힌다(아이언과 한눈에 갈리게). 넓고 둥근 밑바닥에는 모래 빛 띠, 앞날에서는 모래알이 튄다
+      if (wd) { P.moveTo(6, -6); P.lineTo(14, -6); P.lineTo(15.5, 11); P.quadraticCurveTo(16.5, 25, 6, 27); P.lineTo(-14, 30); P.quadraticCurveTo(-30, 31, -29, 15); P.lineTo(-26.5, -3); P.quadraticCurveTo(-24.5, -11, -17, -7.5); P.lineTo(6, 5); P.closePath(); }
+      else { P.moveTo(6.5, -6); P.lineTo(13.5, -6); P.lineTo(14.5, 9); P.quadraticCurveTo(15, 18.5, 7, 19.5); P.lineTo(-17, 22); P.quadraticCurveTo(-26.5, 22.5, -26, 15); P.lineTo(-24, 2); P.quadraticCurveTo(-23, -4, -17.5, -2); P.lineTo(6.5, 6); P.closePath(); } // 아이언: 곧게 선 얇은 날
+      celp(c, P, STEEL[0], STEEL[1], 0, wd ? -6 : -4, () => {
+        c.strokeStyle = '#8791ad'; c.lineWidth = 1.15; c.beginPath(); for (let i = 0, n = wd ? 5 : 4; i < n; i++) { const y = (wd ? 3 : 7.5) + i * 4; c.moveTo(wd ? -23 : -21, y + 1.6); c.lineTo(3.5, y); } c.stroke(); // 페이스의 홈
+        if (wd) { c.fillStyle = '#e8c98e'; c.beginPath(); c.moveTo(-32, 23.5); c.quadraticCurveTo(-6, 22, 18, 17.5); c.lineTo(18, 36); c.lineTo(-32, 36); c.fill(); c.strokeStyle = 'rgba(74,45,34,.28)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-32, 23.5); c.quadraticCurveTo(-6, 22, 18, 17.5); c.stroke(); } // 밑바닥의 모래 빛 띠
+        if (acc) { c.fillStyle = acc; c.fillRect(4, -4.2, 12, 3.6); c.beginPath(); c.arc(8.6, wd ? 14 : 14, 2.5, 0, TAU); c.fill(); }
+        c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.moveTo(-22, wd ? -5 : 0); c.lineTo(-12, wd ? -1 : 3); c.lineTo(-13, wd ? 2 : 5.4); c.lineTo(-23, wd ? -1 : 3); c.fill();
+        trim();
+      });
+    }
+    c.restore();
+    if (kind === 'wedge') { c.fillStyle = '#f1d9a6'; c.strokeStyle = INK; c.lineWidth = lw * 0.7; for (const [x, y, r] of [[8.5, 50.5, 3], [16.5, 57.5, 2.4], [5.5, 59, 2]]) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.stroke(); } } // 튀는 모래알 셋
+    if (lv >= 10) { c.fillStyle = '#fffbe0'; c.strokeStyle = INK; c.lineWidth = lw * 0.6; c.beginPath(); star(c, 14.5, 15.5, 9); c.fill(); c.stroke(); c.fillStyle = '#ffffff'; c.beginPath(); star(c, 50, 53, 4.6); c.fill(); c.stroke(); }
+  }
+  const ICONS = {
+    trophy: (c, lv, lw) => trophy(c, lw),
+    coin: c => {
+      const P = new Path2D(), Q = new Path2D(); Q.arc(30.6, 35.4, 23, 0, TAU); c.fillStyle = '#b6701c'; c.fill(Q); c.stroke(Q); P.arc(33, 32, 23, 0, TAU); // 두께 → 앞면
+      celp(c, P, GOLD, '#e8a422', 3.2, -3.2, () => {
+        c.strokeStyle = '#e09a22'; c.lineWidth = 2.2; c.beginPath(); c.arc(33, 32, 16.6, 0, TAU); c.stroke();
+        c.fillStyle = '#c98a1c'; c.beginPath(); star(c, 32.2, 33, 11.5); c.fill(); c.fillStyle = '#fff3a8'; c.beginPath(); star(c, 33, 32, 11.5); c.fill();
+        c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 2.4; c.beginPath(); c.arc(33, 32, 20, -1.25, -0.4); c.stroke();
+      });
+    },
+    ball: c => {
+      const P = new Path2D(); P.arc(32, 32, 23, 0, TAU);
+      celp(c, P, '#ffffff', '#cdd4ea', 5.5, -5.5, () => {
+        c.fillStyle = 'rgba(112,124,170,.5)'; c.beginPath(); for (const [x, y] of [[23, 22], [32, 19], [41, 23], [18, 31], [27, 29.5], [36.5, 30], [45.5, 33], [22, 40], [31.5, 39.5], [41, 42], [28, 48.5], [37.5, 50]]) { c.moveTo(x + 2, y); c.arc(x, y, 2, 0, TAU); } c.fill();
+        c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(41, 17.5, 5.5, 3.2, 0.6, 0, TAU); c.fill();
+      });
+    },
+    flag: (c, lv, lw) => {
+      const P = new Path2D(); P.ellipse(33, 54, 25, 6.8, 0, 0, TAU);
+      celp(c, P, '#a4dc68', '#5a9c49', 4, -2.4, () => { c.fillStyle = '#14241c'; c.beginPath(); c.ellipse(24, 53.4, 5.4, 2, 0, 0, TAU); c.fill(); });
+      c.lineCap = 'butt'; for (const [w, col] of [[3 + lw * 2, INK], [3, '#fdfaf0']]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(24, 53.4); c.lineTo(24, col === INK ? 8 : 9); c.stroke(); }
+      c.lineCap = 'round'; drawFlag(c, 25.5, 10.5, 30, 19, 1, 0.9, lw);
+      c.fillStyle = '#ffd98a'; c.lineWidth = lw * 0.8; c.beginPath(); c.arc(24, 8, 3, 0, TAU); c.fill(); c.stroke();
+    }
+  };
+  for (const k of ['driver', 'iron', 'wedge', 'putter']) ICONS[k] = (c, lv, lw) => clubIcon(c, k, lv, lw);
+  function paintIcon(cv, name, opt) {
+    try {
+      const fn = ICONS.hasOwnProperty(name) && ICONS[name]; if (!fn || !cv || !cv.getContext) return false;
+      const r = cv.getBoundingClientRect(), W = r.width, H = r.height; if (!(W >= 2) || !(H >= 2)) return false;
+      const dpr = capRatio(W, H, clamp(window.devicePixelRatio || 1, 1, 3)), bw = Math.round(W * dpr), bh = Math.round(H * dpr), S = Math.min(W, H), k = S / 64, lw = clamp(1.3 / k, 2, 4.4); // 선은 화면에서 1.3px쯤(큰 아이콘은 조금 더 굵게)
+      setBitmap(cv, bw, bh, r);
+      const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, bw, bh); c.setTransform(bw / W * k, 0, 0, bh / H * k, (W - S) / 2 * bw / W, (H - S) / 2 * bh / H);
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = lw;
+      fn(c, clamp(Math.round(+(opt && opt.level) || 0), 0, 10), lw); return true;
+    } catch (err) { dbg(err); return false; }
+  }
+
+  // 투어를 닫을 때(golf.js의 close) 부른다: 보관해 둔 그림을 모두 돌려준다 — 지도 4장 · 결과 장면 2장 · 스테이지 배경 층(아이폰 3배 화면에서 합쳐 20MB 안팎).
+  // 운동 화면(카메라 · 자세 인식)이 메모리를 넉넉히 쓰게. 다시 열면 그때 새로 그린다. 살아 있는 스테이지가 쓰고 있는 층은 건드리지 않는다
+  function release() {
+    for (const k of [mapKeep, sceneKeep]) { for (const e of k) e.cv.width = e.cv.height = 0; k.length = 0; }
+    if (sceneCache && sceneCache.refs <= 0) { freeScene(sceneCache); sceneCache = null; }
+  }
+
+  return { get dev() { return dev; }, set dev(v) { dev = v && typeof v === 'object' ? v : null; }, capRatio, release, Sfx, createStage, paintThumb, paintCover, paintMap, paintScene, paintIcon, buildFlight, buildStrip, posesFor, backPose, drawGolfer, poseAt, downKeys, moodOf: h => HOLE_MOOD[holeIx(h)] || 'noon', pinSide: h => (heroSide(holeIx(h)) > 0 ? 'l' : 'r') };
 })();
