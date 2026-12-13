@@ -766,15 +766,15 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 /* 카메라가 켜져 있을 때의 그림: 키 큰 화면(780px 이상)에서는 카메라 아래에 남는 높이만큼 크게 */
 .stage.camon .figb{margin-top:2px;min-height:64px}
 /* 그보다 작은 화면에서는 카메라 화면의 왼쪽 위 구석에 작은 칸으로: 인식 표시(가운데 위) · 템포 칩(왼쪽 가운데) · 큰 숫자(오른쪽) · 안내 줄(아래) 어느 것에도 가리지 않는 자리.
-   높이는 42px부터 56px(인식 표시에 닿지 않는 높이)까지. 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 42px쯤이라서: 넓히면 46px 이상) */
+   높이는 42px부터 52px(인식 표시에 닿지 않는 높이)까지. 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 42px쯤이라서: 넓히면 46px 이상) */
 @media (max-height:779px){
   .stage.camon #pPose{display:block;position:absolute;left:26px;top:10px;width:30%;max-width:150px;z-index:2}
-  .stage.camon #pPose>.pwrap{display:block;width:-moz-fit-content;width:fit-content;background:#0d1426cc;border-radius:10px;padding:2px;text-align:left}
+  .stage.camon #pPose>.pwrap{display:block;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content;background:#0d1426cc;border-radius:10px;padding:2px;text-align:left}
   .stage.camon .figb{width:auto;height:auto;min-height:0;margin:0;border-radius:8px;overflow:visible}
   .stage.camon .figb::after{content:"";position:absolute;inset:-4px}
   .stage.camon .figb .pose.live{position:static;height:auto}
-  .stage.camon .figb svg.pose.live{width:86px;max-height:56px}
-  .stage.camon .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:clamp(42px,calc(30vw/var(--sr,1.54)),56px);width:auto;margin:0;border-radius:8px}
+  .stage.camon .figb svg.pose.live{width:86px;max-height:52px}
+  .stage.camon .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:clamp(42px,calc(30vw/var(--sr,1.54)),52px);width:auto;margin:0;border-radius:8px}
 }
 /* 키 작은 화면(아이폰 SE 등): 이름 · 원 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
 @media (max-height:700px){

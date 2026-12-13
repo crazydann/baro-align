@@ -280,7 +280,7 @@ function artHas(id, lv) {
 // 큰 그림 상자의 가로÷세로: 그림 쪽이 권하는 값. 이상한 값이면 작은 그림과 같은 200/130
 function figAr(id, lv) { let a = 0; try { a = +window.PoseArt.aspect(id, SC.lvKey(lv), 'live'); } catch (e) {} return a >= 1 && a <= 3 ? a : 200 / 130; }
 // 막대 그림이 나오던 모든 자리에서 이것을 부른다: 캐릭터 그림을 그릴 수 있으면 캔버스(같은 role·aria-label), 아니면 막대 그림
-// --ar 그림 상자 비율 / --sr 같은 운동의 막대 그림 비율 (작은 화면에서 막대 그림보다 키가 커지지 않게 하는 데 쓴다)
+// --ar 그림 상자 비율(틀 .pwrap에도 적는다: 운동 화면은 이 값으로 그림 상자 높이를 정한다) / --sr 같은 운동의 막대 그림 비율 (카메라가 켜진 작은 화면의 작은 그림 높이를 정하는 데 쓴다)
 // width·height 속성은 상자 비율을 알려 주는 값일 뿐이다(aspect-ratio를 모르는 옛 사파리용). 실제 내부 크기는 그릴 때 그림 쪽이 보이는 크기에 맞춘다
 function poseFig(id, live, lv) {
   if (!artHas(id, lv)) return poseSVG(id, live, lv);
