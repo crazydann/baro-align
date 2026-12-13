@@ -830,3 +830,10 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .cam{max-height:250px}
   #pBig b{font-size:56px}
 }
+/* v7.1 카메라가 이끄는 세트 (바른 동작일 때만 진행) */
+/* 반복 세트: 남은 시간 원 안에 시간 대신 인정된 횟수/목표(큰 숫자 칸과 같은 값). 글자가 많아 작게 */
+.ring.rp b{font-size:calc(var(--ring)*.27);letter-spacing:-.02em}
+/* 세트가 서 있는 동안: 지금 할 일을 크게 띄운 안내 줄(작은 화면에서는 두 줄)이 큰 숫자 칸에 가리지 않게 — 큰 숫자 칸은 아래 줄('인정 · 남은 N')을 접고(같은 값이 아래 원에 있다), 안내 줄이 위에 온다 */
+#pBig.stk small{display:none}
+.fb.big{z-index:5}
+.fb.big.stk{padding:8px 12px} /* 두 줄이어도 폭 360px부터는 큰 숫자 칸에 닿지 않는 높이 */

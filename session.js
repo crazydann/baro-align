@@ -714,6 +714,70 @@
   // 카메라 모드에서 몸이 인식되기를 기다리는 중인가: 준비·반대쪽 준비 단계이고, 카메라가 켜져 있고(gate) 멈추지 않았고(stalled), 아직 인식되지 않았고(ready), 익히는 시간이 아닐 때
   const isWaiting = ({ gate, stalled, phase, ready, left }) => !!gate && !stalled && (phase === 'prep' || phase === 'switch') && !ready && !isLearning(phase, left);
 
+  /* ---------- 카메라 모드: 바른 동작일 때만 진행 (v7.1) ----------
+   * 카메라로 시작한 운동에서 카메라가 켜져 영상이 들어오는 동안에는, 세트가 시간이 아니라 '카메라가 인정한 것'으로만 앞으로 간다.
+   * 판정과 셈은 모두 여기서 한다(화면 없이 시험: tests/session.test.js · tests/coach.test.js). app.js는 그 결과를 그대로 적용한다.
+   *   time 버티기와 그 밖의 시간 운동(Coach.REPS가 아닌 모든 운동): 인정되는 동안(fb.good)에만 세트 시계가 가고, 남은 시간은 그 시계에서 나온다(세트 시간 − 시계의 초).
+   *        인정되지 않는 동안은 세트 시계(그림 · 템포 칩)도 남은 시간도 서 있다가, 다시 인정되면 섰던 자리에서 이어 간다
+   *   reps 반복 운동(Coach.REPS): 인정된 반복이 목표(SC.repsIn: 화면 글의 '6회')에 닿으면 세트가 끝난다. 시간이 다 돼도 끝나지 않고, 세트 시계(그림 · 템포 칩)는 메트로놈처럼 계속 돈다
+   * 카메라가 꺼졌거나(권한 없음 · 시작 실패 · 끔 · 준비 중) 영상 파일 연습이거나 영상이 5초 넘게 끊겼으면 카메라가 이끌지 않는다(kind null): v7.0처럼 시간대로 간다 → 죽은 카메라에 갇히지 않는다.
+   * 사람이 바르게 하지 않는 동안에는 앱이 스스로 넘어가지 않는다(요청 그대로). 빠져나갈 길은 '완료' · '건너뛰기' · 카메라 끄기이고, 오래 서 있으면 그렇게 알려 준다(stallCue) */
+  const GATE = { STALE: 1500, DEAD: 5000, FIRST: { time: 3, reps: 2 }, EVERY: 8, OUT: 30 };
+  // 카메라가 이 세트를 이끄는가 → 'time' | 'reps' | null
+  //   o = { cam 카메라로 시작한 운동인가, state 카메라 상태, file 영상 파일 연습인가, age 마지막 판정(영상 한 장) 뒤로 지난 시간(ms. 아직 한 장도 없으면 Infinity), phase, rep 반복 운동인가, target 목표 반복 수 }
+  const gateKind = o => (!!o && !!o.cam && o.state === 'on' && !o.file && o.phase === 'work' && !(o.age > GATE.DEAD) ? (o.rep && o.target > 0 ? 'reps' : 'time') : null);
+  // 지금(이 프레임)이 세트를 앞으로 보내는가, 아니라면 왜인가. o = gateKind의 것 + { fb 추적기가 준 마지막 결과, reps 이 세트에서 인정된 반복 수 }
+  //   → { kind, go 앞으로 가는가, done (reps) 목표를 채웠는가, why 서 있는 까닭, msg 그때 보여 주고 말할 한 줄(코치가 준 문구 그대로) }
+  //   go — time: 지금 인정되는 중(fb.good. 잠깐 풀리거나 가려진 1초는 추적기가 이어 준다) / reps: 그 운동을 하고 있는 중(방향이 맞고, '하고 있지 않다'(good false)가 아님)
+  //   why — 'cam' 영상이 잠깐 끊김(1.5초 넘게 새 영상이 없음. 5초를 넘으면 kind가 null이 되어 시간대로 간다) · 'none' 몸이 안 보임 · 'view' 방향이 다름 · 'form' 자세 오류 · 'idle' 동작을 하지 않음 · 'pose' 그 자세가 아님
+  function gate(o) {
+    const kind = gateKind(o), fb = o && o.fb;
+    if (!kind) return { kind: null, go: true, done: false, why: '', msg: '' };
+    const done = kind === 'reps' && o.reps >= o.target;
+    if (!fb || fb.wait || fb.note || o.age > GATE.STALE) return { kind, go: false, done, why: 'cam', msg: '' };
+    const lead = kind === 'time' && fb.good === true && !!fb.lead; // 움직임을 보는 운동의 세트 첫머리: 첫 움직임이 보일 때까지는 가지 않는다 (가만히 있는 사람에게 처음 몇 초가 인정되지 않게)
+    const go = kind === 'time' ? fb.good === true && !lead : !!fb.ok && fb.good !== false;
+    const why = go ? '' : lead ? 'idle' : !fb.ok ? (fb.view === 'none' ? 'none' : 'view') : fb.errs && fb.errs.length ? 'form' : fb.idle ? 'idle' : 'pose';
+    return { kind, go, done, why, msg: go || (lead && !fb.idle) ? '' : fb.msg || '' }; // 첫 움직임을 기다리는 동안의 '좋아요'는 알릴 말이 아니다
+  }
+  // 세트 시계(ms): 안내 그림 · 템포 칩이 (소리로 세기도) 모두 이 시계 하나를 따른다. at 지금 값, dt 지난 프레임 뒤로 흐른 시간, hold 이 프레임이 세트를 앞으로 보내지 않는가(!gate().go), base 남은 시간에서 셈한 지난 시간(ms)
+  //   카메라가 이끌지 않을 때(kind null): 남은 시간(1초 눈금)을 따라간다(figSync) — v7.0 그대로
+  //   time: 인정되는 프레임에만 간다. 남은 시간이 이 시계에서 나오므로(creditDue) 남은 시간에 맞추지 않는다. 서 있다가 다시 인정되면 섰던 자리에서 이어 간다
+  //   reps: 남은 시간과 상관없이 제 속도로 계속 간다(메트로놈). 일시정지 · 단계별 보기 동안에는 어느 쪽이든 부르지 않는다(서 있다)
+  const setClock = (at, dt, kind, hold, base) => (kind === 'reps' ? at + dt : kind === 'time' ? (hold ? at : at + dt) : figSync(at + dt, base));
+  // time 세트: 세트 시계가 채운 초 가운데 아직 남은 시간에서 빼지 않은 초의 수 (보통 0 아니면 1). 시계가 1초의 경계를 넘는 프레임에 남은 시간이 1초 준다:
+  //   남은 시간 · 끝 3초 소리 · 세트의 끝이 모두 세트 시계와 같은 순간에 온다 (카메라 없는 운동에서 1초 눈금과 그림의 시계가 나란한 것과 같게)
+  const creditDue = (at, total, left) => Math.max(0, Math.min(left, Math.floor(at / 1000 + 1e-6) - (total - left)));
+  // 세트가 서 있을 때 무엇을 알릴까 → 'tell' 지금 할 일을 낮은 소리와 함께 말하고 크게 보여 준다 · 'out' 빠져나갈 길을 알린다 · null
+  //   stall 이어서 서 있은 초 / dry 마지막으로 인정된 뒤(세트가 시작된 뒤) 아무것도 인정되지 않은 초
+  //   처음 알리는 때: 버티기는 세트 첫머리에 자세로 들어가는 시간이 있어 3초째, 반복 운동은 추적기가 이미 한 템포를 기다린 뒤라 2초째. 그 뒤로는 8초마다(잔소리가 되지 않게)
+  //   30초 동안 아무것도 인정되지 않으면, 그리고 그 뒤 30초마다: '잘 안 되면 완료를 누르거나 카메라를 꺼 주세요'
+  //   영상이 잠깐 끊긴 것(why 'cam')과, 몸이 화면 밖이고 자동 일시정지가 곧 맡을 상황(why 'none' · auto)에는 알리지 않는다
+  function stallCue({ kind, stall, dry, why, auto }) {
+    if (!kind || why === 'cam' || (why === 'none' && auto)) return null;
+    if (dry > 0 && dry % GATE.OUT === 0) return 'out';
+    const f = GATE.FIRST[kind];
+    return stall >= f && (stall - f) % GATE.EVERY === 0 ? 'tell' : null;
+  }
+  // 카메라가 이끄는 세트의 1초 눈금: 서 있는지를 세고 알릴 것을 정한다. s 지금 상태, g 이 눈금의 판정(gate의 결과)
+  //   s = { left 남은 시간(초), dry, stall, told 서 있다고 이미 알렸는가 }
+  //   o = { credited 지난 1초 사이에 인정된 것(time: 1초 · reps: 반복)이 있었는가, auto 몸이 화면 밖이면 자동 일시정지가 맡는가 }
+  //   → { left, dry, stall, told, cue 'tell' | 'out' | null, chirp 알린 뒤 다시 움직여서 높은 소리를 낼까, end (reps) 목표를 채워 세트가 끝났는가 }
+  //   time: 남은 시간은 여기서 건드리지 않는다(세트 시계가 줄인다: creditDue). 세트의 끝도 시계가 정한다
+  //   reps: left는 메트로놈의 시간으로만 흐르고(0에서 멈춘다. 카메라가 꺼지면 거기서부터 시간대로) 세트는 목표를 채워야 끝난다
+  function gateStep(s, g, o = {}) {
+    const reps = g.kind === 'reps', end = reps && !!g.done;
+    const dry = o.credited ? 0 : s.dry + 1, stall = g.go ? 0 : s.stall + 1;
+    const cue = end ? null : stallCue({ kind: g.kind, stall, dry, why: g.why, auto: o.auto });
+    return { left: reps ? Math.max(0, s.left - 1) : s.left, dry, stall, told: !g.go && (!!s.told || cue === 'tell'), cue, chirp: g.go && !!s.told, end };
+  }
+  // 세트 하나에서 인정된 시간(초): 기록의 인정 시간(holes[i].v)과 인정 비율(vr)의 바탕.
+  //   time: 인정된 초(cs) / reps: 세트 시간 × 인정된 반복 ÷ 목표 (목표를 채운 세트는 걸린 시간과 상관없이 세트 시간 전부). 세트 시간을 넘지 않는다 → 비율은 1을 넘지 않는다
+  const setCredit = ({ rep, sec, cs, reps, target }) => Math.max(0, Math.min(sec, rep && target > 0 ? sec * Math.min(1, (reps || 0) / target) : cs || 0));
+  // 마지막 세트의 '곧 끝나요' 안내: 시간 세트는 남은 10초에. 카메라가 이끄는 반복 세트는 남은 횟수로 — 두 번 남았을 때(목표가 2회 이하면 한 번 남았을 때)
+  const repHintAt = target => Math.max(1, Math.min(2, target - 1));
+  const hintHead = k => (k ? `${k === 1 ? '한' : '두'} 번 남았어요` : '10초 남았어요');
+
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
    * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, mode, plan, prog, history[], checks[], profile, golf?, draft?, tip? }
@@ -886,6 +950,7 @@
 
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,
+    GATE, gateKind, gate, stallCue, gateStep, setCredit, setClock, creditDue, repHintAt, hintHead,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okProfile, bornAt, setBirth, okGender, okLevel, okMode });
 })();

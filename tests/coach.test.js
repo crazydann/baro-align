@@ -1,5 +1,5 @@
 global.window = {}; const D = require('path').join(__dirname, '..');
-require(D + '/data.js'); require(D + '/coach.js');
+require(D + '/data.js'); require(D + '/session.js'); require(D + '/coach.js');
 const { EX } = window.SC, C = window.Coach;
 // 막대인간 포즈 → 가짜 랜드마크 (옆모습: 좌우 관절을 살짝만 어긋나게)
 function lm(f, far = 2) {
@@ -374,6 +374,165 @@ const sitAt = th => {
       if (o.reps < want) short.push(`${id}/${lv} ${sec}s ${o.reps}/${want}`);
     }
     ok(!short.length, 'the rep target shown on screen is reachable at the guide tempo' + (short.length ? ' ✗ ' + short.join(', ') : ''));
+  }
+
+  /* ---------- v7.1 카메라 모드: 바른 동작일 때만 진행 ----------
+   * 진짜 추적기에 가짜 영상을 넣고, 앱의 1초 눈금과 똑같이 SC.gate → SC.gateStep으로 세트를 돌려 본다 (app.js의 gatedTick이 하는 일).
+   * play(id, lv, sec, 사람) → { took 세트가 끝나기까지 걸린 초(끝나지 않으면 null), cs 인정된 초, reps 인정된 반복, act 운동 시간(초), tells 알린 때들, outs, chirps, msgs 알린 말, cred 세트의 인정 시간 } */
+  const man71 = (rot = 1, hands = 0.5, dx = 0) => { // 정면으로 선 사람 (어드레스 회전 · 팔로프): rot 어깨 폭 비율, hands 손 높이
+    const a = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.9 })), put = (i, x, y) => a[i] = { x: x + dx, y, visibility: 0.99 };
+    put(0, .5, .15); put(7, .52, .14); put(8, .48, .14); put(11, .5 + .1 * rot, .3); put(12, .5 - .1 * rot, .3); put(13, .5 + .12 * rot, .42); put(14, .5 - .12 * rot, .42); put(15, .5 + .05 * rot, hands); put(16, .5 - .05 * rot, hands);
+    put(23, .56, .55); put(24, .44, .55); put(25, .56, .72); put(26, .44, .72); put(27, .56, .9); put(28, .44, .9);
+    return a;
+  };
+  let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
+  const shake = (l, amp) => (amp ? l.map(q => ({ x: q.x + rnd() * 2 * amp, y: q.y + rnd() * 2 * amp, visibility: q.visibility })) : l);
+  // 사람: ms(세트가 시작되고 지난 시간, 준비 중에는 음수) → 관절(또는 null). 기본은 그 운동의 안내 그림을 그대로 따라 하는 사람
+  //   k 느리게(1.2 = 20% 느림) · depth 깊이 · enter 버티기 자세로 들어가는 시간(ms) · jit 떨림(화면 대비) · drop [주기, 길이](ms) 영상 끊김 · rel [주기, 길이, 풀린 자세] 버티다 잠깐 풀기 · bad 자세 바꾸기 · still 가만히
+  const person = (id, lv, o = {}) => {
+    const x = X(id, lv), view = EX[id].view, tp = SC.figTp(id, lv), stays = SC.figStays(id, lv), depth = o.depth == null ? 1 : o.depth;
+    const F = p => (id === 'address' ? man71(1 - 0.55 * p) : id === 'pallof' ? man71(1, 0.38) : lmV(o.bad ? o.bad(mix(x.A, x.B)(p)) : mix(x.A, x.B)(p), view));
+    return ms => {
+      if (o.drop && ms > 0 && ms % o.drop[0] < o.drop[1]) return null;
+      let p = 0;
+      if (o.rel && ms > 3000 && ms % o.rel[0] < o.rel[1]) return shake(lmV(o.rel[2], view), o.jit);
+      if (ms > 0 && !o.still) p = stays ? Math.min(1, ms / (o.enter || 1200)) * depth : cyc(ms / (o.k || 1), tp) * depth;
+      return shake(o.pose ? lmV(o.pose, view) : F(p), o.jit);
+    };
+  };
+  const play = (id, lv, sec, who, max = sec * 4) => {
+    const x = X(id, lv), t = C.tracker(id, EX[id].view, { tp: x.tp, per: x.per }), rep = C.REPS.includes(id), target = rep ? SC.repsIn(id, lv, sec) || 0 : 0;
+    let now = 0, fb = null, at = 0, left = sec, cs = 0, s = { left: sec, dry: 0, stall: 0, told: false }, seen = 0, vs = 0;
+    const r = { took: null, tells: [], outs: [], chirps: 0, msgs: [], act: 0, target, start: null };
+    const gate = () => SC.gate({ cam: true, state: 'on', file: false, age: 0, phase: 'work', rep, target, reps: t.reps, fb });
+    t.active = false; for (let i = 0; i < 60; i++) { now += 1000 / 30; fb = t.step(who(-1), asp, now); } r.start = fb.start; // 준비 2초: 시작 자세
+    t.active = true; const t0 = now;
+    for (let i = 1; i <= max && r.took == null; i++) {
+      for (let f = 0; f < 30 && r.took == null; f++) { // 프레임마다: 판정 → 세트 시계 → (시간 세트) 시계가 채운 초만큼 남은 시간이 준다
+        now += 1000 / 30; fb = t.step(who(now - t0), asp, now);
+        const g = gate(); at = SC.setClock(at, 1000 / 30, g.kind, g.kind === 'time' && !g.go, (sec - left) * 1000);
+        if (g.kind === 'time') for (let k = SC.creditDue(at, sec, left); k > 0; k--) { left--; cs++; r.act++; if (left <= 0) r.took = +((now - t0) / 1000).toFixed(1); }
+      }
+      if (r.took != null) break;
+      const g = gate(), mark = rep ? t.reps : cs; // 1초 눈금: 서 있는 시간과 알림, 반복 세트의 끝
+      if (g.kind === 'reps' && t.vt > vs) { r.act += t.vt - vs; vs = t.vt; }
+      const n = SC.gateStep({ ...s, left: rep ? s.left : left }, g, { credited: mark > seen, auto: false }); seen = mark;
+      if (n.chirp) r.chirps++;
+      if (n.cue === 'tell') { r.tells.push(i); r.msgs.push(g.msg); } if (n.cue === 'out') r.outs.push(i);
+      s = n; if (n.end) r.took = i;
+    }
+    return Object.assign(r, { cs, left: rep ? s.left : left, at, reps: t.reps, rej: t.rej, why: t.why, fb, cred: SC.setCredit({ rep, sec, cs, reps: t.reps, target }) });
+  };
+  const B2 = C.REPS.filter(k => !EX[k].retired), B1 = live.filter(k => !C.REPS.includes(k)), SECS = [20, 30, 45, 60];
+  ok(B2.length === 13 && B1.length === 15 && live.length === 28, '28가지 가운데 반복으로 진행하는 운동 13가지(B2), 인정된 시간으로 진행하는 운동 15가지(B1)');
+  // 추적기가 더한 값 lead: 움직임을 보는 시간 운동(오픈북 · 와이퍼 · 네발 회전)에서 세트의 첫 움직임이 아직 안 보였는가. 그 밖의 운동과 준비 중에는 늘 false
+  {
+    const x = X('openBook', 'normal'), t = trk('openBook', 'normal', false); let o = film(t, [[x.A, 1]], 'front'); ok(o.lead === false, '준비 중에는 lead가 아니다');
+    t.active = true; o = film(t, [[x.A, 2]], 'front'); ok(o.lead === true && o.good === true && o.vt === 0, '세트를 시작해 아직 움직이지 않은 2초: 추적기는 good이지만 lead (인정 시간은 아직 0)');
+    o = film(t, guide(x, 8), 'front'); ok(o.lead === false && o.good === true && o.vt > 7, '움직임이 보이면 lead가 풀리고 그동안의 시간도 돌려받는다 (' + o.vt.toFixed(1) + '초)');
+    const t2 = trk('openBook', 'normal'); o = film(t2, [[x.A, 6]], 'front'); ok(o.lead === true && o.good === false && o.idle === 'move', '끝내 움직이지 않으면 인정이 멈춘다(good false · "' + o.msg + '")');
+    ok(film(trk('plank', 'normal'), [[EX.plank.B, 2]]).lead === false && film(trk('catCow', 'normal'), [[EX.catCow.A, 2]]).lead === false && film(trk('bridge', 'normal'), [[EX.bridge.A, 2]]).lead === false, '버티기 · 자세만 보는 운동 · 반복 운동은 lead가 없다');
+  }
+  // 14) 안내 그림을 그대로 따라 하는 사람은 모든 운동 · 난이도에서 계획한 시간쯤에 세트를 끝낸다 (버티기: 몇 초 안, 반복: 계획 시간 + 한 번 안)
+  {
+    const bad = [], warn = []; let worstH = 0, worstR = 0;
+    for (const id of B1) for (const lv of SC.LEVEL_KEYS) for (const sec of SECS) {
+      const r = play(id, lv, sec, person(id, lv));
+      if (r.start === false) bad.push(`${id}/${lv} 시작 자세 아님`);
+      if (r.took == null || r.took > sec + 3 || r.cs !== sec || r.cred !== sec || r.act !== sec) bad.push(`${id}/${lv} ${sec}s → ${r.took}s (인정 ${r.cs}, 운동 시간 ${r.act})`);
+      if (r.tells.length || r.outs.length) warn.push(`${id}/${lv} ${sec}s 알림 ${r.tells}`);
+      worstH = Math.max(worstH, (r.took || 999) - sec);
+    }
+    ok(!bad.length, `버티기 · 시간 운동 15가지 × 난이도 3 × 세트 시간 4: 바르게 하면 계획 시간 + 3초 안에 끝나고 인정 시간 = 세트 시간 (가장 늦은 것 +${worstH}초)` + (bad.length ? ' ✗ ' + bad.slice(0, 6).join(' | ') : ''));
+    ok(!warn.length, '그동안 한 번도 "서 있다"고 알리지 않는다' + (warn.length ? ' ✗ ' + warn.slice(0, 6).join(' | ') : ''));
+    const bad2 = [], warn2 = [];
+    for (const id of B2) for (const lv of SC.LEVEL_KEYS) for (const sec of SECS) {
+      const x = X(id, lv), T = x.tp.reduce((a, b) => a + b, 0), one1 = T / x.per, r = play(id, lv, sec, person(id, lv));
+      if (r.start === false) bad2.push(`${id}/${lv} 시작 자세 아님`);
+      if (r.took == null || r.took > sec + one1 + 1 || r.reps < r.target || r.cred !== sec) bad2.push(`${id}/${lv} ${sec}s 목표 ${r.target} → ${r.took}s (${r.reps}회, 거부 ${r.rej} ${r.why})`);
+      if (r.tells.length || r.outs.length || r.rej) warn2.push(`${id}/${lv} ${sec}s 알림 ${r.tells} 거부 ${r.rej}`);
+      if (r.act > (r.took || 0) + 1 || r.act < r.target * one1 * 0.8) bad2.push(`${id}/${lv} ${sec}s 운동 시간 ${r.act.toFixed(1)}s / 걸린 ${r.took}s`);
+      worstR = Math.max(worstR, ((r.took || 999) - sec) / one1);
+    }
+    ok(!bad2.length, `반복 운동 13가지 × 난이도 3 × 세트 시간 4: 안내 박자대로 하면 계획 시간 + 한 번 안에 목표를 채우고 인정 시간 = 세트 시간 (가장 늦은 것: 계획 시간 + ${worstR.toFixed(2)}번)` + (bad2.length ? ' ✗ ' + bad2.slice(0, 8).join(' | ') : ''));
+    ok(!warn2.length, '그동안 거부된 반복도 "서 있다"는 알림도 없다' + (warn2.length ? ' ✗ ' + warn2.slice(0, 6).join(' | ') : ''));
+  }
+  // 15) 가만히 있는 사람 · 시작 자세가 아닌 사람: 세트가 끝나지 않고, 인정도 운동 시간도 0, 무엇을 할지 듣고, 30초 뒤 빠져나갈 길을 듣는다
+  {
+    const bad = [];
+    for (const id of live) for (const lv of SC.LEVEL_KEYS) {
+      const rep = C.REPS.includes(id), sec = 30;
+      for (const [who, name] of [[person(id, lv, { pose: id === 'hinge' || id === 'sldl' || id === 'wallSit' || id === 'wrist' || id === 'splitSquat' ? LYING : STANDING }), '엉뚱한 자세'], [person(id, lv, { still: true }), '시작 자세로 가만히'], [() => null, '화면에 없음']]) {
+        const r = play(id, lv, sec, who, 100);
+        // 시작 그림이 곧 버티는 자세인 운동(플랭크 등: 가만히 있는 것이 운동이다)과 움직임이 화면에 안 보이는 시간 운동(골반 말기 · 호흡 등)은 그 자세로 가만히 있으면 인정된다 → 아래에서 따로 적는다
+        if (!rep && name === '시작 자세로 가만히' && r.took != null) continue;
+        if (r.took != null || r.cred !== 0 || r.act !== 0) bad.push(`${id}/${lv} ${name}: 끝남 ${r.took} 인정 ${r.cred} 운동 시간 ${r.act}`);
+        // 알릴 말은 코치의 문구. 움직임을 보는 운동의 첫 알림(3초째)만은 소리뿐일 수 있다: 추적기가 바로 그때 '동작을 시작해요'로 바꾸고, 화면이 그 문구를 따로 읽어 준다
+        else if (!r.tells.length || !r.outs.includes(30) || !r.outs.includes(60) || r.msgs.slice((C.POSE[id] || {}).mv ? 1 : 0).some(m => !m) || /좋아요/.test(r.msgs.join())) bad.push(`${id}/${lv} ${name}: 알림 ${r.tells} 길 안내 ${r.outs} "${r.msgs[0]}"`);
+      }
+    }
+    ok(!bad.length, '모든 운동 · 난이도: 화면에 없거나, 엉뚱한 자세거나, (움직여야 하는 운동에서) 시작 자세로 가만히 있으면 100초가 지나도 세트가 끝나지 않고 인정 0 · 운동 시간 0, 할 일을 듣고 30초 · 60초에 빠져나갈 길을 듣는다' + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
+    // 시작 그림의 자세로 가만히 있어도 시간이 가는 운동을 적어 둔다: 그 자세가 곧 버티는 자세인 네 가지(가만히 있는 것이 운동)와, 움직임이 화면에 안 보여 자세만 보는 다섯 가지(coach.js의 POSE 설명)
+    const lenient = B1.filter(id => play(id, 'normal', 30, person(id, 'normal', { still: true }), 60).took != null);
+    ok(String(lenient) === 'ppt,breath9090,hipFlexor,plank,sidePlank,pallof,catCow,wrist,child', '시작 그림의 자세로 가만히 있어도 시간이 가는 운동: 버티기 넷(hipFlexor · plank · sidePlank · wrist) + 움직임이 안 보이는 다섯(ppt · breath9090 · pallof · catCow · child) → ' + lenient.join(' · '));
+    const mvs = B1.filter(id => (C.POSE[id] || {}).mv);
+    ok(String(mvs) === 'openBook,hipIR,tRot' && mvs.every(id => SC.LEVEL_KEYS.every(lv => { const q = play(id, lv, 30, person(id, lv, { still: true }), 60); return q.took == null && q.cs === 0 && q.act === 0 && q.tells[0] === 3 && q.msgs[1] === C.IDLE_MSG.move; })), '움직임을 보는 시간 운동(오픈북 · 와이퍼 · 네발 회전): 가만히 있으면 첫 1초도 인정되지 않는다 (세트 첫머리의 "아직 모르는" 시간은 가지 않는다) → "' + C.IDLE_MSG.move + '"');
+    let r = play('plank', 'normal', 30, person('plank', 'normal', { pose: EX.proneY.A }), 70); ok(r.took == null && r.cs === 0 && r.act === 0 && r.tells[0] === 3 && /팔꿈치/.test(r.msgs[0]) && r.outs.includes(30), '플랭크인데 엎드려만 있음(시작 자세 그대로) → 3초째 "' + r.msgs[0] + '"');
+    r = play('bridge', 'normal', 30, person('bridge', 'normal', { pose: STANDING }), 40); ok(/누워/.test(r.msgs[0]) && r.tells[0] <= 5, '브릿지인데 서 있음 → ' + r.tells[0] + '초째 "' + r.msgs[0] + '"');
+    r = play('bridge', 'normal', 30, person('bridge', 'normal', { still: true }), 40); ok(r.msgs[0] === C.IDLE_MSG.move && r.tells[0] <= X('bridge', 'normal').tp.reduce((a, b) => a + b, 0) + 6, '브릿지 시작 자세로 누워만 있음 → ' + r.tells[0] + '초째 "' + r.msgs[0] + '"');
+    r = play('wallSit', 'normal', 30, person('wallSit', 'normal', { still: true }), 40); ok(r.tells[0] === 3 && /굽혀/.test(r.msgs[0]), '벽 앉기인데 서 있기만 함 → 3초째 "' + r.msgs[0] + '"');
+    r = play('plank', 'normal', 30, () => null, 40); ok(r.tells[0] === 3 && /화면/.test(r.msgs[0]), '아무도 안 보임(한 번도 인식되지 않은 채 시작) → 3초째 "' + r.msgs[0] + '"');
+  }
+  // 16) 틀린 자세는 세트를 앞으로 보내지 않고, 고칠 것을 알려 준다 (처진 플랭크 · 거의 안 굽힌 벽 앉기 · 허리가 꺾인 브릿지 · 너무 빠른 반복)
+  {
+    let r = play('plank', 'normal', 30, person('plank', 'normal', { bad: f => ({ ...f, P: [86, 116] }) }), 70);
+    ok(r.took == null && r.cs === 0 && r.act === 0 && r.msgs[0] === C.E.sag && r.outs.includes(30), '처진 플랭크: 시간이 가지 않고 → "' + r.msgs[0] + '"');
+    r = play('wallSit', 'easy', 30, person('wallSit', 'easy', { pose: sitAt(150) }), 70);
+    ok(r.took == null && r.cs === 0 && r.act === 0 && r.msgs[0] === C.E.sitLower, '거의 안 굽힌 벽 앉기(150도): 시간이 가지 않고 → "' + r.msgs[0] + '"');
+    r = play('wallSit', 'easy', 30, person('wallSit', 'easy', { pose: sitAt(120) }), 70); ok(r.took === 30 || r.took === 31, '120도로 앉으면 그대로 간다 (' + r.took + '초)');
+    // 허리가 꺾인 브릿지: 엉덩이를 어깨–무릎 선보다 훨씬 높이 밀어 올림
+    const arch = f => ({ ...f, P: [f.P[0], f.P[1] - 6 * Math.max(0, (EX.bridge.A.P[1] - f.P[1]) / (EX.bridge.A.P[1] - EX.bridge.B.P[1]))] });
+    ok(C.RULES.bridge(C.build(lm(arch(EX.bridge.B)), asp)).errs.includes('arch') && !C.RULES.bridge(C.build(lm(EX.bridge.B), asp)).errs.length, '허리가 꺾인 브릿지 자세를 추적기가 알아본다 (바른 끝 자세는 오류 없음)');
+    r = play('bridge', 'normal', 30, person('bridge', 'normal', { bad: arch }), 70);
+    ok(r.took == null && r.reps === 0 && r.rej >= 5 && r.why === C.E.arch && r.cred === 0 && r.act === 0 && r.outs.includes(30), `허리가 꺾인 브릿지: 한 번도 세지 않고(거부 ${r.rej}번) 이유는 "${r.why}", 30초 뒤 빠져나갈 길`);
+    r = play('bridge', 'normal', 30, person('bridge', 'normal', { k: 0.12 }), 70);
+    ok(r.took == null && r.reps === 0 && r.rej >= 10 && r.why === C.WHY_FAST && r.act === 0 && r.outs.includes(30), `너무 빠른 브릿지(안내의 8배 빠르기): 세지 않고(거부 ${r.rej}번) "${r.why}"`);
+    r = play('hinge', 'normal', 30, person('hinge', 'normal', { depth: 0.5 }), 70);
+    ok(r.took == null && r.reps === 0 && r.msgs.includes(C.IDLE_MSG.deep), '절반만 숙이는 힙힌지: 세지 않고 → "' + C.IDLE_MSG.deep + '"');
+    // 차일드 포즈(v7.1에 버티는 자세 판정을 더했다): 서 있거나 다리를 펴고 엎드린 사람은 가지 않고, 그림의 자세(A · B)는 간다
+    for (const [name, f] of [['서 있음', STANDING], ['다리를 펴고 엎드림', EX.proneY.A], ['플랭크', EX.plank.B]]) { r = play('child', 'easy', 30, person('child', 'easy', { pose: f }), 40); ok(r.took == null && r.cs === 0 && /엎드려/.test(r.msgs[0]), '차일드 포즈인데 ' + name + ': 시간이 가지 않고 → "' + r.msgs[0] + '"'); }
+    ok([EX.child.A, EX.child.B].every(f => play('child', 'easy', 30, person('child', 'easy', { pose: f }), 40).took === 30), '차일드 포즈: 그림의 시작 · 끝 자세는 그대로 인정');
+    r = play('sidePlank', 'normal', 30, person('sidePlank', 'normal', { bad: f => ({ ...f, P: [100, 112] }) }), 40);
+    ok(r.took == null && r.cs === 0 && /골반/.test(r.msgs[0]), '골반이 처진 사이드 플랭크: 시간이 가지 않고 → "' + r.msgs[0] + '"');
+  }
+  // 17) 바르게 하는 사람은 조금 서툴러도 갇히지 않는다: 관절 떨림(화면의 1~2%), 0.3초 끊김, 안내보다 20% 느린 반복, 1초 안쪽으로 풀린 버티기
+  {
+    const bad = [], note = [];
+    const cases = [['떨림 1%', { jit: 0.01 }, 1.5], ['떨림 2%', { jit: 0.02 }, 2.5], ['0.3초 끊김(4초마다)', { drop: [4000, 300] }, 1.5], ['20% 느리게', { k: 1.2 }, 0], ['떨림 1% + 끊김 + 20% 느리게', { jit: 0.01, drop: [5000, 300], k: 1.2 }, 2]];
+    for (const [name, o, slack] of cases) for (const lv of SC.LEVEL_KEYS) {
+      for (const id of B2) { // 반복: 목표를 채운다. 느리게 하면 그만큼 늦게 끝나되(× k) 넉넉히 한두 번 안
+        const x = X(id, lv), one1 = x.tp.reduce((a, b) => a + b, 0) / x.per, sec = 45, k = o.k || 1, r = play(id, lv, sec, person(id, lv, o), 400);
+        if (r.took == null || r.took > sec * k + one1 * k * (1 + slack) + 2) bad.push(`${name} ${id}/${lv}: ${r.took}s (목표 ${r.target}, ${r.reps}회, 거부 ${r.rej} ${r.why})`);
+        else if (r.rej) note.push(`${name} ${id}/${lv} 거부 ${r.rej}`);
+      }
+      for (const id of B1) { // 시간 운동: 몇 초 안에 끝난다 (느리게는 시간 운동에 뜻이 없다)
+        const sec = 30, r = play(id, lv, sec, person(id, lv, o), 200);
+        if (r.took == null || r.took > sec + 3 + 4 * slack) bad.push(`${name} ${id}/${lv}: ${r.took}s (인정 ${r.cs})`);
+      }
+    }
+    ok(!bad.length, '모든 운동 · 난이도 × ' + cases.map(c => c[0]).join(' / ') + ': 세트가 끝난다' + (bad.length ? ' ✗ ' + bad.slice(0, 10).join(' | ') : ''));
+    console.log('     (떨림 · 끊김 속에서 거부된 반복이 있었던 경우 ' + note.length + '건' + (note.length ? ': ' + note.slice(0, 6).join(', ') : '') + ')');
+    // 풀린 자세: 그 자세로 가만히 있으면 인정되지 않는 자세 (엎드림 · 벽에 기대 섬 · 골반이 처짐 · 두 발로 섬 · 일어섬 · 팔을 내림)
+    const REL = { plank: EX.proneY.A, wallSit: EX.wallSit.A, sidePlank: { ...EX.sidePlank.B, P: [100, 112] }, singleLeg: EX.singleLeg.A, hipFlexor: STANDING, wrist: STANDING };
+    for (const id in REL) {
+      const dead = play(id, 'normal', 30, person(id, 'normal', { pose: REL[id] }), 40);
+      if (dead.took != null || dead.cs) bad.push(`${id}: 풀린 자세가 인정됨`);
+      const r = play(id, 'normal', 30, person(id, 'normal', { rel: [7000, 800, REL[id]] }), 120);
+      if (r.took == null || r.took > 34 || r.tells.length) bad.push(`풀림 0.8초 ${id}: ${r.took}s 알림 ${r.tells}`);
+    }
+    ok(!bad.length, '버티다 0.8초 풀렸다 다시 잡는 것(7초마다)은 서지 않는다: 추적기가 1초까지 이어 준다 (' + Object.keys(REL).join(' · ') + ')' + (bad.length ? ' ✗ ' + bad.slice(-7).join(' | ') : ''));
+    const r = play('plank', 'normal', 30, person('plank', 'normal', { rel: [10000, 4000, EX.proneY.A] }), 120);
+    ok(r.took != null && r.took >= 39 && r.took <= 46 && r.cs === 30 && r.act === 30 && r.chirps >= 2, `플랭크를 10초마다 4초씩 풀면 그만큼 늦게 끝난다: ${r.took}초 (인정 30초 · 운동 시간 30초 · 다시 잡을 때 높은 소리 ${r.chirps}번)`);
   }
 }
 process.exit(fail ? 1 : 0);

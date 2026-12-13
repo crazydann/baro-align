@@ -385,15 +385,23 @@ function cycle(ms, tp) {
 }
 // 이 루프는 움직일 것이 있을 때만 돈다: 운동 중이거나 화면에 큰 안내 그림(.pose.live: 막대 그림 svg 또는 캐릭터 그림 canvas)이 있을 때.
 // 홈·기록·투어처럼 움직일 것이 없으면 멈춰 있다가, 시트를 열거나 운동을 시작하면 animKick()으로 다시 돈다 (가만히 둔 화면에서 초당 60번 깨어나지 않게)
-let lastTs = 0, animOn = false;
-function animKick() { if (!animOn) { animOn = true; lastTs = performance.now(); requestAnimationFrame(animate); } } // 쉬던 시간이 첫 장의 dt로 들어가지 않게 시계를 지금으로
+let lastTs = 0, animOn = false, animRaf = 0;
+function animKick() { if (!animOn) { animOn = true; lastTs = performance.now(); animRaf = requestAnimationFrame(animate); } } // 쉬던 시간이 첫 장의 dt로 들어가지 않게 시계를 지금으로
+// 이 루프가 1.5초 넘게 돌지 않았으면(브라우저가 화면 갱신을 미룸 · 그리다 오류) 다시 건다. 카메라가 이끄는 시간 세트는 남은 시간이 이 루프의 세트 시계에서 나오므로, 루프가 멈춘 채로 세트가 서 있지 않게 (1초 눈금에서 부른다)
+function animWake() { if (performance.now() - lastTs > 1500) { cancelAnimationFrame(animRaf); animOn = true; animRaf = requestAnimationFrame(animate); } }
 function animate(ts) {
   // 운동 중에는 세트가 시작될 때 처음부터 움직이고 일시정지하면 함께 멈춘다 (속도를 따라 하도록). 그 밖에는 계속 되풀이
   const dt = Math.max(0, Math.min(1000, ts - lastTs)); lastTs = ts;
   if (P && P.phase === 'work' && !P.paused) {
     // 남은 시간(1초마다 줄어든다)과 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐, 화면 밖 시간 돌려줌) 다시 맞춘다 (SC.figSync).
     // '바로 시작'을 누르거나 멈췄다 이어 가면 그림의 시계가 남은 시간보다 1초까지 늦다: 그만큼은 그대로 둔다 (그림이 한 프레임에 1초를 건너뛰지 않게)
-    P.at = SC.figSync((P.at || 0) + dt, (P.total - P.left) * 1000);
+    // 카메라가 이끄는 세트(v7.1 · SC.setClock): 버티기·시간 운동은 인정되는 프레임에만 이 시계가 가고(P.hold면 선다) 남은 시간이 이 시계에서 나온다(creditSec).
+    // 반복 운동은 남은 시간과 상관없이 메트로놈으로 계속 간다. 카메라가 없으면(P.gk null) 지금까지와 같다
+    if (P.camMode) gateFrame();
+    P.at = SC.setClock(P.at || 0, dt, P.gk, P.hold, (P.total - P.left) * 1000);
+    if (P.gk === 'time') for (let k = SC.creditDue(P.at, P.total, P.left); k > 0 && P.phase === 'work'; k--) creditSec();
+    // 가만히 버티는 동작의 '자세로 들어가는 장면'만 따로 잰다(카메라 모드): 아직 인정되지 않아 세트 시계가 0에 서 있어도 그림은 끝 자세로 들어가 머문다 (무슨 자세를 잡을지 보이게)
+    if (P.camMode) P.in = Math.min(6e4, (P.in || 0) + dt);
   }
   // 새 동작의 준비 시간: 그림이 시작 자세부터 절반 속도로 움직인다 (일시정지하면 함께 멈춘다)
   if (P && P.phase === 'prep' && !P.paused && isFresh()) P.pat = (P.pat || 0) + dt / 2;
@@ -422,7 +430,7 @@ function animate(ts) {
     // 그림의 시계: 운동 중에는 이번 세트에서 움직인 시간. 익히기 화면은 제 시계('천천히'면 절반 속도, '움직여 보기'를 누르면 처음부터).
     // 새 동작의 준비 시간에는 그 준비의 시계(P.pat: 절반 속도, 시작 자세부터). 그 밖에는 화면의 시계 그대로
     const slow = L ? !!L.dataset.slow : prep; // 절반 속도로 움직이는 중인가
-    const ms = work ? P.at : L ? (quiet ? 0 : (L._ms = (L._ms || 0) + dt * (slow ? 0.5 : 1))) : prep ? P.pat || 0 : ts;
+    const ms = work ? (P.camMode && SC.figStays(ex.id, ex.lv) ? Math.max(P.at, P.in || 0) : P.at) : L ? (quiet ? 0 : (L._ms = (L._ms || 0) + dt * (slow ? 0.5 : 1))) : prep ? P.pat || 0 : ts;
     if (once && ms >= per) { lrnSet(L, L.querySelector('.lsteps [data-t]')); continue; } // 한 바퀴를 다 보여 줬다: 첫 단계(시작 자세)에서 멈춘다
     // 가만히 버티는 동작의 운동 중(stay): 시작 → 끝으로 한 번만 가고(held = 끝 자세에 닿았다) 그 자세에 머문다
     const stay = work && SC.figStays(ex.id, ex.lv), held = stay && SC.holdAt(ms, tp);
@@ -455,7 +463,7 @@ function animate(ts) {
     const ft = t.toFixed(3);
     if (el.dataset.ft !== ft) { el.dataset.ft = ft; figSvg(el, ex, t); }
   }
-  if (live.length || (P && P.phase !== 'done')) requestAnimationFrame(animate); else animOn = false;
+  if (live.length || (P && P.phase !== 'done')) animRaf = requestAnimationFrame(animate); else animOn = false;
 }
 // 막대 그림을 t 위치의 자세로 (0 시작 자세 ~ 1 끝 자세)
 function figSvg(el, ex, t) {
@@ -1133,9 +1141,13 @@ function startSession(r) {
   // act 운동이 실제로 흘러간 시간(초): 타이머가 간 1초마다 +1. 일시정지·화면 꺼짐·카메라 인식 대기는 세지 않는다 → 기록의 '운동 시간'(dur)
   // fresh 이 루틴의 새 동작(시작할 때의 내 기록 기준) / changed 달라진 점이 있는 동작 / learned 새 동작의 긴 준비로 실제로 더 쓴 시간(초): 결과 화면에 적는다
   // viewHold 그림을 눌러 단계별 보기를 열면서 멈췄는가 / resume 단계별 보기를 닫고 이어 가기까지 남은 초
+  // 카메라가 이끄는 세트(v7.1, 판정과 셈은 session.js): gk 지금 세트를 카메라가 이끄는가('time' · 'reps' · null) / hold (time) 지금 인정되지 않아 세트 시계가 서 있는가 (held: 반 초 넘게 서 있어 화면에도 그렇게 보여 주는가) / cs 이 세트에서 인정된 초 / cr 이 세트에서 인정된 반복
+  //   credSeen 지난 1초 눈금까지 인정된 것(시간 세트는 초, 반복 세트는 횟수) / dry 아무것도 인정되지 않은 초 / stall 이어서 서 있은 초 / told 서 있다고 알렸는가 / vdone 이 운동의 끝난 세트들에서 인정된 시간(초) / vseen 운동 시간에 이미 넣은 추적기 인정 시간
+  //   tk 타이머가 간 1초의 수(서 있던 1초도 센다: 화면이 꺼져 타이머가 멈춰 있었는지 볼 때 쓴다) / in 버티는 동작의 그림이 자세로 들어가는 장면의 시계(ms) / fbAt 마지막 판정이 온 시각
   const pl = SC.planned(S.history, r.steps, r.level);
   P = { r, lv: SC.lvKey(r.level), rest: SC.restOf(r.level), at: 0, act: 0, i: 0, set: 1, side: 0, phase: 'prep', left: T.PREP, total: T.PREP, paused: false, res: [], quit: false, t0: Date.now(), cam: null, camState: 'off', camFile: false, fb: null, lastSay: 0, lastErr: '', hinted: false,
-    camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '', fresh: pl.kinds, changed: new Set(pl.changed), learned: 0, viewHold: false, resume: 0 };
+    camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '', fresh: pl.kinds, changed: new Set(pl.changed), learned: 0, viewHold: false, resume: 0,
+    gk: null, hold: false, holdAt: 0, held: false, cs: 0, cr: 0, credSeen: 0, dry: 0, stall: 0, told: false, vdone: 0, vseen: 0, tk: 0, in: 0, fbAt: 0 };
   P.left = P.total = prepNow(); P.pat = 0;
   myT0 = P.t0; holdPlay();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
@@ -1153,7 +1165,7 @@ function startSession(r) {
 // 인식 상태 타이머 초기화: 단계가 바뀌거나, 일시정지를 직접 바꾸거나, 카메라를 켜고 끌 때
 function resetSeen() { if (!P) return; P.lostAt = 0; P.okSince = 0; P.seenInWork = false; P.badSince = 0; P.lostSince = 0; }
 // 자동 일시정지를 풀고(단계가 넘어가면 더 기다릴 이유가 없음) 인식 타이머를 초기화
-function clearAuto() { if (!P) return; if (P.autoPaused || P.resume) { P.paused = false; P.autoPaused = false; P.resume = 0; } resetSeen(); P.waitSec = 0; P.recount = false; P.hint = null; }
+function clearAuto() { if (!P) return; if (P.autoPaused || P.resume) { P.paused = false; P.autoPaused = false; P.resume = 0; } resetSeen(); P.waitSec = 0; P.recount = false; P.hint = null; unstall(); }
 const camGate = () => !!P && (P.camState === 'on' || P.camState === 'loading');
 // 카메라가 켜져 있는데 5초 넘게 영상이 들어오지 않으면(멈춘 카메라) 기다리지 않고 시간대로 진행한다: 카메라 때문에 운동이 막히지 않게
 const camStalled = () => P.camState === 'on' && !!P.frameAt && Date.now() - P.frameAt > 5000;
@@ -1165,6 +1177,69 @@ const setTxt = (el, t) => { if (el && el.textContent !== t) el.textContent = t; 
 const sideName = () => (P.side === 0 ? '오른쪽' : '왼쪽');
 // 운동 중 인정이 멈춤: 버티기 자세가 풀렸거나, 반복 운동인데 그 운동을 하고 있지 않음 (자세 오류가 있으면 그쪽 안내가 먼저)
 const isLost = fb => P.phase === 'work' && !P.paused && !!fb.ok && fb.good === false && !fb.errs.length;
+/* 카메라 모드: 바른 동작일 때만 진행 (v7.1). 판정(SC.gate)과 셈(SC.setClock · SC.creditDue · SC.gateStep)은 session.js에 있고, 여기서는 그 결과를 적용하기만 한다.
+ *   프레임마다(animate → gateFrame): 이 프레임이 세트를 앞으로 보내는가 → 세트 시계(P.at)가 가거나 선다. 시간 세트는 시계가 1초를 채울 때마다 남은 시간이 준다(creditSec)
+ *   1초마다(tick → gatedTick): 서 있는 시간을 세어 알리고(낮은 소리 · 할 일 · 빠져나갈 길), 반복 세트가 목표를 채웠으면 끝낸다 */
+const isRep = () => Coach.REPS.includes(cur().id);
+const repGoal = () => (isRep() ? SC.repsIn(cur().id, P.lv, cur().sec) || 0 : 0); // 이 세트의 목표 반복 수 (화면 글의 '6회'와 같은 값)
+// age = 마지막 판정(영상 한 장) 뒤로 지난 시간. 카메라를 켠 뒤 아직 한 장도 오지 않았으면 이끌지 않는다(Infinity): 켜지기만 하고 영상이 안 오는 카메라에 세트가 서지 않게
+const gateIn = () => ({ cam: P.camMode, state: P.camState, file: P.camFile, age: P.fbAt ? Date.now() - P.fbAt : Infinity, phase: P.phase, rep: isRep(), target: repGoal() });
+const gateNow = () => SC.gate({ ...gateIn(), reps: P.cr, fb: P.fb });
+// 카메라가 이끄는지가 바뀌었으면(카메라를 켬 · 끔 · 멈춤 · 영상이 끊김) 화면을 바로 맞춘다 (끄자마자 남은 시간으로 돌아오게)
+function gateSync(k = SC.gateKind(gateIn())) { if (!P || P.phase === 'done' || P.phase === 'rate' || k === P.gk) return; P.gk = k; if (!k) unstall(); setTxt($('#pPhase'), phaseTxt()); updTimer(); }
+// 운동 중의 한 프레임: 이 프레임이 세트를 앞으로 보내는가(SC.gate) → P.gk · P.hold. 시간 세트는 P.hold인 동안 세트 시계가 선다
+// 화면에 '서 있다'고 보여 주는 것(P.held)은 반 초 넘게 서 있을 때만: 세트의 첫 프레임이나 한두 장의 깜빡임에 화면이 번쩍이지 않게
+function gateFrame() {
+  const g = gateNow(), hold = g.kind === 'time' && !g.go, now = Date.now();
+  gateSync(g.kind);
+  if (hold !== P.hold) { P.hold = hold; P.holdAt = now; }
+  const held = hold && now - P.holdAt >= 500;
+  if (held !== P.held) { P.held = held; setTxt($('#pPhase'), phaseTxt()); updBig(); }
+}
+// 시간 세트에서 세트 시계가 1초를 채웠다: 인정된 1초. 남은 시간이 줄고 운동 시간에 든다 (끝 3초 소리 · '10초 남았어요' · 세트의 끝도 인정된 시간으로)
+function creditSec() {
+  P.left--; P.cs++; P.act++;
+  if (P.left <= 0) return advance();
+  if (P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
+  if (isLastWork() && P.left === 10 && !P.hinted) hintNext();
+  updTimer();
+}
+// 이 세트에서 지금까지 인정된 반복 수: 카메라가 이끄는 세트는 그 세트에서 인정된 것(P.cr), 아니면 추적기가 센 것 (음성으로 부르는 숫자도 이 값)
+const repsNow = () => (P.gk === 'reps' ? P.cr : Math.max(0, camTot().reps - P.seg.reps));
+// 이 세트에서 지금까지 인정된 시간(초) · 이 운동에서 인정된 시간(끝난 세트들 + 지금 세트, 계획 시간을 넘지 않는다)
+const setCred = () => (P.phase === 'work' ? SC.setCredit({ rep: isRep(), sec: cur().sec, cs: P.cs, reps: P.cr, target: repGoal() }) : 0);
+const credNow = () => Math.min(planSec(cur()), P.vdone + setCred());
+// 세트가 서 있지 않다: 서 있던 표시를 거둔다 (다시 움직임 · 일시정지 · 단계가 바뀜 · 카메라가 꺼짐)
+function unstall() { if (!P) return; const was = P.stall > 0; P.stall = 0; P.told = false; P.hold = P.held = false; if (was && $('#next') && !waiting()) $('#next').classList.remove('hl'); }
+// 카메라가 이끄는 세트가 서 있다고 화면에 보여 줄 때인가 (버티기는 서자마자, 반복은 알림을 낼 만큼 이어졌을 때)
+const isStuck = () => !!P && P.phase === 'work' && !P.paused && !!P.gk && (P.held || P.stall >= SC.GATE.FIRST[P.gk]);
+// 지금 단계 한 줄 (남은 시간 옆). 카메라가 이끄는 세트가 서 있으면 왜 시간이 안 가는지 알려 준다
+const phaseTxt = () => (P.resume ? `${P.resume}초 뒤 이어서` : P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? waitText()
+  : P.phase === 'work' && P.gk === 'time' && P.held ? '바른 자세면 이어져요' : P.phase === 'work' && P.gk === 'reps' && P.stall >= SC.GATE.FIRST.reps ? '바른 동작만 세요'
+  : { prep: isFresh() ? (still.matches ? '새 동작 · 그림 보고 준비' : '새 동작 · 천천히 보고 준비') : '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase]);
+// 카메라가 이끄는 세트의 1초 눈금 (g = 지금의 판정): 서 있는 시간을 세어 알리고, 반복 세트가 목표를 채웠으면 끝낸다. 셈은 SC.gateStep
+function gatedTick(g) {
+  const was = P.stall > 0, mark = g.kind === 'time' ? P.cs : P.cr;
+  P.tk++;
+  animWake();
+  if (g.kind === 'reps') { const v = camTot().vt; if (v > P.vseen) { P.act += v - P.vseen; P.vseen = v; } } // 반복 세트의 운동 시간 = 인정된 반복에 든 시간 (서 있거나 인정되지 않은 반복의 시간은 들지 않는다)
+  const n = SC.gateStep({ left: P.left, dry: P.dry, stall: P.stall, told: P.told }, g, { credited: mark > P.credSeen, auto: !!P.seenInWork });
+  P.credSeen = mark;
+  Object.assign(P, { left: n.left, dry: n.dry, stall: n.stall, told: n.told });
+  if (n.end) return advance();
+  if (n.chirp) beep(990, 0.12); // 알린 뒤 다시 움직인다
+  if (g.kind === 'reps' && isLastWork() && !P.hinted) { const k = repGoal() - P.cr; if (k <= SC.repHintAt(repGoal())) hintNext(k); } // 반복 세트의 마지막 안내는 남은 횟수로
+  if (n.cue === 'tell') { // 서 있다: 낮은 소리 + 지금 할 일 한 줄 (방금 말한 것이면 소리만)
+    beep(294, 0.18);
+    if (g.msg && Date.now() - P.lastSay > 4500) { P.lastSay = Date.now(); say(g.msg); }
+  } else if (n.cue === 'out') { // 오래 서 있다: 빠져나갈 길
+    P.lastSay = Date.now(); say('잘 안 되면 화면의 완료를 누르거나 카메라를 꺼 주세요');
+    P.hint = { msg: "'완료'를 누르거나 카메라를 꺼요", until: Date.now() + 6000 }; // 폭 375px에서도 한 줄
+    $('#next').classList.add('hl');
+  }
+  if (was && !P.stall && !waiting()) $('#next').classList.remove('hl');
+  setTxt($('#pPhase'), phaseTxt()); updTimer(); renderFb();
+}
 function tick() {
   if (!P || P.phase === 'done') return;
   // 카메라가 켜져 있는데 2초 넘게 새 영상이 없으면 초록 테두리·'인식 중'을 내린다 (멈춘 화면을 보고 인정되는 줄 알지 않게). 영상이 다시 오면 저절로 돌아온다
@@ -1176,7 +1251,7 @@ function tick() {
   if (P.paused) return;
   if (P.phase === 'rate') { // 멀리 있어도 되게: 고르지 않으면 8초 뒤 '적당'으로 기록하고 넘어감
     if (P.rateHold) return;
-    P.act++; P.rateLeft--;
+    P.tk++; P.act++; P.rateLeft--;
     const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 자동으로 넘어가요 `;
     if (P.rateLeft <= 0) rate(0);
     return;
@@ -1188,8 +1263,13 @@ function tick() {
     if (P.waitSec === 10 || P.waitSec % 20 === 0) waitNudge(); // 10초, 20초, 그 뒤로는 20초마다
     setTxt($('#pPhase'), waitText()); updTimer(); return;
   }
+  // 카메라가 이끄는 세트: 이 1초가 세트를 앞으로 보내는지는 SC.gate가 정한다. 카메라가 없거나 죽었으면(kind null) 지금까지처럼 시간대로
+  const g = gateNow();
+  P.gk = g.kind;
+  if (g.kind) return gatedTick(g);
+  if (P.stall || P.hold) { unstall(); setTxt($('#pPhase'), phaseTxt()); }
   const lrn = learning();
-  P.act++; P.left--;
+  P.tk++; P.act++; P.left--;
   if (lrn) P.learned++;
   if (lrn && P.total > SC.prepSec(1) && P.left === SC.prepSec(1) && $('#next')) $('#next').classList.add('hl'); // 처음 하는 동작: 설명을 읽을 만큼 지났으면 '바로 시작'을 밝혀 둔다
   if (P.left > 0 && P.left <= 3) beep(P.left === 1 ? 990 : 770, 0.08);
@@ -1209,27 +1289,35 @@ function waitNudge() {
   else if (on && fb && fb.msg && !fb.wait) say(fb.msg);
   renderFb();
 }
-function hintNext() {
+// 마지막 세트가 곧 끝난다: 다음 운동을 미리 알려 준다. k = 남은 반복 수(카메라가 이끄는 반복 세트: '두 번 남았어요'), 주지 않으면 남은 시간('10초 남았어요')
+function hintNext(k) {
   P.hinted = true;
-  const n = nextStep();
-  say(n ? `10초 남았어요. 다음은 ${xName(n.id, P.lv)}, ${VIEWS[EX[n.id].view]}이에요.` : '10초 남았어요. 마지막 운동이에요!');
+  const n = nextStep(), head = SC.hintHead(k);
+  say(n ? `${head}. 다음은 ${xName(n.id, P.lv)}, ${VIEWS[EX[n.id].view]}이에요.` : `${head}. 마지막 운동이에요!`);
   updNext();
 }
 function advance() {
   const h = cur(), ex = EX[h.id];
   clearAuto();
-  if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') { P.phase = 'work'; P.left = P.total = h.sec; P.at = 0; P.seg = { vt: camTot().vt, reps: camTot().reps }; beep(1040, 0.2); buzz([60, 40, 60]); }
+  // 세트가 끝났다(시간이 다 됨 · 목표를 채움 · '완료'): 그 세트에서 인정된 시간을 이 운동의 인정 시간에 더한다
+  if (P.phase === 'work') { P.vdone += setCred(); P.cs = P.cr = P.credSeen = 0; }
+  if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') {
+    P.phase = 'work'; P.left = P.total = h.sec; P.at = 0; P.in = 0; P.seg = { vt: camTot().vt, reps: camTot().reps }; P.cs = P.cr = P.credSeen = 0; P.dry = 0;
+    const g = gateNow(); P.gk = g.kind; P.hold = g.kind === 'time' && !g.go; P.holdAt = Date.now(); P.held = false; // 카메라가 이끄는 시간 세트: 인정이 시작될 때까지 세트 시계는 0에 서 있다
+    beep(1040, 0.2); buzz([60, 40, 60]);
+  }
   else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = h.rest || P.rest; say(`휴식. 다음 ${P.set}세트`); beep(520, 0.2); }
   else { P.phase = 'rate'; P.rateLeft = T.RATE; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = camRes(); beep(880, 0.25); say(`수고했어요. 힘들었으면 화면에서 골라 주세요. ${T.RATE}초 뒤 다음으로 넘어가요`); }
   updPlay();
 }
-// 이번 운동의 카메라 결과: 지금 추적기 + 카메라를 껐다 켜기 전에 쌓인 것 (인정 시간은 계획 시간을 넘지 않게)
+// 이번 운동의 카메라 결과: 지금 추적기 + 카메라를 껐다 켜기 전에 쌓인 것 (인정 시간은 계획 시간을 넘지 않게).
+// 인정 시간(v7.1): 세트마다 SC.setCredit으로 셈한 것의 합. 시간 세트는 인정된 초, 반복 세트는 세트 시간 × 인정된 반복 ÷ 목표
 // 영상 파일 분석(카메라를 못 쓸 때의 대안)은 자세 연습용: 자세 점수·반복은 보여 주되 인정 시간은 쌓지 않는다 → 코인이 되지 않는다
 const liveVt = v => (P.camFile ? 0 : v || 0);
 function camRes() {
   const r = P.cam ? P.cam.result() : { form: null, reps: null, vt: 0 }, c = P.carry;
-  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps, vt: Math.min(planSec(cur()), liveVt(r.vt) + c.vt) };
+  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps, vt: Math.min(planSec(cur()), P.vdone) }; // 인정 시간은 세트마다 셈해 둔 것(advance)
 }
 // 화면 표시용 누적값 (매 프레임 들어오는 값 기준)
 const camTot = () => { const f = P.fb || {}, c = P.carry; return { vt: liveVt(f.vt) + c.vt, reps: (f.reps || 0) + c.reps, rej: (f.rej || 0) + c.rej }; };
@@ -1244,6 +1332,7 @@ function rate(d, skip) {
   saveDraft();
   P.i++; P.phase = 'prep'; P.set = 1; P.side = 0; P.left = P.total = prepNow(); P.pat = 0; P.hinted = false; P.fb = null; P.ready = false; P.okSince = 0;
   P.carry = { vt: 0, reps: 0, rej: 0 }; P.seg = { vt: 0, reps: 0 }; P.lastReps = 0; P.lastRej = 0; P.rejAt = 0; P.camRetry = 0;
+  P.vdone = 0; P.vseen = 0; P.cs = P.cr = P.credSeen = 0; P.dry = 0; P.gk = null;
   if (P.cam) camSet(false);
   say(`${P.i + 1}번째, ${introSay()}`);
   updPlay();
@@ -1251,7 +1340,7 @@ function rate(d, skip) {
 // 끝낸 운동까지를 임시 기록(S.draft)으로 적어 둔다. 앱이 닫히거나 새로고침되거나 뒤에서 종료돼도, 다음에 열 때 '중간 종료' 기록으로 되살아난다 (recoverDraft)
 // 정상으로 끝내거나(finish) 나가면(savePartial · exitPlay) 지운다
 function saveDraft() {
-  S.draft = { t0: P.t0, date: ymd(new Date(P.t0)), cam: P.camMode, dur: P.act, r: { min: P.r.min, level: P.lv, steps: P.r.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: P.res.slice() };
+  S.draft = { t0: P.t0, date: ymd(new Date(P.t0)), cam: P.camMode, dur: Math.round(P.act), r: { min: P.r.min, level: P.lv, steps: P.r.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: P.res.slice() };
   save();
 }
 // 앱을 열 때: 끊긴 운동이 남아 있으면 기록으로 옮긴다. 그 운동이 다른 탭에서 아직 진행 중이면(잠금) 그대로 둔다
@@ -1383,7 +1472,7 @@ function updPlay() {
   $('#pName').textContent = ex.name;
   if ($('#pPose').dataset.id !== h.id) { $('#pPose').innerHTML = poseFig(h.id, 'play', P.lv); figScan(); $('#pPose').dataset.id = h.id; $('#pCues').innerHTML = ex.cues.map(c => `<li${c === ex.cue ? ' class="lvc"' : ''}>${c}</li>`).join(''); $('#pWhy').textContent = ex.why; }
   $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
-  setTxt($('#pPhase'), P.resume ? `${P.resume}초 뒤 이어서` : P.autoPaused ? '화면 밖 · 잠시 멈춤' : P.paused ? '일시정지' : waiting() ? waitText() : { prep: isFresh() ? (still.matches ? '새 동작 · 그림 보고 준비' : '새 동작 · 천천히 보고 준비') : '준비', switch: '반대쪽 준비', rest: '세트 사이 휴식', work: '운동 중' }[P.phase]);
+  setTxt($('#pPhase'), phaseTxt());
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
   // 원형 버튼: 아이콘 + 아래 글자
@@ -1395,11 +1484,14 @@ function updPlay() {
   if (P.cam) P.cam.setActive(P.phase === 'work' && !P.paused);
   updTimer(); updNext(); renderCam(); renderFb();
 }
+// 남은 시간 원. 카메라가 이끄는 반복 세트는 시간이 아니라 인정된 횟수/목표를 보여 주고(큰 숫자와 같은 값), 원은 남은 횟수만큼 남는다
 function updTimer() {
   if (!P || !$('#ring')) return;
-  $('#pLeft').textContent = P.left;
+  const n = P.phase === 'work' && P.gk === 'reps' ? repGoal() : 0, r = Math.min(n, P.cr);
+  setTxt($('#pLeft'), n ? `${r}/${n}` : String(P.left));
+  $('#ring').classList.toggle('rp', !!n);
   updBig();
-  $('#ring .fg').style.strokeDashoffset = (RING * (1 - P.left / P.total)).toFixed(1);
+  $('#ring .fg').style.strokeDashoffset = (RING * (1 - (n ? (n - r) / n : P.left / P.total))).toFixed(1);
 }
 function updNext() {
   const el = $('#pNext'); if (!el || !P) return;
@@ -1438,9 +1530,9 @@ function camStart(file) {
   me = P.cam = Coach.open({
     video: $('#cv'), canvas: $('#cc'), file,
     onState: st => { if (!P || P.cam !== me) return; const was = P.camState; P.camState = st; P.frameAt = Date.now(); if (st === 'on') { if (was === 'stalled') { P.fb = null; resetSeen(); } updPlay(); } else camDown(st); },
-    onFrame: fb => { if (!P || P.cam !== me) return; P.fb = fb; P.frameAt = Date.now(); renderFb(); }
+    onFrame: fb => { if (!P || P.cam !== me) return; P.fb = fb; P.frameAt = P.fbAt = Date.now(); renderFb(); }
   });
-  resetSeen(); P.ready = false; P.waitSec = 0;
+  resetSeen(); P.ready = false; P.waitSec = 0; P.fbAt = 0;
   camSet(P.phase === 'work' && !P.paused);
   P.camState = 'loading'; renderCam();
 }
@@ -1466,6 +1558,7 @@ function camStop() {
 }
 function renderCam() {
   if (!P || !$('#camBox')) return;
+  gateSync();
   const st = P.camState, on = st === 'on' || st === 'loading', show = on && !learning(); // 새 동작을 익히는 동안에는 카메라가 켜져 있어도 큰 그림을 보여 준다
   $('#camBox').hidden = !show;
   $('#camBox').classList.toggle('mirror', !P.camFile);
@@ -1487,7 +1580,7 @@ function renderFb() {
   // 타이머 아래 한 줄: 카메라 모드면 이번 운동의 인정 시간을 맨 앞에 (카메라가 꺼져 있으면 '인정 멈춤')
   // (영상 파일 분석은 연습용이라 '인정 안 됨', 카메라가 안 되거나 멈췄으면 '인정 멈춤 · 코인만 안 쌓여요')
   const live = (P.camState === 'on' || P.camState === 'loading') && !P.camFile;
-  const vt = P.camMode ? `<em class="vsec${P.camState === 'on' && !P.camFile ? '' : ' off'}">${live ? `인정 ${Math.floor(Math.min(planSec(cur()), camTot().vt))}초` : P.camFile && P.camState !== 'off' ? '영상 연습 · 인정 안 됨' : P.camState === 'off' ? '인정 멈춤' : '인정 멈춤 · 코인만 안 쌓여요'}</em>` : '';
+  const vt = P.camMode ? `<em class="vsec${P.camState === 'on' && !P.camFile ? '' : ' off'}">${live ? `인정 ${Math.floor(credNow())}초` : P.camFile && P.camState !== 'off' ? '영상 연습 · 인정 안 됨' : P.camState === 'off' ? '인정 멈춤' : '인정 멈춤 · 코인만 안 쌓여요'}</em>` : '';
   // 카메라가 켜져 있을 때(타이머가 옆으로 놓임)만 인정·점수를 윗줄로 나눈다. 꺼져 있으면 예전처럼 한 줄로 이어 버튼 줄이 밀리지 않게
   const line = a => { const top = [vt, ...a].filter(Boolean).join(' · '), h = top ? top + (vt && camGate() ? '<br>' : ' · ') + reps : reps; if (P.repsHtml !== h) { P.repsHtml = h; $('#pReps').innerHTML = h; } };
   if (!fb || (learning() && !fb.note)) { el.hidden = true; if (fb) recSignal(fb, id); return line([]); } // 새 동작을 익히는 동안에는 카메라 안내를 띄우지 않는다 (인식 표시도 내린다)
@@ -1497,17 +1590,21 @@ function renderFb() {
   // 준비 단계에서 시작 자세가 아니면 그걸 먼저 알려 준다 / 운동 중 인정이 멈추면(자세가 풀림·동작을 안 함) 무엇을 할지 알려 준다
   const gate = P.phase === 'prep' || P.phase === 'switch', pose = gate && fb.ok && fb.start === false, lost = isLost(fb);
   // 기다림이 길어질 때의 안내(P.hint)는 몇 초 동안 그대로 둔다 (매 프레임 들어오는 문구에 덮이지 않게)
-  const hint = P.hint && Date.now() < P.hint.until && waiting() ? P.hint.msg : '';
+  // 카메라가 이끄는 세트가 서 있는 동안(stuck)에는 지금 할 일(코치의 문구)을 크게 보여 준다. 오래 서 있을 때의 '완료를 누르거나 카메라를 꺼요'도 몇 초 그대로 둔다
+  const stuck = isStuck();
+  const hint = P.hint && Date.now() < P.hint.until && (waiting() || stuck) ? P.hint.msg : '';
   // 반대쪽 준비: 카메라는 좌우를 가리지 못해 앞쪽 자세 그대로도 맞아 보이므로, '좋아요' 대신 바꾸라고 알려 준다
   const sw = P.phase === 'switch' && !fb.wait && fb.ok && !pose && !fb.errs.length;
   // 대기 중 '무엇을 고칠지'와 운동 중 '인정 안 된 이유'는 2~3m 떨어져서도 읽히게 크게 (big)
-  el.className = 'fb ' + (fb.wait ? 'wait' : rej ? 'bad rej big' : hint || sw || !fb.ok || pose || lost || (fb.hint && !fb.errs.length) ? 'view' : fb.errs.length ? 'bad' : 'good') + (!hint && pose && !P.ready ? ' big' : '');
+  el.className = 'fb ' + (fb.wait ? 'wait' : rej ? 'bad rej big' : hint || sw || !fb.ok || pose || lost || (fb.hint && !fb.errs.length) ? 'view' : fb.errs.length ? 'bad' : 'good') + (stuck && !rej && !fb.wait ? ' big stk' : !hint && pose && !P.ready ? ' big' : '');
   setTxt(el, hint || (rej ? '인정 안 됨 · ' + P.rejMsg : pose ? fb.fix || fb.msg : sw ? `반대쪽으로 바꿔요 · ${sideName()}` : fb.msg));
   if (fb.note) { $('#pSig').hidden = true; updBig(); return line([]); } // 카메라 알림(권한 없음·멈춤): 알림만 띄우고 인식 표시는 끈다
   recSignal(fb, id);
   line([fb.score != null ? `자세 ${fb.score}점` : '', !P.camMode && Coach.REPS.includes(id) && fb.reps != null ? `${fb.reps}회` : '']);
   const key = fb.ok ? (fb.errs[0] || (lost ? 'lost:' + (fb.idle || '') : '') || fb.hint || '') : 'view:' + fb.view;
-  if (P.phase === 'work' && key && key !== P.lastErr && Date.now() - P.lastSay > 4500) { P.lastSay = Date.now(); say(fb.msg); }
+  // 카메라가 이끄는 버티기 세트의 첫머리(아직 1초도 인정되지 않았고 3초가 안 됨)에는 말하지 않는다: 자세로 들어가는 중일 수 있다. 3초째에도 서 있으면 그때의 알림(gatedTick)이 말한다
+  const entering = P.gk === 'time' && P.cs === 0 && P.stall < SC.GATE.FIRST.time;
+  if (P.phase === 'work' && key && key !== P.lastErr && !entering && Date.now() - P.lastSay > 4500) { P.lastSay = Date.now(); say(fb.msg); }
   P.lastErr = key;
 }
 
@@ -1524,6 +1621,7 @@ function recSignal(fb, id) {
   const gate = P.phase === 'prep' || P.phase === 'switch';
   const pose = gate && fb.ok && fb.start === false; // 방향은 맞는데 시작 자세가 아님
   const lost = isLost(fb);                          // 인정이 멈춤: 초록 테두리·'인식 중' 대신 무엇을 할지 보여 준다
+  const gk = SC.gateKind(gateIn()); // 카메라가 이 세트를 이끄는가 (이 프레임 기준)
   const st = sig === 0 || fb.view === 'none' ? 'none' : !fb.ok || pose || lost || fb.hint ? 'warn' : fb.errs.length ? 'bad' : 'good';
   pl.classList.add('rec-' + st);
   const txt = st === 'warn' ? (!fb.ok ? `${VIEWS[EX[id].view]}으로 돌아서기` : pose ? '시작 자세 잡기' : lost ? IDLE_TXT[fb.idle] || '자세 잡기' : HINT_TXT[fb.hint]) : SIG_TXT[st];
@@ -1561,17 +1659,25 @@ function recSignal(fb, id) {
   // 운동 중 5초 넘게 안 보이면 자동 일시정지, 다시 1초 보이면 이어서
   if (P.phase === 'work') {
     if (seen && !P.paused) P.seenInWork = true; // 한 번도 인식되지 않은 채 '바로 시작'했다면 자동 일시정지하지 않음
-    if (!P.paused && P.seenInWork && !seen && P.lostAt && now - P.lostAt > 5000) { P.paused = true; P.autoPaused = true; P.left = Math.min(P.total, P.left + Math.round((now - P.lostAt) / 1000)); /* 화면 밖에 있던 시간은 돌려줌 */ say('화면 밖이라 잠시 멈췄어요'); updPlay(); }
+    if (!P.paused && P.seenInWork && !seen && P.lostAt && now - P.lostAt > 5000) {
+      P.paused = true; P.autoPaused = true;
+      if (!gk) P.left = Math.min(P.total, P.left + Math.round((now - P.lostAt) / 1000)); // 화면 밖에 있던 시간은 돌려줌 (카메라가 이끄는 세트는 그동안 시간이 가지 않았으니 돌려줄 것이 없다)
+      unstall(); say('화면 밖이라 잠시 멈췄어요'); updPlay();
+    }
     else if (P.autoPaused && P.okSince && now - P.okSince >= 1000) { P.paused = false; P.autoPaused = false; beep(990, 0.12); say('이어서 할게요'); updPlay(); }
   }
   // 인정이 멈춘 채로 있으면 낮은 소리로 한 번 알려 준다 (누워 있어 화면이 안 보여도 알 수 있게).
   // 버티기는 세트 첫머리에 자세를 잡는 시간이 있으므로 3초, 반복 운동은 추적기가 이미 기다렸다 알려 준 것이므로 1초 뒤에
-  if (!lost) P.lostSince = 0;
+  // 카메라가 이끄는 세트에서는 이 소리를 1초 눈금의 '서 있다' 알림(gatedTick)이 맡는다
+  if (!lost || gk) P.lostSince = 0;
   else if (!P.lostSince) P.lostSince = now;
   else if (P.lostSince > 0 && now - P.lostSince >= (fb.idle ? 1000 : 3000)) { P.lostSince = -1; if (now - (P.lostBeep || 0) > 6000) { P.lostBeep = now; beep(294, 0.18); } }
   // 반복: 인정되면 짧고 높은 소리 + (음성) 이번 세트 몇 번째인지, 인정 안 되면 낮은 소리 + 이유 한 줄
   const tot = camTot();
-  if (P.phase === 'work' && Coach.REPS.includes(id) && tot.reps > P.lastReps) { beep(1046, 0.06); if (S.voice) say(String(tot.reps - P.seg.reps)); }
+  if (P.phase === 'work' && Coach.REPS.includes(id) && tot.reps > P.lastReps) {
+    if (gk === 'reps') { P.gk = gk; P.cr += tot.reps - P.lastReps; updTimer(); } // 카메라가 이끄는 세트에서 인정된 반복: 목표에 닿으면 다음 1초 눈금에 세트가 끝난다(gatedTick)
+    beep(1046, 0.06); if (S.voice) say(String(repsNow()));
+  }
   if (P.phase === 'work' && tot.rej > P.lastRej) {
     beep(196, 0.22); buzz(80); P.rejAt = now; P.rejMsg = fb.why || '';
     if (now - P.lastSay > 2500) { P.lastSay = now; say(P.rejMsg.split(' · ')[0]); }
@@ -1593,11 +1699,14 @@ function updBig() {
   if (waiting()) html = sw + ((P.waitSec || 0) >= 20 ? '<button class="bgo" id="bigGo">바로 시작</button>' : `<b class="wait">대기</b>${sw || needPose() ? '' : '<small>인식되면 시작</small>'}`);
   // 큰 숫자 = 인정된 것, 단위(회·초)는 숫자 옆에, 아래 줄에 '인정 · 남은 N초' (멀리서 두 숫자를 헷갈리지 않게 20px). 영상 파일 연습은 인정이 없으므로 남은 시간만
   else if (work && P.camFile) html = `<b>${P.left}<u>초</u></b><small>영상 연습 · 인정 안 됨</small>`;
+  // 카메라가 이끄는 세트(v7.1): 반복은 인정된 횟수/목표와 남은 횟수(시간은 세트를 끝내지 않는다), 시간 운동은 인정된 초와 남은 초(둘을 더하면 세트 시간)
+  else if (work && P.gk === 'reps') { const n = repGoal(), r = Math.min(n, P.cr); html = `<b>${r}<i>/${n}</i><u>회</u></b><small>인정 · 남은 ${n - r}회</small>`; cls = fb.good === false || !fb.ok ? 'no' : ''; }
   else if (work && Coach.REPS.includes(id)) { const n = P.lv === 'easy' ? 0 : SC.repsIn(id, P.lv, cur().sec); html = `<b>${Math.max(0, tot.reps - P.seg.reps)}${n ? `<i>/${n}</i>` : ''}<u>회</u></b><small>인정 · 남은 ${P.left}초</small>`; cls = fb.good === false ? 'no' : ''; }
-  else if (work) { html = `<b>${Math.max(0, Math.floor(Math.min(planSec(cur()), tot.vt) - P.seg.vt))}<u>초</u></b><small>인정 · 남은 ${P.left}초</small>`; cls = fb.good ? 'ok' : 'no'; }
+  else if (work) { html = `<b>${P.cs}<u>초</u></b><small>인정 · 남은 ${P.left}초</small>`; cls = fb.good ? 'ok' : 'no'; }
   else html = `${sw}<b>${P.left}</b>${sw ? '' : `<small>${P.phase === 'work' ? '초' : '초 후 시작'}</small>`}`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   if (el.dataset.c !== cls) { el.dataset.c = cls; el.classList.toggle('ok', cls === 'ok'); el.classList.toggle('no', cls === 'no'); }
+  el.classList.toggle('stk', isStuck()); // 서 있는 동안에는 숫자만 남기고 아래 줄을 접는다: 크게 띄운 안내 줄(두 줄이 될 수 있다)에 자리를 내준다
 }
 
 /* 결과 */
@@ -1710,7 +1819,7 @@ document.addEventListener('click', async e => {
       if (P.quit) { savePartial(); exitPlay(); }
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
-    case 'pause': P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); updPlay(); break;
+    case 'pause': P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); unstall(); updPlay(); break;
     case 'figBtn': case 'figBtn2': playLearn(); break;
     case 'skip': P.phase = 'rate'; P.cres = null; rate(2, true); break;
     case 'next': case 'bigGo': P.left = 0; advance(); break;
@@ -1818,21 +1927,21 @@ document.addEventListener('keydown', e => {
   }
   // 스페이스 = 일시정지. 운동 화면의 버튼에 초점이 있으면 그 버튼이 눌리는 것이 먼저다(그대로 둔다)
   // 단계별 보기가 운동 화면을 덮고 있는 동안에는 받지 않는다 (보는 사이에 밑에서 운동이 다시 흐르지 않게)
-  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && $('#sheet').hidden && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); updPlay(); }
+  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && $('#sheet').hidden && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); unstall(); updPlay(); }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
 // 앱으로 돌아왔을 때: 알림 확인, 화면 켜짐 유지 다시 요청, 멈춘 안내음 다시 켜기, 새 버전 확인.
 // 운동 중에 화면이 5초 넘게 꺼져 있었으면 그동안 타이머가 멈춰 있었다고 알려 준다 (카메라가 멈췄으면 coach.js가 'stalled'로 알려 와 다시 연결한다)
 let hiddenAt = 0, hiddenAct = 0, updAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); hiddenAct = P ? P.act : 0; return; }
+  if (document.hidden) { hiddenAt = Date.now(); hiddenAct = P ? P.tk : 0; return; }
   if (hiddenAt && Date.now() - hiddenAt > 3000) figRefresh(true); // 뒤에 가 있던 동안 비워졌을지 모르는 캐릭터 그림을 다시 그린다
   checkReminder();
   if (!P) recoverDraft(); // 다른 탭에서 하던 운동이 그 탭과 함께 사라졌으면 여기서 되살린다
   if (P && P.phase !== 'done') {
     wake(true); wakeAudio();
     // 꺼져 있던 시간 가운데 타이머가 실제로 서 있던 시간이 5초를 넘으면 알린다 (뒤에서도 타이머가 도는 브라우저에서는 알릴 것이 없다)
-    const stood = hiddenAt ? (Date.now() - hiddenAt) / 1000 - (P.act - hiddenAct) : 0;
+    const stood = hiddenAt ? (Date.now() - hiddenAt) / 1000 - (P.tk - hiddenAct) : 0; // P.tk: 타이머가 간 1초 (카메라가 이끄는 세트가 서 있던 1초도 타이머는 간 것이다)
     if (stood > 5 && !P.paused && P.phase !== 'rate') { beep(660, 0.1); say('이어서 할게요'); if (P.camState !== 'on') camNote('화면이 꺼진 동안은 멈춰 있었어요 · 이어서 해요', 4000); }
   }
   hiddenAt = 0;

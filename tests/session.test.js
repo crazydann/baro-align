@@ -513,7 +513,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   { const B = 7000, f = SC.figSync;
     ok([0, -50, -500, -950, -1000, -1499, 500, 999, 1500].every(d => f(B + d, B) === B + d), "그림의 시계: '바로 시작'·이어 가기로 1초까지 늦거나 한 눈금 앞선 것은 그대로 (그림이 건너뛰지 않음)");
     ok(f(B - 1501, B) === B + 500 && f(B + 1501, B) === B + 500 && f(0, 20000) === 20500 && f(30000, 5000) === 5500, '그림의 시계: 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐 · 화면 밖 시간 돌려줌) 남은 시간에 맞춤');
-    ok(/P\.at = SC\.figSync\(\(P\.at \|\| 0\) \+ dt, \(P\.total - P\.left\) \* 1000\);/.test(an) && !/P\.at < base/.test(an), '화면: 운동 중 그림의 시계는 SC.figSync로 맞춤'); }
+    // v7.1: 화면은 세트 시계를 SC.setClock으로 돌린다. 카메라가 이끌지 않을 때(kind null)는 SC.figSync 그대로다 (카메라 없는 운동은 달라지지 않는다)
+    ok(/P\.at = SC\.setClock\(P\.at \|\| 0, dt, P\.gk, P\.hold, \(P\.total - P\.left\) \* 1000\);/.test(an) && !/P\.at < base/.test(an), '화면: 운동 중 그림의 시계는 SC.setClock으로 (남은 시간에 맞추기는 그 안의 SC.figSync)');
+    ok([[0, 16, 0], [6000, 16, 7000], [6990, 500, 7000], [3000, 16, 7000], [9000, 16, 7000], [7000, 1000, 7000]].every(([at, dt, base]) => [false, true].every(hold => SC.setClock(at, dt, null, hold, base) === f(at + dt, base) && SC.setClock(at, dt, undefined, hold, base) === f(at + dt, base))), '세트 시계: 카메라가 이끌지 않으면 언제나 지금까지와 같은 값 (SC.figSync)'); }
   // 난이도 설명 줄의 휴식은 지금 루틴의 값
   ok(/const restText = r => \{ const v = r\.steps\.filter\(h => h\.sets > 1\)\.map\(h => SC\.restIn\(h, r\.level\)\)/.test(code) && /LEVELS\[lv\]\.desc\.replace\(\/휴식 \\d\+초\/, rt\)/.test(code) && LV3.every(lv => /휴식 \d+초/.test(SC.LEVELS[lv].desc)), "난이도 설명 줄의 '휴식 N초'는 추천된 루틴의 세트 사이 휴식으로 바꿔 적음");
 }
@@ -722,5 +724,111 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     ok(!lies.length, `${min}분 ${lv}: '시간을 줄였어요·늘렸어요'는 실제로 달라진 동작에만 (어긋난 것 ${lies.length}: ${lies[0] || ''})`);
   }
   ok(simple({ minutes: 30, prog: { bridge: 0.6 } }).rest === 15 && simple({ minutes: 30, level: 'normal', prog: { bridge: 0.6, hipIR: 0.6, ppt: 0.6, wallSit: 0.6, hipFlexor: 0.9 } }).rest > 10, '한두 동작만 힘들면 그 동작의 몫만 줄이고 쉬는 시간은 그대로, 묶음의 평균 배율이 0.85 이하일 때만 더 쉰다');
+}
+// 31) v7.1 카메라 모드: 바른 동작일 때만 진행 (SC.gate · SC.gateStep · SC.stallCue · SC.setCredit · SC.setClock)
+{
+  const G = SC.GATE, on = { cam: true, state: 'on', file: false, age: 30, phase: 'work' };
+  const fbOk = { ok: true, good: true, errs: [], idle: null, msg: '좋아요! 그대로', view: 'side' };
+  const lost = { ...fbOk, good: false, msg: '무릎을 굽혀 앉아요' }, sag = { ...fbOk, good: false, errs: ['엉덩이가 처졌어요 · 골반을 말아요'], msg: '엉덩이가 처졌어요 · 골반을 말아요' };
+  const away = { ok: false, good: false, errs: [], view: 'none', msg: '온몸이 화면에 들어오게 2~3m 떨어져 주세요' }, turned = { ok: false, good: false, errs: [], view: 'front', msg: '몸 옆면이 카메라를 향하게 돌아서 주세요' };
+  // 카메라가 이끄는 때: 카메라로 시작했고, 켜져 있고, 영상이 들어오고, 운동 중일 때만
+  ok(SC.gateKind({ ...on, rep: false }) === 'time' && SC.gateKind({ ...on, rep: true, target: 6 }) === 'reps' && SC.gateKind({ ...on, rep: true, target: 0 }) === 'time' && SC.gateKind({ ...on, rep: true, target: null }) === 'time', '카메라가 이끄는 세트: 반복 운동은 reps(목표가 있을 때), 그 밖에는 time');
+  const dead = [['카메라 없이 시작', { cam: false }], ['권한 없음', { state: 'denied' }], ['시작 실패', { state: 'error' }], ['끔', { state: 'off' }], ['준비 중', { state: 'loading' }], ['멈춤(stalled)', { state: 'stalled' }], ['영상이 5초 넘게 끊김', { age: G.DEAD + 1 }], ['영상 파일 연습', { file: true }]];
+  ok(dead.every(([, d]) => SC.gateKind({ ...on, rep: true, target: 6, ...d }) === null && SC.gateKind({ ...on, rep: false, ...d }) === null), '죽은 카메라(' + dead.map(d => d[0]).join(' · ') + ')는 이끌지 않는다 → 시간대로');
+  ok(dead.every(([, d]) => { const g = SC.gate({ ...on, rep: false, fb: lost, ...d }); return g.kind === null && g.go === true && g.done === false; }) && SC.gate(null).go === true && SC.gate({}).kind === null, '이끌지 않을 때의 판정은 늘 "간다"(go) — 자세가 틀려도, 영상이 없어도 (v7.0과 같다)');
+  ok(['prep', 'switch', 'rest', 'rate', 'done'].every(ph => SC.gateKind({ ...on, phase: ph, rep: false }) === null), '준비 · 반대쪽 준비 · 휴식 · 평가에는 이끌지 않는다 (운동 중에만)');
+  ok(G.DEAD === 5000 && SC.gateKind({ ...on, age: 5000, rep: false }) === 'time' && SC.gateKind({ ...on, age: 5001, rep: false }) === null, '영상이 끊긴 것으로 보는 시간은 지금까지의 5초 그대로');
+  ok(SC.gateKind({ ...on, age: Infinity, rep: false }) === null && SC.gate({ ...on, age: Infinity, rep: true, target: 6, reps: 0, fb: null }).go === true, '카메라를 켠 뒤 아직 한 장도 오지 않았으면(age Infinity) 이끌지 않는다: 켜지기만 하고 영상이 없는 카메라에 서지 않는다');
+  // 시간 세트(B1): 인정되는 중(fb.good)일 때만 간다
+  let g = SC.gate({ ...on, rep: false, fb: fbOk }); ok(g.kind === 'time' && g.go && g.why === '' && g.msg === '', '버티기: 인정되는 중이면 간다');
+  g = SC.gate({ ...on, rep: false, fb: lost }); ok(!g.go && g.why === 'pose' && g.msg === lost.msg, '버티기: 자세가 풀리면 서고, 할 일은 코치의 문구 그대로 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: sag }); ok(!g.go && g.why === 'form' && /골반/.test(g.msg), '버티기: 자세 오류(처진 플랭크)면 선다 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, good: false, idle: 'move', msg: '동작을 시작해요' } }); ok(!g.go && g.why === 'idle', '움직임을 보는 시간 운동: 움직이지 않으면 선다');
+  g = SC.gate({ ...on, rep: false, fb: away }); ok(!g.go && g.why === 'none', '몸이 안 보이면 선다');
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, lead: true } }); ok(!g.go && g.why === 'idle' && g.msg === '', "움직임을 보는 시간 운동의 세트 첫머리(lead): 첫 움직임이 보일 때까지는 가지 않는다. 그때의 '좋아요'는 알릴 말이 아니다");
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, lead: false } }); ok(g.go, '첫 움직임이 보인 뒤에는 간다');
+  g = SC.gate({ ...on, rep: true, target: 6, reps: 0, fb: { ...fbOk, lead: true } }); ok(g.go, '반복 세트는 lead와 상관없다');
+  g = SC.gate({ ...on, rep: false, fb: turned }); ok(!g.go && g.why === 'view' && /옆면/.test(g.msg), '방향이 다르면 선다 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: { ...away, good: true } }); ok(g.go, '잠깐 가려진 프레임: 추적기가 이어 주는 동안(good)은 그대로 간다');
+  ok([null, undefined, { wait: true, msg: '준비 중' }, { note: true, msg: '알림', errs: ['x'], ok: false }].every(fb => { const q = SC.gate({ ...on, rep: false, fb }); return q.kind === 'time' && !q.go && q.why === 'cam' && q.msg === ''; }), '아직 결과가 없으면(첫 영상 전 · 알림) 서 있되 알릴 말은 없다');
+  g = SC.gate({ ...on, age: G.STALE + 1, rep: false, fb: fbOk }); ok(!g.go && g.why === 'cam', '영상이 1.5초 넘게 끊기면 묵은 판정으로 가지 않는다 (5초를 넘으면 시간대로)');
+  // 반복 세트(B2): 목표를 채워야 끝난다
+  const R = { ...on, rep: true, target: 6 };
+  g = SC.gate({ ...R, reps: 0, fb: { ...fbOk, good: true } }); ok(g.kind === 'reps' && g.go && !g.done, '반복: 하는 중이면 메트로놈은 간다, 아직 끝나지 않음');
+  ok(!SC.gate({ ...R, reps: 5, fb: fbOk }).done && SC.gate({ ...R, reps: 6, fb: fbOk }).done && SC.gate({ ...R, reps: 7, fb: fbOk }).done && SC.gate({ ...R, reps: 6, fb: null }).done, '반복: 인정된 횟수가 목표에 닿으면 끝 (5/6 아님 · 6/6 · 그 순간 영상이 없어도)');
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: null } }); ok(g.go, '반복: 준비에서 막 넘어온 프레임(good null)은 서 있는 것이 아니다');
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: false, idle: 'move', msg: '동작을 시작해요' } }); ok(!g.go && g.why === 'idle' && g.msg === '동작을 시작해요', '반복: 동작을 하지 않으면 선 것으로 본다 → ' + g.msg);
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: false, idle: 'pose', msg: '무릎을 세우고 누워 엉덩이를 내려요' } }); ok(!g.go && g.why === 'idle', '반복: 그 운동 자세가 아니면 선 것으로 본다');
+  g = SC.gate({ ...R, reps: 2, fb: turned }); ok(!g.go && g.why === 'view', '반복: 방향이 다르면 선 것으로 본다');
+  // 알림(B3)
+  const cue = (kind, stall, dry = stall, why = 'pose', auto = false) => SC.stallCue({ kind, stall, dry, why, auto });
+  const times = (kind, n = 100) => { const t = [], o = []; for (let i = 1; i <= n; i++) { const c = cue(kind, i); if (c === 'tell') t.push(i); if (c === 'out') o.push(i); } return { t, o }; };
+  { const a = times('time'), b = times('reps');
+    ok(a.t[0] === 3 && b.t[0] === 2, '서 있다고 처음 알리는 때: 버티기 3초째(자세로 들어가는 중일 수 있다) · 반복 2초째 → ' + a.t[0] + ' · ' + b.t[0]);
+    ok(a.t.every((x, i) => !i || x - a.t[i - 1] >= G.EVERY) && b.t.every((x, i) => !i || x - b.t[i - 1] >= G.EVERY) && a.t.length >= 10, '그 뒤로는 8초마다만 (잔소리가 되지 않게): ' + a.t.slice(0, 6).join(', '));
+    ok(String(a.o) === '30,60,90' && String(b.o) === '30,60,90', '30초 동안 아무것도 인정되지 않으면, 그 뒤 30초마다 빠져나갈 길: ' + a.o.join(', ')); }
+  ok(cue('time', 0, 0) === null && cue('time', 1) === null && cue('time', 2) === null && cue('reps', 1) === null && cue(null, 3) === null, '금방 다시 움직이면(1~2초) 알리지 않는다');
+  ok(cue('time', 3, 3, 'cam') === null && cue('time', 30, 30, 'cam') === null, '영상이 잠깐 끊긴 것은 알리지 않는다');
+  ok(cue('time', 3, 3, 'none', true) === null && cue('time', 3, 3, 'none', false) === 'tell', '몸이 화면 밖: 자동 일시정지가 맡을 때는 알리지 않고, 한 번도 인식되지 않은 채 시작했으면 알린다');
+  ok(cue('reps', 0, 30, '') === 'out' && cue('reps', 0, 29, '') === null, '반복: 움직이고는 있어도 30초째 한 번도 인정되지 않으면 빠져나갈 길을 알린다');
+  // 세트 시계와 남은 시간 (시간 세트): 인정되는 프레임에만 시계가 가고, 시계가 1초를 채울 때마다 남은 시간이 1초 준다
+  ok(SC.setClock(5000, 16, 'time', true, 5000) === 5000 && SC.setClock(5000, 16, 'time', true, 9000) === 5000, '세트 시계: 시간 세트가 서 있는 동안(hold)은 그 자리에 선다');
+  ok(SC.setClock(5000, 16, 'time', false, 5000) === 5016 && SC.setClock(1000, 16, 'time', false, 9000) === 1016 && SC.setClock(9000, 16, 'time', false, 1000) === 9016, '세트 시계: 인정되는 프레임에는 그만큼만 간다 — 남은 시간에 맞춰 건너뛰지 않는다 (남은 시간이 이 시계에서 나온다)');
+  ok(SC.setClock(60000, 16, 'reps', false, 45000) === 60016 && SC.setClock(60000, 16, 'reps', true, 0) === 60016, '세트 시계: 반복 세트는 남은 시간과 상관없이 계속 간다 (메트로놈)');
+  ok(SC.creditDue(0, 30, 30) === 0 && SC.creditDue(999, 30, 30) === 0 && SC.creditDue(1000, 30, 30) === 1 && SC.creditDue(1400, 30, 29) === 0 && SC.creditDue(2000, 30, 29) === 1, '남은 시간: 세트 시계가 1초의 경계를 넘는 순간에 1초 준다');
+  ok(SC.creditDue(7300, 30, 27) === 4 && SC.creditDue(99000, 30, 2) === 2 && SC.creditDue(5000, 30, 0) === 0 && SC.creditDue(3000, 30, 20) === 0, '프레임이 끊겨 시계가 몇 초를 한꺼번에 넘으면 그만큼 한꺼번에, 남은 시간보다 많이 빼지는 않고, 시계가 뒤처져 있으면 0');
+  // 한 세트를 프레임 단위로 돌려 본다 (앱의 animate + tick과 같은 차례): good(ms) = 그 순간 인정되는가
+  const T = k => ({ kind: 'time', go: k, done: false, why: k ? '' : 'pose', msg: k ? '' : 'x' });
+  const runSet = (sec, good, max = 200) => {
+    let at = 0, left = sec, cs = 0, act = 0, s = { left: sec, dry: 0, stall: 0, told: false }, seen = 0, jumps = 0; const r = { took: null, cues: [], chirps: 0, ticks: [] };
+    for (let f = 1; f <= max * 60 && r.took == null; f++) {
+      const ms = f * 1000 / 60, g = T(good(ms)), b = at;
+      at = SC.setClock(at, 1000 / 60, 'time', !g.go, (sec - left) * 1000); if (at < b || at - b > 17) jumps++;
+      for (let k = SC.creditDue(at, sec, left); k > 0; k--) { left--; cs++; act++; r.ticks.push(+(ms / 1000).toFixed(2)); if (left <= 0) r.took = +(ms / 1000).toFixed(2); }
+      if (f % 60 === 0 && r.took == null) { const n = SC.gateStep({ ...s, left }, g, { credited: cs > seen, auto: false }); seen = cs; if (n.cue) r.cues.push(n.cue + '@' + f / 60); if (n.chirp) r.chirps++; s = n; }
+    }
+    return Object.assign(r, { at, left, cs, act, jumps, told: s.told, stall: s.stall });
+  };
+  { const r = runSet(30, () => true);
+    ok(r.took === 30 && r.cs === 30 && r.act === 30 && !r.cues.length && r.jumps === 0 && String(r.ticks.slice(0, 3)) === '1,2,3', `바르게 버티는 사람: 30초 세트가 ${r.took}초에 끝난다 (인정 30초 · 운동 시간 30초 · 알림 없음), 남은 시간은 시계의 1 · 2 · 3초에 준다`); }
+  { const r = runSet(30, () => false);
+    ok(r.took == null && r.left === 30 && r.cs === 0 && r.act === 0 && r.at === 0 && r.told, '가만히 있는 사람: 200초가 지나도 남은 시간 30초 그대로, 세트 시계 0, 인정 0초, 운동 시간 0초, 끝나지 않음');
+    ok(r.cues[0] === 'tell@3' && r.cues[1] === 'tell@11' && r.cues.includes('out@30') && r.cues.includes('out@60') && r.cues.filter(c => /^out/.test(c)).length === 6, '그동안의 알림: ' + r.cues.slice(0, 6).join(' ')); }
+  { const r = runSet(30, ms => ms >= 1300 && !(ms >= 10400 && ms < 16400)); // 1.3초에 자세를 잡고, 중간에 6초 풀었다 다시
+    ok(Math.abs(r.took - 37.3) < 0.1 && r.cs === 30 && r.act === 30 && r.jumps === 0 && r.chirps === 1 && r.cues.join() === 'tell@13', `늦게 들어가고(1.3초) 중간에 6초 풀었다 잡은 사람: ${r.took}초에 끝남(30 + 1.3 + 6), 인정 ${r.cs}초, 운동 시간 ${r.act}초, 알림 ${r.cues}, 다시 움직일 때 높은 소리 ${r.chirps}번, 시계는 한 번도 건너뛰지 않음`);
+    ok(Math.abs(r.ticks[0] - 2.3) < 0.05 && Math.abs(r.ticks[1] - r.ticks[0] - 1) < 0.02 && r.ticks[29] === r.took, '남은 시간은 인정된 시계가 1초를 채우는 순간마다 준다 (자세를 잡은 1.3초 + 1초 = 2.3초에 처음): ' + r.ticks.slice(0, 3).join(', ')); }
+  { const r = runSet(20, ms => Math.floor(ms / 500) % 2 === 0); ok(Math.abs(r.took - 39.5) < 0.6 && r.cs === 20 && r.act === 20, `절반의 시간만 인정되면(0.5초씩 깜빡임) 두 배 걸린다: ${r.took}초 — 인정된 시간이 그대로 남은 시간이 된다`); }
+  // 1초 눈금의 셈 (서 있는 시간과 알림)
+  const s0 = { left: 30, dry: 0, stall: 0, told: false };
+  let n = SC.gateStep(s0, T(true), { credited: true }); ok(n.left === 30 && n.stall === 0 && n.dry === 0 && !n.end && n.cue === null && !n.chirp, '시간 세트의 1초 눈금: 남은 시간은 건드리지 않는다(시계가 줄인다), 세트의 끝도 여기서 정하지 않는다');
+  n = SC.gateStep(s0, T(false), { credited: false }); ok(n.left === 30 && n.stall === 1 && n.dry === 1 && !n.end, '인정되지 않은 1초: 서 있은 초 +1');
+  n = SC.gateStep({ ...s0, stall: 5, dry: 5, told: true }, T(true), { credited: true }); ok(n.chirp && !n.told && n.stall === 0 && n.dry === 0, '알린 뒤 다시 인정되면 높은 소리, 알림 표시는 거둔다');
+  n = SC.gateStep({ ...s0, stall: 1, dry: 1, told: false }, T(true), { credited: true }); ok(!n.chirp, '알리기 전에 다시 인정되면(금방 잡은 자세) 소리 없이 이어 간다');
+  const Rg = (go, done, why = go ? '' : 'idle') => ({ kind: 'reps', go, done, why, msg: '' });
+  n = SC.gateStep({ ...s0, left: 30 }, Rg(true, false), { credited: false }); ok(n.left === 29 && n.dry === 1 && n.stall === 0 && !n.end, '반복 세트의 1초: 시간은 메트로놈으로만 흐른다');
+  n = SC.gateStep({ ...s0, left: 0, dry: 12 }, Rg(true, false), { credited: true }); ok(n.left === 0 && !n.end && n.dry === 0, '반복 세트: 시간이 다 돼도(남은 0초) 목표를 채우기 전에는 끝나지 않는다. 반복이 인정되면 dry는 0으로');
+  n = SC.gateStep({ ...s0, left: 12 }, Rg(true, true), { credited: true }); ok(n.end && n.cue === null, '반복 세트: 목표를 채우면 남은 시간과 상관없이 끝');
+  { let s = { ...s0 }, cues = []; for (let i = 0; i < 100; i++) { const q = SC.gateStep(s, Rg(false, false), { credited: false }); if (q.cue) cues.push(q.cue + '@' + (i + 1)); s = q; }
+    ok(!s.end && s.left === 0 && cues[0] === 'tell@2' && cues[1] === 'tell@10' && cues.includes('out@30') && cues.includes('out@90'), '반복 세트에서 가만히 있는 사람: 끝나지 않고, 알림 ' + cues.slice(0, 5).join(' ')); }
+  // 인정 시간
+  ok(SC.setCredit({ rep: false, sec: 30, cs: 30 }) === 30 && SC.setCredit({ rep: false, sec: 30, cs: 12 }) === 12 && SC.setCredit({ rep: false, sec: 30, cs: 45 }) === 30 && SC.setCredit({ rep: false, sec: 30, cs: 0 }) === 0 && SC.setCredit({ rep: false, sec: 30 }) === 0, '세트의 인정 시간(시간 세트): 인정된 초, 세트 시간을 넘지 않음');
+  ok(SC.setCredit({ rep: true, sec: 45, reps: 6, target: 6 }) === 45 && SC.setCredit({ rep: true, sec: 45, reps: 3, target: 6 }) === 22.5 && SC.setCredit({ rep: true, sec: 45, reps: 9, target: 6 }) === 45 && SC.setCredit({ rep: true, sec: 45, reps: 0, target: 6 }) === 0, '세트의 인정 시간(반복 세트): 세트 시간 × 인정된 반복 ÷ 목표, 목표를 채우면 전부, 넘겨도 세트 시간까지');
+  ok(SC.setCredit({ rep: true, sec: 45, reps: 3, target: 0, cs: 7 }) === 7, '목표가 없는 반복 운동은 시간 세트처럼');
+  { const holes = [{ id: 'plank', sets: 2, sec: 30, d: 0, v: SC.setCredit({ rep: false, sec: 30, cs: 30 }) * 2 }, { id: 'bridge', sets: 1, sec: 45, d: 0, v: SC.setCredit({ rep: true, sec: 45, reps: 6, target: 6 }) }];
+    ok(SC.camRate(holes) === 1 && SC.camRate([{ ...holes[0], v: 999 }]) === 1 && SC.camRate([{ ...holes[0], v: 0 }, holes[1]]) < 0.5, '다 인정된 운동의 인정 비율은 1, 무엇을 넣어도 1을 넘지 않는다'); }
+  // 마지막 세트의 안내
+  ok(SC.repHintAt(6) === 2 && SC.repHintAt(3) === 2 && SC.repHintAt(2) === 1 && SC.repHintAt(1) === 1 && SC.hintHead(2) === '두 번 남았어요' && SC.hintHead(1) === '한 번 남았어요' && SC.hintHead() === '10초 남았어요' && !/\d/.test(SC.hintHead(1) + SC.hintHead(2)), "마지막 세트의 안내: 시간 세트는 '10초 남았어요', 카메라가 이끄는 반복 세트는 '두 번 남았어요'(목표가 2회 이하면 '한 번') — 숫자 없이 한글로");
+  // 화면은 판정을 적용하기만 한다 (app.js의 글자만 본다)
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const tk = code.slice(code.indexOf('function tick('), code.indexOf('function waitNudge(')), gt = code.slice(code.indexOf('function gatedTick('), code.indexOf('function tick('));
+  ok(/const g = gateNow\(\);\s*P\.gk = g\.kind;\s*if \(g\.kind\) return gatedTick\(g\);/.test(tk) && /const gateIn = \(\) => \(\{ cam: P\.camMode, state: P\.camState, file: P\.camFile, age: P\.fbAt \? Date\.now\(\) - P\.fbAt : Infinity,/.test(code) && /SC\.gate\(\{ \.\.\.gateIn\(\), reps: P\.cr, fb: P\.fb \}\)/.test(code), '화면: 1초마다 SC.gate에 묻고, 카메라가 이끌 때만 gatedTick으로 간다');
+  ok(/SC\.gateStep\(\{ left: P\.left, dry: P\.dry, stall: P\.stall, told: P\.told \}, g,/.test(gt) && /if \(n\.end\) return advance\(\);/.test(gt) && !/P\.left--/.test(gt) && !/P\.act\+\+/.test(gt), '화면: 카메라가 이끄는 1초 눈금은 SC.gateStep의 결과 그대로 (남은 시간도 운동 시간도 여기서 세지 않는다)');
+  const an2 = code.slice(code.indexOf('function animate('), code.indexOf('function figSvg(')), cs2 = code.slice(code.indexOf('function creditSec('), code.indexOf('function unstall('));
+  ok(/if \(P\.camMode\) gateFrame\(\);\s*P\.at = SC\.setClock\(/.test(an2) && /if \(P\.gk === 'time'\) for \(let k = SC\.creditDue\(P\.at, P\.total, P\.left\); k > 0 && P\.phase === 'work'; k--\) creditSec\(\);/.test(an2), '화면: 프레임마다 판정(gateFrame)을 보고 세트 시계를 돌리고, 시간 세트는 시계가 채운 초만큼만 남은 시간을 줄인다');
+  ok(/P\.left--; P\.cs\+\+; P\.act\+\+;\s*if \(P\.left <= 0\) return advance\(\);/.test(cs2) && /const g = gateNow\(\), hold = g\.kind === 'time' && !g\.go/.test(code), '화면: 인정된 1초만 남은 시간 · 인정 시간 · 운동 시간에 든다 (서 있던 시간은 어디에도 들지 않는다)');
+  ok(/P\.tk\+\+; P\.act\+\+; P\.left--;/.test(tk), '화면: 카메라가 이끌지 않는 1초는 지금까지와 같다 (시간대로)');
+  ok(/if \(P\.phase === 'work'\) \{ P\.vdone \+= setCred\(\);/.test(code) && /vt: Math\.min\(planSec\(cur\(\)\), P\.vdone\)/.test(code), '화면: 세트가 끝날 때(시간이 다 됨 · 목표를 채움 · 완료) 그 세트의 인정 시간을 더해 기록한다');
+  ok(/잘 안 되면 화면의 완료를 누르거나 카메라를 꺼 주세요/.test(code), '오래 서 있을 때 빠져나갈 길을 말해 준다');
+  ok(/function animWake\(\) \{ if \(performance\.now\(\) - lastTs > 1500\) \{ cancelAnimationFrame\(animRaf\); animOn = true; animRaf = requestAnimationFrame\(animate\); \} \}/.test(code) && /P\.tk\+\+;\s*animWake\(\);/.test(gt) && (code.match(/requestAnimationFrame\(animate\)/g) || []).length === 3 && (code.match(/animRaf = requestAnimationFrame\(animate\)/g) || []).length === 3, '화면: 세트 시계를 돌리는 그림 루프가 멈춰 있으면 1초 눈금에서 다시 건다 (루프는 언제나 한 줄기: 건 것을 지우고 다시 건다)');
 }
 process.exit(fail ? 1 : 0);

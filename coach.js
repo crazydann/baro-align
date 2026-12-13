@@ -180,7 +180,10 @@ window.Coach = (() => {
       hold: P => lean(P.mS, P.mH) < 20 && (!seen(P.lw, P.rw) || P.mH.y - Math.max(P.lw.y, P.rw.y) > 0.25 * P.torso) },
     hip9090: { pre: P => lean(P.mS, P.mH) < 30 && P.mK.y - P.mH.y < 0.5 * P.torso, msg: '앉아서 두 무릎을 한쪽으로 눕혀요' },
     clamshell: { pre: lineH, msg: '옆으로 누워 무릎을 모아요' },
-    sideAbd: { pre: lineH, msg: '옆으로 누워 두 다리를 모아요' }
+    sideAbd: { pre: lineH, msg: '옆으로 누워 두 다리를 모아요' },
+    // 차일드 포즈(v7.1): 카메라가 이끄는 세트에서 서 있거나 다리를 펴고 누운 사람의 시간이 가지 않게, 버티는 자세만 넉넉하게 본다 — 윗몸을 숙였고(수평에서 45도 안), 발이 엉덩이 가까이 접혀 있을 것.
+    // 시작 자세(pre)는 두지 않는다: 준비 단계는 지금처럼 몸이 보이고 방향이 맞으면 시작한다
+    child: { msg: '무릎 꿇고 엎드려 엉덩이를 발뒤꿈치 쪽으로', hold: P => tilt(P.S, P.H) < 45 && (!seen(P.H, P.A) || dist(P.H, P.A) < 0.9 * P.torso) }
   };
   // 인정 기준 (넉넉하게 시작)
   const FAST = 0.3;   // 움직이는 시간이 템포의 30%보다 짧으면 '너무 빠름'
@@ -219,6 +222,7 @@ window.Coach = (() => {
   //   reps 인정된 반복 수 / rej 인정 안 된 반복 수 / why 마지막으로 인정 안 된 이유 / vt 인정 시간(초)
   //   good 지금 인정되고 있는가 (운동 중에만. 반복 운동은 '그 운동을 하고 있는가', 준비·휴식 중 반복 운동은 null)
   //   idle good이 아닌 까닭: 'pose' 그 운동 자세가 아님 / 'move' 움직임이 없음 / 'deep' 끝까지 가지 않음 / 'back' 끝 위치에 머묾 (버티기 자세가 풀린 것은 null)
+  //   lead (v7.1) 움직임을 보는 시간 운동에서 세트의 첫 움직임을 아직 못 봤는가: good이어도 이 동안은 '인정될지 아직 모르는' 시간이다
   function tracker(id, want, o = {}) {
     const rule = RULES[id] || NONE, pz = POSE[id] || {}, rep = REPS.includes(id), keep = pz.keep || pz.pre || null;
     const based = rule.length > 1;                                                                 // 기준 자세와 견주는 규칙 (어드레스 회전·팔로프)
@@ -294,7 +298,8 @@ window.Coach = (() => {
           t.hold = t.okAt != null && now - t.okAt <= GRACE * 1000;
           if (t.on && t.hold) { if (t.lead != null) t.lead += dt; else t.vt += dt; } // lead: 첫 움직임이 보이기 전의 시간은 따로 모아 둔다
         }
-        return { errs: [], reps: t.reps, score: t.score(), sig: 0, hint: '', start: null, fix: null, kind: t.kind, vt: t.vt, good: rep ? null : t.on && t.hold, idle: null, rej: t.rej, why: t.why, ...x };
+        // lead: 움직임을 보는 운동에서 세트를 시작해 아직 첫 움직임이 보이지 않았다 (그동안의 시간은 움직임이 보여야 돌려준다 → 화면은 그 전까지 세트를 앞으로 보내지 않는다)
+        return { errs: [], reps: t.reps, score: t.score(), sig: 0, hint: '', start: null, fix: null, kind: t.kind, vt: t.vt, good: rep ? null : t.on && t.hold, lead: !rep && t.on && t.lead != null, idle: null, rej: t.rej, why: t.why, ...x };
       };
       if (!lm) { win.length = 0; return out({ view: 'none', ok: false, msg: VIEW_MSG.none, hint: 'body' }, false); }
       t.sm = t.sm ? lm.map((q, i) => ({ x: t.sm[i].x * 0.5 + q.x * 0.5, y: t.sm[i].y * 0.5 + q.y * 0.5, visibility: q.visibility })) : lm; // 떨림 줄이기
