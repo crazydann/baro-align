@@ -221,31 +221,107 @@ window.PoseArt = (() => {
      ##  QUADPRONE — 네발·엎드린 동작 (catCow · birdDog · bear · plank · proneY · rockback · tRot · child)
      ##  이 구역 안에서만 고친다.
      ################################################################## */
+  // 모두 머리가 오른쪽. 네발 자세는 꿇은 무릎을 pin으로 바닥에 두고('knee'), 짚은 손은 IK(to: [x, 'wrist'], flat: 1, 곧은 팔은 reach: 1)로 제자리에 둔다.
+  //   무릎 아래 x = 98쯤, 허벅지 270 = 무릎이 골반 바로 아래, 커지면(300 · 321 · 338) 엉덩이가 뒤꿈치 쪽으로 간다. 정강이 181.5·발 180 = 발등을 바닥에, 발끝을 세우면 [.., 176, 300, 58]
+  //   등 기울기: sp [15.5, 14, 14]가 '손은 어깨 아래·무릎은 골반 아래'의 평평한 등(팔이 허벅지보다 길어 어깨 쪽이 조금 높다). 엎드리면 sp [0, 4, 6]쯤
+  //   모자챙 때문에 얼굴을 바닥에 댈 수 없다: 엎드린 자세·차일드 포즈는 챙 끝이 매트에 닿을 만큼만 고개를 숙인다(머리 중심 높이 12~14)
+  //   팔이 얼굴을 가리는 동작(proneY · child)은 order에서 H를 aN 뒤에 적어 머리를 팔 위에 그린다(팔은 머리 뒤로 지나가 손끝만 보인다)
+  //   이 구역에서 엔진에 더한 것 두 가지(옆모습 전용, 다른 구역의 그림은 달라지지 않는다):
+  //     d: 각도로 적은 팔다리에 { a: [...], d: [첫 마디, 둘째 마디] } = 카메라 쪽(+)·반대쪽(-)으로 기운 각도. 그만큼 화면에서 짧아 보인다(3차원 길이는 그대로, 진짜 자리는 J.q에).
+  //        z와 달리 동작 중에 바뀔 수 있다: 팔꿈치가 카메라 쪽으로 돌아 나오는 회전(tRot), 가슴을 가로질러 먼 어깨로 가는 손(bear 하드), 옆으로 뻗은 다리(rockback)
+  //     skew: [옆, 위] (칸 전체에 적는다) = 깊이를 준 관절을 깊이 1마다 그만큼 비스듬히 옮겨 그린다(카메라에서 먼 쪽이 오른쪽·위). 옆에서 보면 몸 뒤에 숨는
+  //        '카메라 반대쪽으로 뻗은 다리'가 보이게 하려는 것(rockback). 바닥 그림자는 그린 자리 밑에, 높이는 진짜 자리로 잰다
   const QUADPRONE = {
     // 캣카우: A = 등을 둥글게 말고 골반 말기(고개 숙임), B = 가슴을 앞으로 열기(등 전체가 고르게, 고개는 앞). 무릎과 손은 제자리
     catCow: {
       A: { pin: ['k', 97.8, 'knee'], sp: [62, 32, -11, -24, -36], aN: { to: [119.5, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [270, 181.5, 180] },
-      B: { sp: [-4, 6, 28, 42, 60] },
+      B: { sp: [-7, 4, 29, 42, 60] },
       marks: { arrow: { j: 'r', off: 0, ahead: -10 } },
       steps: [[0, 0, ['r', -3, -11]], [1, 1, ['c', 8, 9]], [1, 2, ['r', -2, -11]]],
-      bad: [{ key: 'arch', text: '허리만 꺾였어요', fix: '가슴까지 등 전체를 고르게 움직여요', pose: { sp: [-24, -8, 10, 44, 66] }, red: 'w', x: ['w', 0, -11] }]
+      bad: [{ key: 'arch', text: '허리만 꺾였어요', fix: '가슴까지 등 전체를 고르게 움직여요', pose: { sp: [-20, -4, 52, 30, 52] }, red: 'w', x: ['w', 0, -11] }]
     },
     // 플랭크(골반 말기): A = 허리가 살짝 꺾인 보통 플랭크, B = 엉덩이를 조여 골반을 만 플랭크. 발끝은 제자리, 팔꿈치는 어깨 아래
     plank: {
-      A: { pin: ['an', 58, 'toe'], sp: [1, 10, 21, 13, 21], sh: [-0.4, 0], aN: { to: [146.6, 'wrist'], hand: 0, flat: 1 }, aF: { to: [149, 'wrist'], hand: 0, flat: 1 }, lN: [191.2, 191.2, 300, 58] },
-      B: { sp: [21, 14, 8, 10, 18], sh: [0.6, 0] },
+      A: { pin: ['an', 58, 'toe'], sp: [-2, 10, 23, 13, 21], sh: [-0.4, 0], aN: { to: [146.6, 'wrist'], hand: 0, flat: 1 }, aF: { to: [149, 'wrist'], hand: 0, flat: 1 }, lN: [191.2, 191.2, 300, 58] },
+      B: { sp: [25, 14, 6, 10, 18], sh: [0.6, 0] },
       marks: { arrow: { j: 'hip', turn: 85, from: 150, r: 10.5 } },
       steps: [[0, 0, ['e', -9, -4]], [1, 1, ['hip', -2, -11]], [1, 2, ['r', 3, 10]]],
       bad: [
-        { key: 'sag', text: '엉덩이가 처졌어요', fix: '엉덩이를 조이고 골반을 말아요', pose: { sp: [-6, 10, 34, 22, 30], lN: [188.5, 188.5, 300, 58] }, red: 'w', x: ['w', 0, -11] },
+        { key: 'sag', text: '엉덩이가 처졌어요', fix: '엉덩이를 조이고 골반을 말아요', pose: { sp: [-6, 16, 43, 22, 30], lN: [188.5, 188.5, 300, 58] }, red: 'w', x: ['w', 0, -11] },
         { key: 'pike', text: '엉덩이가 너무 높아요', fix: '머리부터 발끝까지 한 줄로 내려요', pose: { sp: [-2, -5, -8, 8, 16], lN: [200, 200, 304, 58] }, red: 'hip', x: ['hip', 0, -12] }
       ],
       // 팔꿈치 멀리: 팔꿈치를 어깨보다 한 뼘 앞에. 어깨가 낮아지고 몸이 바닥과 더 나란해진다(지렛대가 길어짐)
-      hard: { A: { sp: [-3, 6, 17, 22, 32], aN: { to: [158, 'wrist'], hand: 0, flat: 1 }, aF: { to: [160.4, 'wrist'], hand: 0, flat: 1 }, lN: [188, 188, 297, 58] }, B: { sp: [17, 10, 4, 19, 29] },
+      hard: { A: { sp: [-6, 6, 19, 22, 32], aN: { to: [158, 'wrist'], hand: 0, flat: 1 }, aF: { to: [160.4, 'wrist'], hand: 0, flat: 1 }, lN: [188, 188, 297, 58] }, B: { sp: [21, 10, 2, 19, 29] },
         bad: [
           { key: 'sag', text: '엉덩이가 처졌어요', fix: '엉덩이를 조이고 골반을 말아요', pose: { sp: [-10, 6, 35, 26, 34], lN: [186.4, 186.4, 297, 58] }, red: 'w', x: ['w', 0, -11] },
           { key: 'pike', text: '엉덩이가 너무 높아요', fix: '머리부터 발끝까지 한 줄로 내려요', pose: { sp: [-8, -13, -17, 12, 22], lN: [196, 196, 302, 58] }, red: 'hip', x: ['hip', 0, -12] }
         ] }
+    },
+    // 버드독: 네발 자세(A)에서 먼 팔과 가까운 다리(서로 반대쪽)를 바닥과 나란히 뻗는다(B). 몸통과 짚은 팔·꿇은 다리는 그대로
+    birdDog: {
+      A: { pin: ['k2', 98, 'knee'], sp: [15.5, 14, 14, 8, 16], aN: { to: [121, 'wrist'], hand: 0, flat: 1, reach: 1 }, aF: [270, 270, 0], lN: [270, 181.5, 180], lF: [270, 181.5, 180] },
+      B: { aF: [360, 361, 0], lN: [180, 180, 266] },
+      marks: { arrow: [{ j: 'wr2' }, { j: 'an' }] },
+      steps: [[0, 0, ['e', 10, 3]], [1, 1, ['an', -2, -10]], [1, 2, ['r', 0, -12]]],
+      bad: [
+        { key: 'legHigh', text: '다리를 너무 높이 들었어요', fix: '다리는 골반 높이까지만, 허리는 그대로 둬요', pose: { sp: [4, 12, 22, 16, 30], lN: [152, 150, 240] }, red: 'w', x: ['w', 0, -12] },
+        { key: 'armHigh', text: '팔을 너무 높이 들었어요', fix: '팔은 어깨 높이까지만 길게 뻗어요', pose: { sp: [15.5, 14, 20, 24, 40], aF: [396, 400, 40] }, red: 's', x: ['s', -4, -12] }
+      ]
+    },
+    // 베어 플랭크: 발끝을 세운 네발 자세(A)에서 무릎만 살짝 띄운다(B). 손과 발끝은 제자리, 등은 평평하게
+    bear: {
+      A: { pin: ['k', 98, 'knee'], sp: [15.5, 14, 14, 8, 16], aN: { to: [121, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [270, 176, 300, 58] },
+      B: { pin: ['k', 98, 'knee+3'], sp: [9.5, 8, 8, 6, 14], lN: [269, 182.8, 300, 58] },
+      marks: { arrow: { j: 'k', off: 7 } },
+      steps: [[1, 0, ['k', 9, 4]], [1, 1, ['r', 0, -12]], [1, 2, ['hd', 12, -6]]],
+      bad: [
+        { key: 'flat', text: '엉덩이가 솟았어요', fix: '무릎은 조금만 띄우고 등을 평평하게 낮춰요', pose: { pin: ['k', 95.4, 'knee+13'], sp: [-18, -15, -13, 2, 10], lN: [275, 206.4, 300, 58] }, red: 'hip', x: ['hip', -2, -13] },
+        { key: 'arch', text: '허리가 꺾였어요', fix: '배에 힘을 주고 갈비뼈를 내려요', pose: { sp: [-8, 6, 26, 14, 24] }, red: 'w', x: ['w', 0, -12] }
+      ],
+      // 손 떼기: 무릎을 띄운 채(A) 가까운 손을 떼어 반대쪽 어깨에 댄다(B). 팔꿈치는 아래로, 손은 가슴을 가로질러 먼 어깨로(d: 카메라 반대쪽). 몸은 그대로. 홀수 번에는 먼 손
+      hard: { alt: 1,
+        A: { pin: ['k', 98, 'knee+3'], sp: [9.5, 8, 8, 6, 14], sh: [0.45, 0], aN: { a: [270, 270, 0], d: [0, 0] }, aF: { to: [123, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [269, 182.8, 300, 58] },
+        B: { aN: { a: [247, 419, 70], d: [-35, -14] } },
+        marks: { arrow: { j: 'wr', off: 8, side: -1 } },
+        steps: [[0, 0, ['k', 9, 4]], [1, 1, ['e', -10, 2]], [0.35, 2, ['wr', 9, -2]]] }
+    },
+    // 엎드려 Y 레이즈: 엎드려 두 팔을 머리 위 비스듬히(Y자: 옆에서 보면 조금 짧다) 뻗고(A), 날개뼈를 모으며 팔과 가슴 위쪽만 살짝 든다(B). 엄지가 위
+    proneY: {
+      order: 'aF lF T lN aN H',
+      A: { pin: ['k', 62, 'knee'], sp: [0, 4, 6, 27, 25], aN: { a: [-12, -2, 0], z: [0.9, 0.9], flat: 0 }, lN: [185.2, 182.3, 180] },
+      B: { sp: [-1, 5, 15, 28, 30], sh: [-1.4, 0], aN: { a: [10, 15, 12] } },
+      marks: { arrow: { j: 'wr', off: 6 } },
+      steps: [[0, 0, ['wr', 4, -9]], [1, 1, ['c', -6, -12]], [1, 2, ['w', 0, -12]]],
+      bad: [{ key: 'arch', text: '허리로 들었어요', fix: '가슴은 바닥 가까이 두고 날개뼈만 모아요', pose: { sp: [-4, 20, 42, 50, 70], aN: { a: [34, 38, 34] } }, red: 'w', x: ['w', 0, -13] }]
+    },
+    // 내전근 락백: 네발 자세에서 먼 다리를 옆(카메라 반대쪽)으로 곧게 뻗어 발바닥을 디디고(A), 등을 평평하게 둔 채 엉덩이를 꿇은 쪽 뒤꿈치로 보낸다(B)
+    // 옆으로 뻗은 다리는 옆에서 보면 꿇은 허벅지 뒤에 숨으므로, 깊이만큼 오른쪽·위로 비스듬히 옮겨 그린다(skew). 뻗은 발은 제자리(매트 밖 마루)
+    rockback: {
+      skew: [0.14, 0.11],
+      A: { pin: ['k', 98, 'knee'], sp: [15.5, 14, 14, 8, 16], aN: { to: [123, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [270, 181.5, 180], lF: { a: [270, 270, 0], d: [-59.6, -59.6] } },
+      B: { sp: [21, 19.5, 19.5, 10, 18], lN: [321, 181.5, 180], lF: { a: [320.2, 320.2, 0] } },
+      marks: { arrow: { j: 'hip', off: 9 }, glow: { hipflex: 0, ham: 'F' } },
+      steps: [[0, 0, ['an2', 9, -5]], [1, 1, ['hip', -8, -10]], [1, 2, ['k2', 6, -9]]],
+      bad: [{ key: 'round', text: '등이 굽었어요', fix: '가슴을 펴고 등을 평평하게 둔 채 뒤로 가요', pose: { sp: [54, 28, -8, -22, -14], sh: [2.5, 1.5] }, red: 'r', x: ['r', 0, -12] }]
+    },
+    // 네발 흉추 회전: 엉덩이를 뒤꿈치 쪽으로 반쯤 앉은 네발 자세. 가까운 손을 뒤통수에 대고 팔꿈치를 바닥 쪽으로(A) → 가슴을 카메라 쪽으로 열며 팔꿈치를 천장으로(B)
+    // 팔꿈치는 카메라 쪽으로 돌아 나오므로 가운데(0.5)에서는 팔이 짧게 보인다(d: 카메라 쪽으로 기운 각도). 손은 내내 뒤통수에, 엉덩이와 짚은 먼 손은 제자리
+    tRot: {
+      A: { pin: ['k', 98, 'knee'], sp: [22, 19, 19, 10, 18], aN: { a: [313.9, 108.9, 150], d: [28, -24.4] }, aF: { to: [116, 'wrist'], hand: 0, flat: 1, reach: 1 }, lN: [300, 181.5, 180] },
+      B: { sp: [22, 19, 21, 22, 44], sh: [-3.3, 0], aN: { a: [468.6, -27.8, -28], d: [12.2, -6.5] } },
+      keys: [[0.25, { aN: { a: [330.8, 105.2, 140], d: [60.4, -61.8] } }], [0.5, { aN: { a: [398.7, 38.7, 60], d: [72, -77.5] } }], [0.75, { aN: { a: [458.4, -25.6, -15], d: [41.3, -39.5] } }]],
+      marks: { arrow: { j: 'e', span: [0.5, 1], off: 7, side: -1 } },
+      steps: [[0, 0, ['hip', -7, -11]], [0, 1, ['e', 9, 3]], [1, 2, ['e', -9, -3]]],
+      bad: [{ key: 'hipLift', text: '엉덩이가 들렸어요', fix: '엉덩이를 뒤꿈치 쪽에 둔 채 가슴만 돌려요', pose: { sp: [8, 10, 24, 22, 44], lN: [276, 181.5, 180] }, red: 'hip', x: ['hip', -2, -13] }]
+    },
+    // 차일드 포즈: 무릎 꿇고 엉덩이를 발뒤꿈치에 얹어 앉은 자세(A)에서 손을 앞으로 멀리 밀며 가슴을 허벅지 위로 내려놓는다(B). 다리는 그대로, 이마는 바닥 쪽으로
+    child: {
+      order: 'aF lF T lN aN H',
+      A: { pin: ['k', 98, 'knee'], sp: [58, 46, 38, 42, 36], aN: { to: [106, 'wrist'], hand: 0, flat: 1 }, lN: [338, 181.5, 180] },
+      B: { sp: [40, 14, -9, -20, -30], sh: [0, 3], aN: { to: [127.5, 'wrist'] } },
+      marks: { arrow: [{ j: 'hd', off: 13 }, { j: 'wr', off: 5.5 }] },
+      steps: [[0, 0, ['hip', -6, -12]], [1, 1, ['wr', 8, -9]], [1, 2, ['r', 0, -12]]],
+      bad: [{ key: 'hipLift', text: '엉덩이가 떴어요', fix: '엉덩이를 발뒤꿈치 쪽으로 더 보내요', pose: { sp: [14, 2, -14, -22, -34], lN: [300, 181.5, 180] }, red: 'hip', x: ['hip', -2, -13] }]
     }
   };
   /* ## QUADPRONE 끝 ################################################## */
@@ -404,7 +480,7 @@ window.PoseArt = (() => {
   // over = 흔한 실수 자세: 끝 자세(from이 0이면 시작 자세)에 덮어쓴 한 장으로 멈춰 있는 동작을 만든다
   function compile(P, g, over, from) {
     const R = RIG[g], fr = P.view === 'front' || P.view === 'back';
-    const st = { pin: null, ik: {}, bend: {}, flat: {}, reach: {}, z: {}, auto: {}, front: fr, back: P.view === 'back', pitch: fr ? (P.pitch == null ? 0.2 : +P.pitch) : 0, mx: P.mx == null ? CX : P.mx }, v0 = new Array(NV).fill(0);
+    const st = { pin: null, ik: {}, bend: {}, flat: {}, reach: {}, z: {}, auto: {}, front: fr, back: P.view === 'back', pitch: fr ? (P.pitch == null ? 0.2 : +P.pitch) : 0, mx: P.mx == null ? CX : P.mx, skew: !fr && P.skew ? P.skew : null }, v0 = new Array(NV).fill(0);
     v0[0] = CX; v0[1] = FLOOR - 53.8 * R.s; (fr ? [90, 90, 90, 90, 90] : [88, 91, 89, 80, 90]).forEach((a, i) => { v0[2 + i] = a; });
     for (const n in LIMB) { v0[LIMB[n]] = 270; v0[LIMB[n] + 1] = 270; v0[LIMB[n] + 2] = NaN; }
     const A = put(R, st, v0, P.A || {}, true), B = put(R, st, A.slice(), P.B || {}, false);
@@ -470,9 +546,9 @@ window.PoseArt = (() => {
     const limbs = [['aN', 's', 'e', 'wr', L.ua, L.fa], ['aF', 's2', 'e2', 'wr2', L.ua, L.fa], ['lN', 'h1', 'k', 'an', L.th, L.sh], ['lF', 'h2', 'k2', 'an2', L.th, L.sh]];
     for (const q of limbs) { const z = st.z[src(q[0])]; if (z) { q[4] *= z[0]; q[5] *= z[1]; } } // 카메라 쪽으로 향한 마디는 그만큼 짧아 보인다(동작 내내 같은 비율)
     for (const [n, a, m, e, l1, l2] of limbs) if (!st.ik[src(n)]) {
-      const b = LIMB[src(n)], q = DEP[src(n)], g1 = fr ? v[q] * RAD : 0, g2 = fr ? v[q + 1] * RAD : 0;
+      const b = LIMB[src(n)], q = DEP[src(n)], g1 = v[q] * RAD, g2 = v[q + 1] * RAD; // 옆모습에서도 각도로 적은 팔다리에 d(카메라 쪽으로 기운 각도)를 주면 그만큼 짧아 보인다
       J[m] = add(J[a], dir(v[b]), l1 * Math.cos(g1)); J[e] = add(J[m], dir(v[b + 1]), l2 * Math.cos(g2));
-      if (fr) { Z[m] = Z[a] + l1 * Math.sin(g1); Z[e] = Z[m] + l2 * Math.sin(g2); }
+      if (fr || g1 || g2) { Z[m] = (Z[a] || 0) + l1 * Math.sin(g1); Z[e] = Z[m] + l2 * Math.sin(g2); }
     }
     if (st.pin && J[st.pin]) { const q = J[st.pin], dx = v[0] - q[0], dy = v[1] - q[1]; for (const k in J) J[k] = [J[k][0] + dx, J[k][1] + dy]; } // 고정한 관절이 제자리에 오도록 몸 전체를 옮긴다
     for (const [n, a, m, e, l1, l2] of limbs) if (st.ik[src(n)]) {
@@ -497,7 +573,11 @@ window.PoseArt = (() => {
       const p = st.pitch, yw = v[38] * RAD, cy = Math.cos(yw), sy = Math.sin(yw), x0 = J.hip[0], q = {};
       for (const k of PTS) { const z = Z[k] || 0, dx = J[k][0] - x0, zz = z * cy - dx * sy; q[k] = [J[k][0], J[k][1], z]; J[k] = [x0 + dx * cy + z * sy, J[k][1] + zz * p, zz]; }
       J.q = q;
-    } else J.q = J._q ? Object.assign({}, J, J._q) : J;
+    } else {
+      // 옆모습에서 깊이를 준 팔다리(d): 진짜 자리(깊이 포함)는 J.q에 남긴다. skew를 적은 동작은 그림에서 깊이만큼 비스듬히 옮긴다(카메라에서 먼 쪽이 오른쪽·위: 살짝 앞에서 내려다본 것처럼)
+      for (const k in Z) { (J._q || (J._q = {}))[k] = [J[k][0], J[k][1], Z[k]]; if (st.skew) J[k] = [J[k][0] - Z[k] * st.skew[0], J[k][1] + Z[k] * st.skew[1], Z[k]]; }
+      J.q = J._q ? Object.assign({}, J, J._q) : J;
+    }
     // 손·발 방향: 비웠으면 아래팔을 따르고, 발은 정강이와 직각(앞·뒷모습의 발은 비우면 발끝이 카메라 쪽: NaN으로 둔다)
     const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 3;
     const end = (n, s, m, e, foot) => { const a = v[LIMB[src(n)] + 2]; if (a === a) return a; if (!fr) return ang(J[m], J[e]) + (foot ? 90 : 0); return foot ? NaN : far(J[m], J[e]) ? ang(J[m], J[e]) : ang(J[s], J[e]); };
@@ -1065,7 +1145,7 @@ window.PoseArt = (() => {
   // 몸이 바닥에 드리우는 부드러운 그림자: 바닥 가까이 있는 마디 밑에만 (앞·뒷모습은 눕히기 전의 높이로 재고, 눕힌 자리에 그린다)
   function contactShadow(c, J, col) {
     c.fillStyle = col; c.beginPath(); const Q = J.q;
-    const one = (k, r, p, dx) => { const q = Q[k], y = p ? p[1] : q[1], h = FLOOR - y - r; if (h < 3.5) { const kk = 1 - Math.max(0, h) / 3.5, rx = (r + 3.5) * (0.4 + 0.6 * kk), x = (p ? p[0] : q[0]) + (dx || 0), fy = FLOOR + 0.9 + (J[k][1] - q[1]); c.moveTo(x + rx, fy); c.ellipse(x, fy, rx, 1.5 * kk + 0.2, 0, 0, TAU); } };
+    const one = (k, r, p, dx) => { const q = Q[k], oy = J[k][1] - q[1], ox = J.fr ? 0 : J[k][0] - q[0], y = p ? p[1] - oy : q[1], h = FLOOR - y - r; if (h < 3.5) { const kk = 1 - Math.max(0, h) / 3.5, rx = (r + 3.5) * (0.4 + 0.6 * kk), x = (p ? p[0] : q[0] + ox) + (dx || 0), fy = FLOOR + 0.9 + oy; c.moveTo(x + rx, fy); c.ellipse(x, fy, rx, 1.5 * kk + 0.2, 0, 0, TAU); } }; // 옆모습에서 그림 자리를 옮긴 관절(J ≠ J.q)은 높이는 진짜 자리로 재고 그림자는 그린 자리 밑에
     for (const k of ['hip', 'w', 'r', 'c', 'e', 'wr', 'e2', 'wr2', 'k', 'k2']) one(k, 4);
     if (J.fr) { for (const k of ['h1', 'h2', 's', 's2']) one(k, 4); one('an', 3.4); one('an2', 3.4); }
     else for (const [k, a] of [['an', J.fN], ['an2', J.fF]]) { one(k, 4.4, add(J[k], dir(a), 3)); one(k, 3.4); }

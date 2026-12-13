@@ -184,6 +184,93 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
   delete _.POSES.__k; PA.free();
 }
 
+// 5-3) 네발·엎드린 동작(catCow · birdDog · bear · plank · proneY · rockback · tRot · child): 시작·끝 자세가 설명(cues)과 맞는지 숫자로 본다
+{
+  const QP = ['catCow', 'birdDog', 'bear', 'plank', 'proneY', 'rockback', 'tRot', 'child'];
+  const at = (id, lv, g, t, swap, bad) => { const M = _.moveOf(id, lv, g, bad), v = new Array(_.NV); return { M, J: _.solve(M, _.vecAt(M.keys, t, v), !!swap) }; };
+  const up = (J, k) => _.FLOOR - J[k][1], flat = (p, r) => Math.hypot(p[0] - r[0], p[1] - r[1]); // 바닥에서의 높이, 화면에서의 거리
+  const dir = (a, b) => Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI, near = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  const turn = (A, B, p, q) => ((dir(B[p], B[q]) - dir(A[p], A[q]) + 540) % 360) - 180; // 그 마디가 A에서 B로 돈 각도(+ = 화면에서 반시계)
+  const bow = J => ((J.c[0] - J.hip[0]) * (J.r[1] - J.hip[1]) - (J.c[1] - J.hip[1]) * (J.r[0] - J.hip[0])) / dist(J.hip, J.c); // 등 가운데가 골반–목 밑을 이은 선에서 벗어난 만큼(+ = 아래로 처짐, - = 위로 솟음)
+  ok(QP.every(id => LVS.every(lv => PA.has(id, lv))) && QP.every(id => !_.moveOf(id, 'easy', 'm').st.front), '네발·엎드린 동작 여덟 가지: 모든 난이도(베어 플랭크 손 떼기 · 플랭크 팔꿈치 멀리 포함)가 옆모습으로 들어 있음');
+  ok(QP.every(id => LVS.every(lv => { const G = PA.guide(id, lv); return G.steps.length === 3 && G.bad.length >= 1; })), '네발·엎드린 동작은 모두 단계 3개 · 흔한 실수 1개 이상');
+  ok(PA.guide('birdDog', 'easy').bad.map(b => b.key).join() === 'legHigh,armHigh' && PA.guide('bear', 'easy').bad.map(b => b.key).join() === 'flat,arch' && PA.guide('bear', 'hard').bad.map(b => b.key).join() === 'flat,arch' && PA.guide('plank', 'hard').bad.map(b => b.key).join() === 'sag,pike'
+    && PA.guide('catCow', 'easy').bad[0].key === 'arch' && PA.guide('proneY', 'easy').bad[0].key === 'arch' && PA.guide('rockback', 'easy').bad[0].key === 'round' && PA.guide('tRot', 'easy').bad[0].key === 'hipLift' && PA.guide('child', 'easy').bad[0].key === 'hipLift',
+  '네발·엎드린 동작의 실수 이름: 버드독 legHigh·armHigh, 베어 flat·arch, 플랭크 sag·pike(코치와 같음), 허리 꺾임은 arch, 굽은 등은 round, 엉덩이가 뜨는 것은 hipLift');
+  const bad = [];
+  for (const g of GS) {
+    const R = _.RIG[g], L = R.L, B = R.B, arm = L.ua + L.fa, leg = L.th + L.sh;
+    { // 캣카우: 무릎·손은 제자리. 시작은 등이 둥글게 솟고(고개 숙임) 끝은 등이 아래로 처지며 가슴이 열림(고개 듦). 골반이 40도 넘게 돈다. 실수(arch): 허리만 깊이 꺾이고 팔은 곧게
+      const a = at('catCow', 'easy', g, 0).J, b = at('catCow', 'easy', g, 1).J, x = at('catCow', 'easy', g, 1, false, 0).J;
+      if (!(dist(a.k, b.k) < 1e-6 && dist(a.wr, b.wr) < 1e-6 && bow(a) < -5 && bow(b) > 1 && a.hd[1] > a.c[1] && b.hd[1] < b.c[1] - 4 && turn(a, b, 'hip', 'w') < -40)) bad.push(`catCow/${g} 등 ${bow(a).toFixed(1)} → ${bow(b).toFixed(1)}`);
+      if (!(up(b, 'w') - up(x, 'w') > 1 && bow(x) > bow(b) + 2 && flat(x.s, x.wr) > arm * 0.985)) bad.push(`catCow/${g} 실수 arch`);
+    }
+    { // 버드독: 시작은 손이 어깨 아래·무릎이 골반 아래. 끝은 먼 팔이 앞으로·가까운 다리가 뒤로 바닥과 나란히(어깨·골반 높이), 몸통과 짚은 손·꿇은 무릎은 그대로
+      const a = at('birdDog', 'easy', g, 0).J, b = at('birdDog', 'easy', g, 1).J;
+      const start = Math.abs(a.wr[0] - a.s[0]) < 2 && Math.abs(a.wr2[0] - a.s[0]) < 2 && Math.abs(a.k[0] - a.hip[0]) < 1 && Math.abs(up(a, 'k') - R.h.knee) < 1e-6 && Math.abs(up(a, 'wr') - R.h.wrist) < 1e-6 && Math.abs(up(a, 'wr2') - R.h.wrist) < 0.8;
+      const end = b.wr2[0] - b.s[0] > arm * 0.98 && Math.abs(up(b, 'wr2') - up(b, 's')) < 2 && b.hip[0] - b.an[0] > leg * 0.98 && Math.abs(up(b, 'an') - up(b, 'hip')) < 2;
+      const still = ['hip', 'w', 'r', 'c', 'hd', 'wr', 'k2', 'an2'].every(k => dist(a[k], b[k]) < 1e-6);
+      if (!(start && end && still && !at('birdDog', 'easy', g, 0).M.alt)) bad.push(`birdDog/${g} 시작 ${start} 끝 ${end} 몸통 ${still}`);
+      const x0 = at('birdDog', 'easy', g, 1, false, 0).J, x1 = at('birdDog', 'easy', g, 1, false, 1).J;
+      if (!(up(x0, 'an') - up(x0, 'hip') > 10 && up(x1, 'wr2') - up(x1, 's') > 10)) bad.push(`birdDog/${g} 실수`);
+    }
+    { // 베어 플랭크: 시작은 발끝을 세우고 무릎이 바닥에, 끝은 무릎만 3 뜨고(높이 뜨지 않는다) 손·발끝은 제자리, 등은 더 평평하게
+      const a = at('bear', 'easy', g, 0).J, b = at('bear', 'easy', g, 1).J, lift = up(b, 'k') - up(a, 'k');
+      if (!(Math.abs(up(a, 'k') - R.h.knee) < 1e-6 && Math.abs(lift - 3) < 1e-6 && dist(a.an, b.an) < 0.3 && Math.abs(up(a, 'an') - R.h.toe) < 0.6 && dist(a.wr, b.wr) < 1e-6 && a.tN > 40 && Math.abs(up(b, 'c') - up(b, 'hip')) < Math.abs(up(a, 'c') - up(a, 'hip')) && Math.abs(up(b, 'c') - up(b, 'hip')) < 5)) bad.push(`bear/${g} 무릎 ${lift.toFixed(2)} 발 ${dist(a.an, b.an).toFixed(2)}`);
+      const x0 = at('bear', 'easy', g, 1, false, 0).J, x1 = at('bear', 'easy', g, 1, false, 1).J;
+      if (!(up(x0, 'hip') - up(b, 'hip') > 8 && dist(x0.an, b.an) < 1 && bow(x1) > bow(b) + 2)) bad.push(`bear/${g} 실수`);
+      // 손 떼기: 무릎을 띄운 채(쉬운 동작의 끝 자세 그대로) 가까운 손이 어깨로 올라가고 먼 손은 바닥에. 몸은 그대로. 홀수 번에는 먼 손
+      const H = at('bear', 'hard', g, 0), h0 = H.J, h1 = at('bear', 'hard', g, 1).J, hs = at('bear', 'hard', g, 1, true).J;
+      if (!(H.M.alt && dist(h0.k, b.k) < 1e-6 && dist(h0.hip, b.hip) < 1e-6 && Math.abs(up(h0, 'wr') - R.h.wrist) < 0.5 && flat(h1.wr, h1.s) < 5 && Math.abs(up(h1, 'wr2') - R.h.wrist) < 1e-6 && ['hip', 'c', 'hd', 'k', 'an'].every(k => dist(h0[k], h1[k]) < 1e-6)
+        && flat(hs.wr2, hs.s) < 8 && Math.abs(up(hs, 'wr') - R.h.wrist) < 1e-6 && _.arrowsOf(H.M, false).length === 1 && _.arrowsOf(H.M, true).length === 1)) bad.push(`bear/hard/${g} 손 ${flat(h1.wr, h1.s).toFixed(1)}`);
+    }
+    for (const lv of ['easy', 'hard']) { // 플랭크: 발끝·손·팔꿈치는 제자리(팔꿈치는 바닥에), 골반만 20도 넘게 말린다. 기본은 팔꿈치가 어깨 아래, 하드는 한 뼘(8 이상) 앞
+      const a = at('plank', lv, g, 0).J, b = at('plank', lv, g, 1).J, tw = turn(a, b, 'hip', 'w'), fwd = a.e[0] - a.s[0];
+      if (!(dist(a.an, b.an) < 1e-6 && dist(a.wr, b.wr) < 1e-6 && dist(a.e, b.e) < 0.6 && up(a, 'e') < R.h.elbow + 1 && up(b, 'e') < R.h.elbow + 1 && tw > 20 && bow(a) > bow(b) + 1.5 && (lv === 'easy' ? Math.abs(fwd) < 3 : fwd > 8))) bad.push(`plank/${lv}/${g} 골반 ${tw.toFixed(1)}도 팔꿈치 ${fwd.toFixed(1)}`);
+    }
+    { // 엎드려 Y 레이즈: 머리가 오른쪽으로 엎드림(골반·가슴이 바닥 가까이). 시작은 손이 바닥에, 끝은 손이 6 넘게 뜨고 가슴은 조금만(4 안쪽) 들린다. 골반·다리는 그대로. 실수(arch): 가슴이 높이 들림
+      const a = at('proneY', 'easy', g, 0).J, b = at('proneY', 'easy', g, 1).J, x = at('proneY', 'easy', g, 1, false, 0).J;
+      if (!(a.hd[0] > a.c[0] && a.c[0] > a.hip[0] && a.hip[0] > a.k[0] && up(a, 'hip') < 8 && up(a, 'c') < 10 && up(a, 'wr') < 4 && a.wr[0] > a.hd[0] && up(b, 'wr') - up(a, 'wr') > 6 && up(b, 'c') - up(a, 'c') > 0.5 && up(b, 'c') - up(a, 'c') < 4
+        && ['hip', 'k', 'an'].every(k => dist(a[k], b[k]) < 1e-6) && up(a, 'hd') > 11)) bad.push(`proneY/${g} 손 ${up(a, 'wr').toFixed(1)} → ${up(b, 'wr').toFixed(1)}`);
+      if (!(up(x, 'c') - up(b, 'c') > 5)) bad.push(`proneY/${g} 실수 arch`);
+    }
+    { // 내전근 락백: 먼 다리는 카메라 반대쪽으로 곧게(깊이 35 이상, 3차원으로 곧은 다리), 그 발은 바닥에서 제자리. 엉덩이가 뒤(12 이상)·아래(5 이상)로, 꿇은 무릎과 짚은 손은 제자리, 등은 굽지 않음
+      // 그림(J)에서는 깊이만큼 오른쪽·위로 옮겨 그려서 꿇은 허벅지 뒤에 숨지 않는다. 진짜 자리는 J.q
+      const A = at('rockback', 'easy', g, 0), a = A.J, b = at('rockback', 'easy', g, 1).J; let slide = 0, low = 9, high = 0;
+      for (let i = 0; i <= 10; i++) { const j = at('rockback', 'easy', g, i / 10).J; slide = Math.max(slide, dist(j.q.an2, a.q.an2)); low = Math.min(low, up(j.q, 'an2')); high = Math.max(high, up(j.q, 'an2')); }
+      const deep = a.q.an2[2] < -35 && Math.abs(dist(a.q.hip, a.q.an2) / leg - 1) < 1e-6 && Math.abs(dist(b.q.hip, b.q.an2) / leg - 1) < 1e-6 && A.M.st.skew && a.q !== a;
+      const drawn = a.an2[0] - a.q.an2[0] > 3 && a.q.an2[1] - a.an2[1] > 2 && a.an2[0] - a.k[0] > 4 && up(a, 'an2') < 13;
+      const move = a.hip[0] - b.hip[0] > 12 && up(a, 'hip') - up(b, 'hip') > 5 && dist(a.k, b.k) < 1e-6 && dist(a.wr, b.wr) < 1e-6 && Math.abs(bow(b) - bow(a)) < 1;
+      if (!(deep && drawn && move && slide < 1 && low > 1.5 && high < R.h.ank + 1.2)) bad.push(`rockback/${g} 깊이 ${deep} 그림 ${drawn} 움직임 ${move} 발 ${slide.toFixed(2)} 높이 ${low.toFixed(2)}~${high.toFixed(2)}`);
+      if (!(bow(at('rockback', 'easy', g, 1, false, 0).J) < bow(b) - 4)) bad.push(`rockback/${g} 실수 round`);
+    }
+    { // 네발 흉추 회전: 엉덩이는 무릎보다 뒤(반쯤 앉음)에서 제자리, 짚은 먼 손도 제자리. 가까운 손은 내내 머리에(뒤통수), 팔꿈치는 어깨 아래에서 어깨 위로. 가운데에서는 팔꿈치가 카메라 쪽
+      const a = at('tRot', 'easy', g, 0).J, m = at('tRot', 'easy', g, 0.5).J, b = at('tRot', 'easy', g, 1).J; let off = 0;
+      for (let i = 0; i <= 10; i++) { const j = at('tRot', 'easy', g, i / 10).J; off = Math.max(off, flat(j.wr, j.hd)); }
+      if (!(a.k[0] - a.hip[0] > 8 && dist(a.hip, b.hip) < 1e-6 && dist(a.wr2, b.wr2) < 1e-6 && Math.abs(up(a, 'wr2') - R.h.wrist) < 1e-6 && off < 9 && up(a, 's') - up(a, 'e') > 8 && up(b, 'e') - up(b, 's') > 12 && m.q.e[2] > 12 && b.s[1] < a.s[1] - 2
+        && Math.abs(dist(m.q.s, m.q.e) / L.ua - 1) < 1e-6 && Math.abs(dist(m.q.e, m.q.wr) / L.fa - 1) < 1e-6)) bad.push(`tRot/${g} 손–머리 ${off.toFixed(1)} 팔꿈치 ${(up(a, 's') - up(a, 'e')).toFixed(1)} → ${(up(b, 'e') - up(b, 's')).toFixed(1)}`);
+      const x = at('tRot', 'easy', g, 1, false, 0).J; if (!(x.hip[0] - b.hip[0] > 6 && up(x, 'hip') - up(b, 'hip') > 2)) bad.push(`tRot/${g} 실수 hipLift`);
+    }
+    { // 차일드 포즈: 처음부터 끝까지 무릎 꿇고 엉덩이는 발뒤꿈치 위(낮게). 시작은 상체를 세워 손을 무릎 앞에, 끝은 가슴이 내려오고 손이 15 넘게 앞으로, 머리는 낮게(바닥에 파묻히지는 않음)
+      const a = at('child', 'easy', g, 0).J, b = at('child', 'easy', g, 1).J, x = at('child', 'easy', g, 1, false, 0).J;
+      if (!(dist(a.hip, b.hip) < 1e-6 && dist(a.k, b.k) < 1e-6 && up(a, 'hip') < 16 && Math.abs(a.hip[0] - a.an[0]) < 5 && up(a, 'c') > 26 * R.s && up(b, 'c') < 20 && up(b, 'hd') < 15 && up(b, 'hd') > 10
+        && b.wr[0] - a.wr[0] > 15 && Math.abs(up(a, 'wr') - R.h.wrist) < 1e-6 && Math.abs(up(b, 'wr') - R.h.wrist) < 1e-6 && a.wr[0] > a.k[0] && flat(b.s, b.wr) > arm * 0.9)) bad.push(`child/${g} 가슴 ${up(a, 'c').toFixed(1)} → ${up(b, 'c').toFixed(1)} 머리 ${up(b, 'hd').toFixed(1)}`);
+      if (!(up(x, 'hip') - up(b, 'hip') > 8)) bad.push(`child/${g} 실수 hipLift`);
+    }
+  }
+  ok(!bad.length, '네발·엎드린 동작의 시작·끝 자세가 설명과 맞음: 등 말기·가슴 열기 · 반대쪽 팔다리 뻗기 · 무릎만 띄우기와 손 떼기 · 골반 말기 · 팔만 들기 · 옆으로 뻗은 다리와 엉덩이 뒤로 · 팔꿈치 돌리기 · 엎드려 접기' + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
+  { // 옆모습에서 깊이를 준 팔다리(d)·비스듬히 옮겨 그리기(skew): 화면에서는 짧아 보이고 3차원 길이는 그대로, skew가 없으면 그림 자리와 진짜 자리가 같음
+    _.POSES.__d = { A: { hip: [100, 66], aN: { a: [0, 0], d: [60, 60] }, lN: { a: [270, 270, 0], d: [-30, -30] } }, B: { aN: { a: [0, 0], d: [0, 0] } } };
+    _.POSES.__s = Object.assign({ skew: [0.2, 0.1] }, _.POSES.__d);
+    const M = _.moveOf('__d', 'easy', 'm'), S = _.moveOf('__s', 'easy', 'm'), v = new Array(_.NV), a = _.solve(M, _.vecAt(M.keys, 0, v), false), b = _.solve(M, _.vecAt(M.keys, 1, v), false), s = _.solve(S, _.vecAt(S.keys, 0, v), false), L = M.R.L;
+    ok(Math.abs(a.wr[0] - a.s[0] - (L.ua + L.fa) / 2) < 1e-6 && Math.abs(a.q.wr[2] - (L.ua + L.fa) * Math.sin(Math.PI / 3)) < 1e-6 && Math.abs(dist(a.q.s, a.q.e) - L.ua) < 1e-6 && Math.abs(b.wr[0] - b.s[0] - L.ua - L.fa) < 1e-6 && a.q.an[2] < -20 && dist(a.an, [a.q.an[0], a.q.an[1]]) < 1e-9,
+      '옆모습의 깊이 각도(d): 60도 기운 팔은 화면에서 절반 길이, 3차원 길이는 그대로. skew가 없으면 그린 자리 = 진짜 자리');
+    ok(Math.abs(s.an[0] - s.q.an[0] + s.q.an[2] * 0.2) < 1e-9 && Math.abs(s.an[1] - s.q.an[1] - s.q.an[2] * 0.1) < 1e-9 && s.an[0] > s.q.an[0] && s.an[1] < s.q.an[1] && s.wr[0] < s.q.wr[0] && dist(s.q.an, a.q.an) < 1e-9 && dist(s.hip, a.hip) < 1e-9,
+      'skew: 카메라에서 먼 관절은 오른쪽·위로, 가까운 관절은 왼쪽·아래로 깊이만큼 옮겨 그림(진짜 자리 J.q와 깊이가 없는 관절은 그대로)');
+    delete _.POSES.__d; delete _.POSES.__s; PA.free();
+  }
+}
+
 // 6) 그리기: 자세가 있으면 true, 없거나 그릴 수 없으면 false. 어떤 경우에도 throw 없음
 {
   let threw = 0, notTrue = [], sized = [], nan = 0, n = 0;
