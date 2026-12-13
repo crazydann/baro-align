@@ -137,9 +137,45 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   const p = SC.cutEntry(today, rec, resOk.slice(0, 3), 600, 7, true);
   ok(p.partial === true && !('cut' in p) && p.holes.length === 3 && Gf.ballsFor(p) === 10, '일반 중간 종료: 끝낸 3가지까지 + partial, 공 30 × 3/9 = 10개 (v6.1과 같음)');
   // 끊긴 운동 되살리기도 같은 규칙
-  const d = { t0: 123456, date: today, cam: false, dur: 400, r: { min: 30, level: 'normal', steps: rs.steps.map(h => ({ ...h })) }, res: res(1).map(r => ({ d: r.d, form: null, reps: null })) };
+  const d = { t0: 123456, date: today, cam: false, dur: 400, r: { min: 30, level: 'normal', steps: rs.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: res(1).map(r => ({ d: r.d, form: null, reps: null })) }; // 앱(saveDraft)이 적는 모양: 운동마다 id·세트·초
   const rd = read(Object.assign(good(), { draft: d })), de = SC.draftEntry(rd.state.draft);
   ok(same(rd.state.draft, d) && de.cut === true && de.holes.length === 5 && de.holes.filter(h => h.d < 2).length === 1 && de.t === 123456 && Gf.ballsFor(de) === 6 && !de.holes.some(h => 'v' in h), '되살린 단순 기록: 계획 5가지 중 1가지, 공 6개');
+}
+
+/* ---------- 7) 화면이 그대로 가져다 쓰는 규칙들 (v7 검토: app.js의 이 줄들을 망가뜨려도 시험이 모르고 지나갔다 → 순수 함수로 옮겨 여기서 시험한다) ---------- */
+{
+  // 이어 가는 설정: 예시 기록에서 내 기록으로, 운동 기록 지우기, 저장된 예시 기록 다시 만들기가 모두 이 목록
+  const st = Object.assign(good(), { mode: 'full', voice: true, sound: false, golf: { balls: 3 }, tip: 'mode', notified: 'x', draft: { a: 1 } }), pf = SC.prefsOf(st);
+  ok(same(Object.keys(pf), ['plan', 'min', 'level', 'mode', 'voice', 'sound', 'cam', 'profile', 'golf']) && pf.mode === 'full' && pf.level === 'hard' && pf.min === 10 && pf.cam === true && pf.voice === true && pf.sound === false && pf.profile === st.profile && pf.plan === st.plan && pf.golf === st.golf, '이어 가는 설정: 일정 · 시간 · 난이도 · 동작 구성 · 음성 · 소리 · 카메라 · 프로필 (+ 투어)');
+  ok(!('golf' in SC.prefsOf(good())) && !['history', 'checks', 'prog', 'tip', 'draft', 'notified', 'demo'].some(k => k in pf), '운동 기록 · 체크 · 시간 배율 · 알림 · 임시 기록은 이어 가지 않음');
+  const wiped = Object.assign(SC.fresh(), SC.prefsOf(st));
+  ok(wiped.mode === 'full' && wiped.level === 'hard' && wiped.history.length === 0 && same(wiped.prog, {}) && wiped.profile.birth === 1976 && !('tip' in wiped), "운동 기록을 지워도 '일반' 구성 · 난이도 · 출생 연도는 그대로");
+  // 추천에 넘기는 것: 동작 구성 · 난이도 · 출생 연도가 빠지지 않고, 예시 기록이면 빈 기록으로
+  const a = SC.recInput(st, 30, today);
+  ok(a.mode === 'full' && a.level === 'hard' && a.minutes === 30 && a.today === today && a.history === st.history && a.checks === st.checks && a.prog === st.prog && a.born === st.profile && same(a.target, SC.targetFor(1976, 2026).t), '추천 입력: 내 기록 · 고른 시간 · 난이도 · 동작 구성 · 나이에 맞춘 비중 · 출생 연도');
+  const dm = SC.recInput(Object.assign(good(), { demo: true }), 5, today);
+  ok(dm.history.length === 0 && dm.checks.length === 0 && same(dm.prog, {}) && dm.mode === 'simple' && dm.level === 'hard', '예시 기록이면 빈 기록으로 짠다 (시작하면 예시가 지워지므로 미리 본 루틴과 같아야 한다)');
+  const rs = SC.recommend(SC.recInput(good(), 30, today)), rf = SC.recommend(SC.recInput(Object.assign(good(), { mode: 'full' }), 30, today));
+  ok(rs.mode === 'simple' && rs.steps.length === 5 && rf.mode === 'full' && rf.steps.length === 9 && rs.level === 'hard', '그 입력으로 짠 루틴: 단순 5가지 · 일반 9가지 (동작 구성이 엔진까지 간다)');
+  // 두 탭: 이 탭에서 마지막으로 맞춘 뒤 바꾼 값이면 이 탭 것, 아니면 그쪽 것 (지운 알림도 값이다)
+  ok(SC.pick3('simple', 'simple', 'full') === 'full' && SC.pick3('simple', 'full', 'simple') === 'full' && SC.pick3('simple', 'full', 'full') === 'full' && SC.pick3('mode', 'mode', undefined) === undefined && SC.pick3('mode', undefined, 'mode') === undefined && SC.pick3(undefined, undefined, 'mode') === 'mode', '두 탭의 동작 구성·알림: 바꾼 쪽의 값 (운동 중이던 탭이 다른 탭에서 닫은 알림을 되살리지 않는다)');
+  // 백업 불러오기의 동작 구성과 알림
+  const imp = (d, prev) => { const r = read(JSON.parse(JSON.stringify(d))).state; return SC.importMode(r, d, prev); };
+  const v6 = () => { const o = JSON.parse(JSON.stringify(good())); delete o.mode; return o; };
+  const mine = m => Object.assign(good(), { mode: m }), demo = m => Object.assign(good(), { mode: m, demo: true, history: [] });
+  ok(imp(v6(), mine('full')).mode === 'full' && !('tip' in imp(v6(), mine('full'))) && imp(v6(), mine('simple')).mode === 'simple' && !('tip' in imp(v6(), mine('simple'))), '옛 백업을 쓰던 기기에: 지금 고른 구성 그대로, 알림 없음');
+  ok(imp(v6(), demo('simple')).tip === 'mode' && imp(v6(), demo('simple')).mode === 'simple', '옛 백업을 처음 쓰는 기기에(단순): 단순으로 바뀌었다고 한 번 알림');
+  ok(imp(v6(), demo('full')).mode === 'full' && !('tip' in imp(v6(), demo('full'))), "옛 백업을 처음 쓰는 기기에서 '일반'을 고른 뒤 불러오면: 일반 그대로, '동작 가짓수를 줄였어요' 알림은 없음");
+  ok(imp(Object.assign(good(), { mode: 'full', tip: 'mode' }), mine('simple')).mode === 'full' && !('tip' in imp(Object.assign(good(), { mode: 'full', tip: 'mode' }), mine('simple'))) && imp(Object.assign(good(), { tip: 'mode' }), mine('full')).tip === 'mode' && imp(good(), mine('full')).mode === 'simple', 'v7 백업은 백업의 구성대로, 알림은 결과가 단순일 때만 남는다');
+  // 프로필: 출생 연도를 고친 자취(ch)는 모양이 맞는 것만
+  const P = p => read(Object.assign(JSON.parse(JSON.stringify(good())), { profile: p })).state.profile;
+  ok(same(P({ birth: 1976, gender: 'f', ch: [{ until: '2026-12-21', birth: null }] }), { birth: 1976, gender: 'f', ch: [{ until: '2026-12-21', birth: null }] }) && same(P({ birth: 1976, gender: 'f' }), { birth: 1976, gender: 'f' }), '출생 연도를 고친 자취는 저장본에 그대로, 없으면 칸도 없음');
+  const bad = P({ birth: 1976, gender: 'm', ch: [null, 'x', { until: '<b>', birth: 1970 }, { until: '2026-01-05', birth: '<i>' }, { until: '2026-03-02', birth: 1800 }, { until: '2026-06-01', birth: 1970, x: '<u>' }, { until: '2026-02-02', birth: null }] });
+  ok(same(bad, { birth: 1976, gender: 'm', ch: [{ until: '2026-02-02', birth: null }, { until: '2026-06-01', birth: 1970 }] }) && same(P({ birth: null, gender: null, ch: 'x' }), { birth: null, gender: null }) && P({ birth: 1976, ch: Array.from({ length: 20 }, (_, i) => ({ until: SC.shift('2026-01-05', i * 7), birth: 1970 })) }).ch.length === 6, '모양이 틀린 자취는 빼고 날짜 순서로 6개까지');
+  // 운동 화면의 준비 단계: 익히는 시간인가 · 카메라 인식을 기다리는가
+  const T = SC.T, W = o => SC.isWaiting({ gate: true, stalled: false, phase: 'prep', ready: false, left: T.PREP, ...o });
+  ok(SC.isLearning('prep', T.PREP_NEW) && SC.isLearning('prep', T.PREP + 1) && SC.isLearning('prep', T.PREP_FIRST) && !SC.isLearning('prep', T.PREP) && !SC.isLearning('switch', 30) && !SC.isLearning('work', 30) && !SC.isLearning('rest', 30), '익히는 시간: 준비 가운데 보통 준비 시간(5초)보다 많이 남은 앞부분');
+  ok(W({}) && W({ phase: 'switch' }) && W({ phase: 'switch', left: 30 }) && !W({ left: T.PREP_NEW }) && !W({ left: T.PREP + 1 }) && !W({ gate: false }) && !W({ stalled: true }) && !W({ ready: true }) && !W({ phase: 'work' }) && !W({ phase: 'rest' }) && !W({ phase: 'rate' }), '인식을 기다리는 것은 카메라가 켜져 있고 멈추지 않았고 아직 인식 전인 준비·반대쪽 준비에서만, 새 동작을 익히는 동안에는 기다리지 않는다');
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');

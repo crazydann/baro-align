@@ -500,9 +500,9 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .sheet .rh{margin-top:4px}
 .sheet .back{float:left;min-height:44px;color:var(--soft);font-weight:700;margin-right:8px}
 .sheet .steplist li{cursor:pointer;box-shadow:none;background:var(--surface)}
-.go2.stick{position:sticky;bottom:0;padding:12px 0 2px;background:linear-gradient(transparent,var(--bg) 30%)}
+.go2.stick{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom,0px));padding:12px 0 calc(24px + env(safe-area-inset-bottom,0px));margin-bottom:calc(-24px - env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,var(--bg) 22%)} /* 시트의 아래 여백까지 덮는다: 여백 사이로 밑의 글이 비쳐 보이지 않게 */
 .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 14px}
-.chips button{flex:none;border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;color:var(--soft);background:var(--card);min-height:38px}
+.chips button{flex:none;border-radius:999px;padding:7px 14px;font-size:14px;font-weight:700;color:var(--soft);background:var(--card);min-height:44px}
 .chips button.on{background:var(--pri);color:var(--pri-fg)}
 .card .lib button{background:var(--card);box-shadow:none}
 .card .lib .pose{background:var(--surface)}
@@ -537,7 +537,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .sitem .info svg,.sheet .back svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .sheet .back{display:inline-flex;align-items:center;gap:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.sheet .back{float:none;display:flex;margin:0 0 6px -4px;min-height:40px}
+.sheet .back{float:none;display:flex;margin:0 0 6px -4px;min-height:44px}
 
 /* 바로 투어 입구 카드 (운동 결과·기록 탭). 게임 화면 스타일은 golf.css */
 .golfcta,.card.tour{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;border-radius:20px;padding:16px 18px}
@@ -636,10 +636,11 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .golfcta .ups u{text-decoration:none;font-weight:600;opacity:.6;margin-left:5px}
 /* v7 동작 구성(단순 · 일반) */
 /* 홈에 한 번 보이는 알림: 쓰던 사람의 동작 구성이 단순으로 바뀌었다 */
-.tipn{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:14px;padding:12px 14px;margin:10px 0 12px}
-.tipn p{flex:1;min-width:0;font-size:14px;line-height:1.5;color:var(--soft)}
+.tipn{display:flex;flex-direction:column;gap:10px;background:var(--card);border-radius:14px;padding:12px 14px;margin:10px 0 12px}
+.tipn p{font-size:14px;line-height:1.5;color:var(--soft)}
 .tipn b{display:block;color:var(--ink);font-size:15px}
-.tipn .btn{flex:none;background:var(--surface)}
+.tipb{display:flex;gap:8px}
+.tipn .btn{flex:1;background:var(--surface);min-height:44px;padding-left:8px;padding-right:8px}
 /* v7 도감: 기록 탭 맨 아래의 접힌 한 줄. 누르면 그 자리에서 펼쳐지고 다시 누르면 접힌다 */
 .libd{padding:0;background:var(--surface);box-shadow:0 1px 2px var(--sh)}
 .libd summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:0 18px;border-radius:22px}
@@ -669,6 +670,15 @@ canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--a
 /* '새 동작' 표시: 끝까지 한 적이 2번 미만인 동작 (루틴 시트 · 운동 안내 · 운동 화면 공통, 밝은·어두운 바탕 모두에서 읽히는 라임) */
 .nt{display:inline-block;font-style:normal;font-size:12px;font-weight:700;line-height:1.5;border-radius:6px;padding:1px 7px;margin-left:2px;background:var(--vial);color:#1a2600;white-space:nowrap}
 .xtra{font-size:13px;color:var(--soft);margin-top:6px}
+/* 홈 카드에서는 '새 동작 미리 익히기'로 가는 버튼 */
+button.xtra{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;margin-top:10px;padding:8px 10px 8px 14px;border-radius:14px;background:var(--card);text-align:left;line-height:1.35}
+button.xtra b{flex:none;font-size:14px;color:var(--ink)}
+button.xtra span{flex:1;min-width:0;font-size:12px}
+button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:389px){button.xtra{flex-wrap:wrap;gap:0 8px}button.xtra b{flex:1 1 100%}button.xtra svg{position:absolute;right:12px}button.xtra{position:relative;padding-right:36px}}
+/* '달라진 점': 아는 동작인데 이 난이도에서 하는 법이 달라졌다 (새 동작보다 옅게) */
+.nt.ch{background:none;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--soft)}
+.play .nt.ch{box-shadow:inset 0 0 0 1.5px #ffffff59;color:#e6ecf7}
 /* 루틴 시트의 '미리 익히기' 칸 */
 .lrnc{display:flex;flex-direction:column;gap:10px;background:var(--card);border-radius:18px;padding:14px;margin-top:10px}
 .lrnc p{font-size:14px;line-height:1.5;color:var(--soft)}
@@ -682,8 +692,21 @@ canvas.pose.live{aspect-ratio:var(--ar,200/130);width:min(100%,calc(44vh*var(--a
 .lsteps i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--ink);font-style:normal;font-size:12px;font-weight:800;transition:background .2s,box-shadow .2s}
 .lsteps .on i{background:var(--vial);color:#1a2600}
 .lsteps .now i{box-shadow:0 0 0 2.5px var(--vial)} /* 움직이는 동안: 지금 지나는 단계 */
-.lslow{display:flex;align-items:center;gap:10px;margin:8px 2px 0;font-size:14px;font-weight:700;min-height:44px}
+/* '천천히' 줄: 줄 어디를 눌러도 바뀌는 스위치 (보이는 스위치는 꾸밈) */
+.lslow{display:flex;align-items:center;gap:10px;width:calc(100% - 4px);margin:8px 2px 0;font-size:14px;font-weight:700;min-height:44px;text-align:left}
 .lslow small{flex:1;font-size:13px;font-weight:400;color:var(--soft)}
+.lslow[aria-checked=true] .sw{background:var(--pri)}
+.lslow[aria-checked=true] .sw::after{left:25px;background:var(--pri-fg)}
+.lslow .sw::before{content:none}
+/* 그림 바로 아래: 지금 보는 단계의 설명 한 줄 (두 줄 자리를 늘 잡아 둔다: 글이 바뀌어도 아래가 밀리지 않게) */
+.lnow{font-size:15px;font-weight:700;line-height:1.35;min-height:2.7em;margin:6px 2px 0;display:flex;align-items:center;justify-content:center;text-align:center;word-break:keep-all}
+/* 절반 속도로 움직이는 동안의 템포 표시: 초를 감추고 '절반 속도' */
+.pcap .hs{display:none;font-style:normal;font-size:12px;font-weight:700;color:var(--soft);align-self:center}
+.pcap.half .hs{display:inline}
+.pcap.half span b{display:none}
+.play .pcap .hs{color:#c9d4ea}
+/* 키 작은 화면(아이폰 SE 등): 그림을 조금 줄여 그림 · 설명 한 줄 · 단계 칸이 버튼 줄에 가리지 않고 한 화면에 들어오게 */
+@media (max-height:700px){.lrn canvas.pose.live{width:min(100%,calc(32vh*var(--ar,1.54)))}.lrn svg.pose.live{max-height:32vh}.sheet .lname{font-size:19px;margin-bottom:4px}}
 .sheet .lcues{list-style:none;counter-reset:lc;padding:0;margin:4px 0 0;line-height:1.45}
 .lcues li{counter-increment:lc;display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:12px;font-size:15px;transition:background .2s}
 .lcues li::before{content:counter(lc);flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--card);font-size:12px;font-weight:800}

@@ -244,7 +244,10 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   ok(role('warm').length >= 2 && role('cool').length >= 2 && new Set(role('warm').concat(role('cool'))).size >= 3, `준비 ${role('warm').join('·')} / 마무리 ${role('cool').join('·')}`);
   ok(POOL.every(id => ['normal', 'hard'].every(l => { const x = SC.exAt(id, l), e = SC.exAt(id, 'easy'); return x.cue && x.reps !== e.reps && (x.variant || (x.tp && x.tp.join() !== (e.tp || []).join()) || SC.holdSec(id, l) > SC.holdSec(id, 'easy')); })), '모든 기본 동작이 보통·하드에서 템포·유지 시간·변형으로 달라짐');
   ok(POOL.filter(id => 'AB'.includes(EX[id].ev.lv)).length >= POOL.length / 2, '근거 등급 A·B가 절반 이상: ' + POOL.map(id => EX[id].ev.lv).join(''));
-  ok(SC.MINUTES.every(m => NS[m] < SC.STEPS[m] && NS[m] >= 2) && [2, 3, 5, 7].join() === SC.MINUTES.map(m => NS[m]).join() && NS[60] < POOL.length, '가짓수 5분 2 · 10분 3 · 30분 5 · 60분 7 (일반 3 · 6 · 9 · 18)');
+  ok(SC.MINUTES.every(m => NS[m] < SC.STEPS[m] && NS[m] >= 2) && [2, 3, 5, 10].join() === SC.MINUTES.map(m => NS[m]).join() && NS[60] === POOL.length, '가짓수 5분 2 · 10분 3 · 30분 5 · 60분 10 = 기본 동작 모두 (일반 3 · 6 · 9 · 18)');
+  // 뼈대(빠지지 않는 동작)와 세트 상한의 자료: 모두 기본 동작이고, 처음 묶음이 뼈대를 갖췄다
+  ok(SC.SIMPLE_KEEP.every(([n, ids]) => n <= NS[30] && ids.length && ids.every(id => POOL.includes(id)) && POOL.slice(0, n).some(id => ids.includes(id))) && SC.SIMPLE_KEEP.map(x => x[0]).join() === '2,3,5', '뼈대: 5분부터 굴곡근 스트레치 · 10분부터 둔근 동작 · 30분부터 골반을 마는 드릴 (처음 묶음에 모두 있음)');
+  ok(Object.keys(SC.SIMPLE_SETS).every(id => POOL.includes(id) && SC.SIMPLE_SETS[id] >= 3 && SC.SIMPLE_SETS[id] <= 4) && SC.SIMPLE_SETS.hipFlexor === 3 && SC.SIMPLE_SETS.wallSit === 4, '세트 상한: 스트레칭 3 · 버티기 4 · 몸 푸는 드릴 4');
   ok(SC.MODES.simple.name === '단순' && SC.MODES.full.name === '일반' && Object.keys(SC.MODES).length === 2, '동작 구성 두 가지: 단순 · 일반');
 }
 // 20) 단순 모드의 루틴: 가짓수, 기본 동작에서만, 서로 다른 동작, 짧은 루틴의 동작은 긴 루틴에도, 순서(준비 → 누워서 … 서서 → 마무리), 이유
@@ -254,13 +257,14 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     const R = SC.MINUTES.map(m => simple({ ...a, minutes: m, level: 'normal' }));
     ok(R.every((r, i) => r.steps.length === NS[SC.MINUTES[i]] && new Set(idsOf(r)).size === r.steps.length && idsOf(r).every(id => POOL.includes(id)) && r.mode === 'simple' && r.min === SC.MINUTES[i]), `단순 ${name}: ${R.map(r => r.steps.length).join(' · ')}가지, 모두 기본 동작, 겹치지 않음`);
     ok(R.every((r, i) => i === 0 || idsOf(R[i - 1]).every(id => idsOf(r).includes(id))), `단순 ${name}: 5분 ⊂ 10분 ⊂ 30분 ⊂ 60분`);
-    ok(R.every(r => { const ids = idsOf(r), k = ids.findIndex(cool), mid = ids.slice(1, k < 1 ? ids.length : k).map(POSI); return mid.every((v, i) => i === 0 || v >= mid[i - 1]) && (k < 0 || ids.slice(k).every(id => cool(id) || k === ids.length - 1)); }), `단순 ${name}: 본운동은 누워서 → 서서 순서, 마무리 동작은 끝에`);
+    ok(R.every(r => { const ids = idsOf(r), pos = ids.slice(0, -1).map(POSI), runs = pos.filter((v, i) => !i || v !== pos[i - 1]); return new Set(runs).size === runs.length && (r.steps.length < 3 || ids[ids.length - 1] === 'hipFlexor') && (r.steps.length < 5 || (EX[ids[0]].role || []).includes('warm')); }), `단순 ${name}: 같은 자세끼리 붙어 있고(자세 바꿈이 가장 적다), 준비 동작으로 시작해 굴곡근 스트레치로 끝남`);
     ok(R.every(r => /단순 구성/.test(r.reasons[0]) && /설정에서 '일반'/.test(r.reasons[0]) && r.reasons.length >= 2 && r.reasons.every(x => !/undefined|NaN|null/.test(x))), `단순 ${name}: 이유 첫 줄 = 단순 구성임과 바꾸는 곳 / ${R[2].reasons.length}줄`);
-    ok(R.every(r => SC.GOALS[r.focus] && SC.GOALS[r.top] && r.rest === 10 && r.level === 'normal' && r.steps.every(h => Object.keys(h).join() === 'id,sets,sec')), `단순 ${name}: 루틴의 모양은 일반과 같다 (+ mode)`);
+    ok(R.every(r => SC.GOALS[r.focus] && SC.GOALS[r.top] && r.rest === 10 && r.level === 'normal' && r.steps.every(h => ['id,sets,sec', 'id,sets,sec,rest'].includes(Object.keys(h).join()) && (h.rest === undefined || (h.rest > r.rest && h.rest % 5 === 0)))), `단순 ${name}: 루틴의 모양은 일반과 같다 (+ mode, 휴식이 다른 운동에만 rest)`);
   }
   const first = SC.MINUTES.map(m => idsOf(simple({ minutes: m })).join());
-  ok(first.join(' | ') === 'bridge,hipFlexor | catCow,bridge,hipFlexor | catCow,bridge,hipIR,wallSit,hipFlexor | ppt,bridge,hipIR,openBook,catCow,wallSit,hipFlexor', '첫 주의 묶음: ' + first.join(' | '));
-  ok(/첫 주/.test(simple({ minutes: 30 }).reasons[1]) && simple({ minutes: 5 }).reasons.every(x => !/누워서 → 서서/.test(x)), '첫 주 이유, 2가지뿐인 5분에는 순서 설명을 붙이지 않음');
+  ok(first.join(' | ') === 'bridge,hipFlexor | hipIR,bridge,hipFlexor | ppt,hipIR,bridge,wallSit,hipFlexor | ppt,breath9090,hipIR,bridge,openBook,sideAbd,catCow,birdDog,wallSit,hipFlexor', '첫 주의 묶음: ' + first.join(' | '));
+  ok(/첫 주/.test(simple({ minutes: 30 }).reasons[1]) && /같은 자세끼리/.test(simple({ minutes: 30 }).reasons.join()) && simple({ minutes: 5 }).reasons.every(x => !/같은 자세끼리|누워서 → 서서/.test(x)) && /기본 짝/.test(simple({ minutes: 5 }).reasons[1]), '첫 주 이유, 2가지뿐인 5분에는 순서 설명 대신 왜 이 두 가지인지');
+  ok(/쉬운 기본 동작/.test(simple({ minutes: 30, level: 'normal' }).reasons[0]) && !/쉬운/.test(simple({ minutes: 30, level: 'hard' }).reasons[0]) && /변형 동작/.test(simple({ minutes: 30, level: 'hard' }).reasons.join()), "하드는 변형 동작이 들어가므로 '쉬운'이라고 하지 않음");
   ok(simple({ minutes: 7 }).steps.length === NS[30], '모르는 시간은 30분의 가짓수');
 }
 // 사용자를 흉내 낸다: weeks주 동안 요일마다 mins(d)분(0이면 쉼)을 그날의 추천대로 한다. 돌려주는 값 = 주마다 [그 주 월요일의 4가지 시간 묶음, 그 주에 받은 루틴들]
@@ -311,7 +315,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(LV.every(lv => SC.MINUTES.every(m => idsOf(simple({ history: hist, minutes: m, today: mon, level: lv })).join() === idsOf(simple({ history: hist, minutes: m, today: SC.shift(mon, 6) })).join())), '난이도가 달라도 같은 동작과 순서');
   ok(idsOf(simple({ history: hist, minutes: 30, today: mon, target: tgt50 })).join() !== '' && sig(simple({ history: hist, minutes: 30, today: SC.shift(mon, 3), prog: { bridge: 0.81, catCow: 1.21, hipFlexor: 0.9 } })) !== sig(simple({ history: hist, minutes: 30, today: SC.shift(mon, 3) })), '같은 주라도 체감을 고르면 그 동작의 시간은 달라진다');
 }
-// 22) 주가 바뀔 때: 5·10분은 한 가지, 30·60분은 두 가지까지만 바뀐다. 여러 사용자 × 12주, 실제로 하는 시간뿐 아니라 네 가지 시간 모두에서.
+// 22) 주가 바뀔 때: 5·10분은 한 가지, 30분은 두 가지까지만 바뀐다(60분은 10가지를 모두 해서 그대로). 여러 사용자 × 12주, 실제로 하는 시간뿐 아니라 네 가지 시간 모두에서.
 //     바뀐 바로 다음 주에는 바뀌지 않고(새 동작은 적어도 2주), 운동을 쉰 주 뒤에는 바뀌지 않는다
 {
   const users = [
@@ -323,7 +327,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ];
   for (let k = 0; k < 20; k++) users.push(['무작위 ' + k, { mins: (d, w, R) => (R.int(3) ? R.one(SC.MINUTES) : 0), rate: true, form: true, seed: 100 + k, lv: LV[k % 3], check: k % 2 ? (w, R) => ({ wall: 1 + R.int(3), rot: 1 + R.int(3), core: 1 + R.int(3) }) : null, target: k % 4 ? tgt50 : undefined }]);
   let worst = [0, 0, 0, 0], over = [], twice = [], idle = [], moved = 0, total = 0;
-  const cap = [1, 1, 2, 2], runs = {};
+  const cap = [1, 1, 2, 0], runs = {}; // 60분은 기본 동작을 모두 하므로 바뀌지 않는다
   for (const [name, u] of users) {
     const W = follow(u); runs[name] = W;
     for (let w = 1; w < W.length; w++) {
@@ -384,7 +388,10 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   const share = W => { const t = { pelvis: 0, mobility: 0, strength: 0 }; for (const x of W) for (const r of x.got) { const g = SC.goalSec({ holes: r.steps }); for (const k in t) t[k] += g[k]; } const s = t.pelvis + t.mobility + t.strength; return Object.keys(t).map(k => t[k] / s); };
   const off = (W, t) => Math.max(...share(W).map((v, i) => Math.abs(v - Object.values(t)[i]))), pc = W => share(W).map(v => Math.round(v * 100)).join('/');
   const u5 = follow({ mins: () => 5, target: tgt50 }), u30 = follow({ mins: d => (d % 2 ? 0 : 30), target: tgt50 }), u60 = follow({ mins: () => 60, target: tgt50 }), u10 = follow({ mins: d => (d < 5 ? 10 : 0), lv: 'easy' });
-  ok(off(u5, tgt50) <= 0.05 && off(u30, tgt50) <= 0.03 && off(u60, tgt50) <= 0.04 && off(u10, SC.TARGET) <= 0.05, `12주 실제 비중: 5분 매일 ${pc(u5)} · 30분 주 3회 ${pc(u30)} · 60분 매일 ${pc(u60)} (목표 35/35/30) · 10분 주 5회 ${pc(u10)} (목표 40/35/25)`);
+  ok(off(u30, tgt50) <= 0.03 && off(u60, tgt50) <= 0.04 && off(u10, SC.TARGET) <= 0.05, `12주 실제 비중: 30분 주 3회 ${pc(u30)} · 60분 매일 ${pc(u60)} (목표 35/35/30) · 10분 주 5회 ${pc(u10)} (목표 40/35/25)`);
+  // 5분은 뼈대 두 가지(굴곡근 스트레치 + 둔근 동작)라 목표 비중에 닿지 않는다: 골반 정렬 쪽으로 기운 50 · 20 · 30 안팎. 둘은 같은 몫으로 한다
+  const s5 = share(u5), half = u5.every(x => x.got.every(r => { const c = r.steps.map(h => SC.stepCost(h, r.level)); return Math.abs(c[0] - c[1]) <= 45; }));
+  ok(s5[0] > 0.45 && s5[0] < 0.55 && s5[1] > 0.15 && s5[2] > 0.25 && half, `5분 매일 12주: ${pc(u5)} (교정의 기본 짝을 지키느라 유연성은 목표보다 낮다), 두 동작의 시간 차이는 45초 안`);
   // 한 번의 루틴에서도: 30분 이상이면 세 목적이 모두 15% 이상
   ok([u30, u60].every(W => W.every(x => x.got.every(r => { const g = SC.goalSec({ holes: r.steps }), s = g.pelvis + g.mobility + g.strength; return Object.values(g).every(v => v / s >= 0.15); }))), '30·60분 루틴은 한 번 안에서도 세 목적이 모두 15% 이상');
   // 주간 체크에서 회전(유연성)이 부족 → 유연성 시간이 늘어난다
@@ -416,14 +423,28 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(live.every(k => k.includes('step')) && thumb.every(k => k.includes('bad')) && used.includes('guide'), '단계별 보기: 큰 그림에 step, 흔한 실수 그림에 bad, 자료는 PoseArt.guide');
   // '새 동작'을 세는 법과 준비 시간은 session.js 한 곳에만 있다: 화면은 SC.newMoves · SC.isNew · SC.planned · SC.prepSec를 부르기만 한다
   const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); // 주석을 뺀 코드
-  ok(['SC.newMoves(', 'SC.isNew(', 'SC.planned(', 'SC.prepSec(', 'SC.guideSteps(', 'SC.introText('].every(x => code.includes(x)) && !/NEW_N|doneCount|PREP_NEW/.test(code), "새 동작 규칙과 준비 시간은 session.js의 것을 부름 (app.js에 따로 세는 코드 없음)");
-  ok(/새 동작이 있어 \$\{pl\.extra\}초쯤 더 걸려요/.test(app) && /새 동작 \$\{nw\.length\}개 미리 익히기/.test(app), '루틴 요약에 더 걸리는 시간, 루틴 시트에 미리 익히기 버튼');
+  ok(['SC.isNew(', 'SC.isChanged(', 'SC.planned(', 'SC.prepSec(', 'SC.guideSteps(', 'SC.stepAt(', 'SC.stepName(', 'SC.introText('].every(x => code.includes(x)) && !/NEW_N|doneCount|doneAt|PREP_NEW|PREP_FIRST/.test(code), "새 동작 규칙과 준비 시간은 session.js의 것을 부름 (app.js에 따로 세는 코드 없음)");
+  ok(/새 동작이 있어 \$\{SC\.durText\(pl\.extra\)\}쯤 더 걸려요/.test(app) && /새 동작 \$\{nw\.length\}개 미리 익히기/.test(app) && /data-learn="0" data-from="home"><b>새 동작 \$\{pl\.fresh\.length\}개 미리 익히기/.test(app) && /\$\{recMeta\(r, planOf\(r\), true\)\}/.test(app), '루틴 요약에 더 걸리는 시간(분·초), 루틴 시트와 홈 카드에 미리 익히기 버튼');
+  /* 화면이 엔진·기록의 규칙을 그대로 쓰는가 (검토에서 이 줄들을 하나씩 망가뜨려도 시험이 모르고 지나갔다). 규칙 자체는 session.js의 순수 함수로 옮겨 state.test.js에서 시험하고,
+     여기서는 app.js가 그 함수를 그 자리에서 부르는지만 본다 */
+  const fn = (name, end) => { const a = code.indexOf(name); return a < 0 ? '' : code.slice(a, code.indexOf(end || '\n}', a)); };
+  ok(/const r = SC\.recommend\(SC\.recInput\(S, m, today\(\)\)\);/.test(fn('function rec(')) && /JSON\.stringify\(S\.profile\)/.test(fn('function rec(')), '추천: SC.recInput(S, 분, 오늘)을 그대로 넘긴다 (동작 구성·난이도·출생 연도가 빠지지 않는다)');
+  ok(/const keepPrefs = \(\) => SC\.prefsOf\(S\);/.test(code) && /Object\.assign\(demo\(\), SC\.prefsOf\(r\.state\)\)/.test(fn('function parse(')) && (code.match(/Object\.assign\(fresh\(\), keepPrefs\(\)\)/g) || []).length === 2, "이어 가는 설정은 SC.prefsOf 한 목록: 내 기록으로 시작 · 운동 기록 지우기 · 저장된 예시 기록 다시 만들기");
+  const mg = fn('function mergeExt(');
+  ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
+  ok(/const learning = \(\) => !!P && SC\.isLearning\(P\.phase, P\.left\);/.test(code) && /const waiting = \(\) => SC\.isWaiting\(\{ gate: camGate\(\), stalled: camGate\(\) && camStalled\(\), phase: P\.phase, ready: P\.ready, left: P\.left \}\);/.test(code), '카메라 인식을 기다릴지·익히는 시간인지는 SC.isWaiting · SC.isLearning');
+  ok((code.match(/P\.left = P\.total = prepNow\(\)/g) || []).length === 2 && /const prepNow = \(\) => SC\.prepSec\(P\.fresh\[cur\(\)\.id\] \|\| 0\);/.test(code) && /fresh: pl\.kinds/.test(fn('function startSession(')) && /P\.left = P\.total = prepNow\(\)/.test(fn('function rate(')), '긴 준비는 첫 운동(startSession)과 다음 운동(rate) 모두에서: 준비 시간은 SC.prepSec(새 동작의 단계)');
+  ok(/const e = SC\.cutEntry\(/.test(fn('function savePartial(')) && /const e = SC\.draftEntry\(S\.draft\)/.test(fn('async function recoverDraft(')), '중간에 끝난 운동은 SC.cutEntry의 모양으로 (단순 구성의 공·성장 점수가 맞게)');
+  ok(/case 'tipOk': delete S\.tip; save\(\); route\(\); break;/.test(code) && /case 'tipFull': S\.mode = 'full'; delete S\.tip; save\(\);/.test(code) && /S\.mode = okMode\(d\.mode\); delete S\.tip; save\(\);/.test(code), '알림은 확인 · 일반으로 되돌리기 · 설정에서 직접 고르기 어느 쪽이든 지워서 저장');
+  ok(/SC\.importMode\(m, d, prev\);/.test(fn('async function importBackup(')) && /S\.profile = SC\.setBirth\(S\.profile, /.test(code), '백업의 동작 구성·알림은 SC.importMode, 출생 연도는 SC.setBirth로');
+  ok(/P\.left = P\.total = h\.rest \|\| P\.rest;/.test(fn('function advance(')) && /if \(P\.left !== full \|\| P\.total !== full\) P\.left = P\.total = full;/.test(fn('function tick(')), '세트 사이 휴식은 그 운동의 값(rest)이 있으면 그 값, 인식을 기다릴 때 타이머 원은 가득 찬 데서');
   // 도감은 기록 탭 맨 아래(설정 카드와 맺음말 다음)에 접힌 채로 있다
   const sv = app.slice(app.indexOf('function statsView()'), app.indexOf('let draftCheck'));
   ok(sv.indexOf('<h2>설정</h2>') > 0 && sv.indexOf('<h2>설정</h2>') < sv.indexOf('기록과 영상은 이 기기에만 남아요') && sv.indexOf('기록과 영상은 이 기기에만 남아요') < sv.indexOf('${libSection()}') && /\$\{libSection\(\)\}`;\s*\}\s*$/.test(sv.trim()), '도감은 기록 탭의 맨 끝: 설정 → 맺음말 → 도감');
   ok(/<details class="card libd" id="libD"\$\{libOpen \? ' open' : ''\}><summary>/.test(app) && /\$\{libOpen \? libBody\(\) : ''\}/.test(app) && /if \(v\.dataset\.r !== r\) libOpen = false/.test(app), '도감은 details/summary: 접혀 있으면 안쪽을 만들지 않고, 탭을 새로 열면 접힌다');
 }
 // 26) 새 동작(docs/V7.md 5.3): 그 동작(그 난이도의 변형)을 끝낸 적이 2번 미만이면 새 동작. 세는 법은 여기(session.js) 한 곳
+//     + 달라진 점: 아는 동작인데 난이도를 올려 하는 법이 달라진 것 (변형이 아닌 동작의 그 난이도 요령)
 {
   const { isNew, newMoves, doneCount, moveKey } = SC;
   const E = (date, lv, holes) => ({ date, t: 0, min: 30, ...(lv ? { lv } : {}), dur: 1800, holes: holes.map(h => (typeof h === 'string' ? { id: h, sets: 2, sec: 40, d: 0 } : { sets: 2, sec: 40, d: 0, ...h })), load: {} });
@@ -455,37 +476,46 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(EX.clamshell.retired && !isNew([], 'clamshell', 'normal') && ['nope', 'constructor', 'toString', '__proto__', '', 5, null, undefined].every(id => !isNew([], id, 'normal')), '교체된 운동(클램쉘)과 도감에 없는 id는 새 동작이 아님');
   let cnt = null; try { cnt = doneCount(odd); } catch (e) {}
   ok(cnt && JSON.stringify(Object.keys(cnt).sort()) === '["bridge","clamshell"]' && cnt.bridge === 2 && !isNew(odd, 'bridge', 'normal'), '이상한 기록(없는 id · 물려받는 이름 · 빈 칸)이 섞여도 멈추지 않고 아는 운동만 센다: ' + JSON.stringify(cnt));
+  // 새 동작의 단계: 한 번도 끝낸 적 없으면 2(처음), 한 번 끝냈으면 1(아직 낯섦), 두 번부터 0
+  ok(SC.freshOf([], 'bridge', 'normal') === 2 && SC.freshOf(once, 'bridge', 'normal') === 1 && SC.freshOf(twice, 'bridge', 'normal') === 0 && SC.freshOf(twice, 'bridge', 'hard') === 2 && SC.freshOf([], 'clamshell', 'normal') === 0 && SC.freshOf([], 'nope', 'normal') === 0, '새 동작의 단계: 처음 2 · 한 번 해 봄 1 · 아는 동작 0 (변형은 따로, 교체된 운동·없는 id는 0)');
+  // 달라진 점: 아는 동작인데 그 난이도에서 하는 법이 달라지고(요령 한 줄) 그 난이도로 끝낸 적이 2번 미만일 때. 새 동작·변형 동작·이지는 해당 없음
+  const n2 = [E('2026-12-01', 'normal', ['hipFlexor', 'wallSit', 'bridge']), E('2026-12-02', 'normal', ['hipFlexor', 'wallSit', 'bridge'])], h1 = n2.concat([E('2026-12-03', 'hard', ['hipFlexor'])]), h2x = h1.concat([E('2026-12-04', 'hard', ['hipFlexor'])]);
+  ok(SC.isChanged(n2, 'hipFlexor', 'hard') && SC.isChanged(h1, 'hipFlexor', 'hard') && !SC.isChanged(h2x, 'hipFlexor', 'hard') && SC.isChanged(h2x, 'wallSit', 'hard'), '보통으로 익힌 굴곡근 스트레치를 하드로: 두 번 끝낼 때까지 달라진 점을 알린다 (동작마다 따로)');
+  ok(!SC.isChanged(n2, 'hipFlexor', 'normal') && !SC.isChanged(n2, 'hipFlexor', 'easy') && !SC.isChanged(n2, 'bridge', 'hard') && isNew(n2, 'bridge', 'hard') && !SC.isChanged([], 'hipFlexor', 'hard') && !SC.isChanged(n2, 'nope', 'hard') && !SC.isChanged(n2, 'clamshell', 'hard'), '그 난이도로 이미 익혔거나 · 이지이거나 · 변형 동작(새 동작으로 센다)이거나 · 아직 새 동작이면 달라진 점이 아님');
+  ok(SC.isChanged([E('2026-01-01', null, ['hipIR']), E('2026-01-02', 'easy', ['hipIR'])], 'hipIR', 'normal'), '이지로만 한 동작을 보통으로 올리면 보통의 요령이 달라진 점');
   // 루틴의 새 동작: 루틴 순서대로, 같은 동작은 한 번만
   const steps = ['catCow', 'bridge', 'hipIR', 'bridge', 'hipFlexor'].map(id => ({ id, sets: 2, sec: 40 }));
   ok(newMoves([], steps, 'normal').join() === 'catCow,bridge,hipIR,hipFlexor' && newMoves(twice, steps, 'normal').join() === 'catCow,hipIR' && newMoves(twice, steps, 'hard').join() === 'catCow,bridge,hipIR' && newMoves(twice, [], 'normal').length === 0, '루틴의 새 동작: 순서대로 · 같은 동작은 한 번 · 난이도에 따라 (하드면 한 발 브릿지가 다시 새 동작)');
 }
 // 27) 새 동작의 준비 시간과 계획 시간. 고른 시간 ±3%의 약속은 '익히기 덤을 뺀 루틴 시간'(est)에 대한 것이다:
-//     새 동작이 있으면 그 운동마다 준비가 T.PREP_NEW − T.PREP = 10초 길어져 전체(total)는 그만큼 더 걸리고, 화면은 그 초를 따로 알린다
+//     새 동작이 있으면 그 운동마다 준비가 길어져(처음 하는 동작 30초 = +25초, 한 번 해 본 동작 15초 = +10초) 전체(total)는 그만큼 더 걸리고, 화면은 그 시간을 따로 알린다
 {
-  const { T, planned, prepSec, stepCost } = SC, D = T.PREP_NEW - T.PREP;
-  ok(T.PREP === 5 && T.PREP_NEW === 15 && prepSec(false) === 5 && prepSec() === 5 && prepSec(true) === 15, '준비 시간: 보통 5초, 새 동작 15초');
-  ok([['bridge', 'normal'], ['hipFlexor', 'hard'], ['plank', 'easy']].every(([id, lv]) => stepCost({ id, sets: 3, sec: 40 }, lv, true) - stepCost({ id, sets: 3, sec: 40 }, lv) === D && stepCost({ id, sets: 3, sec: 40 }, lv, false) === stepCost({ id, sets: 3, sec: 40 }, lv)), '운동 하나의 시간: 새 동작이면 준비만 10초 길다 (세트·좌우 전환·휴식·평가는 같다)');
+  const { T, planned, prepSec, stepCost } = SC, D1 = T.PREP_FIRST - T.PREP, D2 = T.PREP_NEW - T.PREP;
+  ok(T.PREP === 5 && T.PREP_NEW === 15 && T.PREP_FIRST === 30 && prepSec(false) === 5 && prepSec() === 5 && prepSec(0) === 5 && prepSec(true) === 15 && prepSec(1) === 15 && prepSec(2) === 30, '준비 시간: 보통 5초, 한 번 해 본 새 동작 15초, 처음 하는 동작 30초');
+  ok([['bridge', 'normal'], ['hipFlexor', 'hard'], ['plank', 'easy']].every(([id, lv]) => stepCost({ id, sets: 3, sec: 40 }, lv, 2) - stepCost({ id, sets: 3, sec: 40 }, lv) === D1 && stepCost({ id, sets: 3, sec: 40 }, lv, 1) - stepCost({ id, sets: 3, sec: 40 }, lv) === D2 && stepCost({ id, sets: 3, sec: 40 }, lv, false) === stepCost({ id, sets: 3, sec: 40 }, lv)), '운동 하나의 시간: 새 동작이면 준비만 길다 (세트·좌우 전환·휴식·평가는 같다)');
+  ok(stepCost({ id: 'wallSit', sets: 4, sec: 50, rest: 30 }, 'normal') - stepCost({ id: 'wallSit', sets: 4, sec: 50 }, 'normal') === 3 * 20 && SC.restIn({ id: 'wallSit', rest: 30 }, 'normal') === 30 && SC.restIn({ id: 'wallSit' }, 'hard') === 8, '세트 사이 휴식: 운동에 rest가 있으면 그 값, 없으면 그 난이도의 값');
   let worst = 0, over = 0, n = 0;
   for (const mode of ['simple', 'full']) for (const m of SC.MINUTES) for (const lv of SC.LEVEL_KEYS) {
     const r = SC.recommend({ minutes: m, today, level: lv, mode }), p = planned([], r.steps, lv);
-    const good = p.est === r.est && Math.abs(p.est - m * 60) <= m * 60 * 0.03 && p.fresh.length === new Set(r.steps.map(h => h.id)).size && p.extra === r.steps.length * D && p.total === p.est + p.extra;
+    const good = p.est === r.est && Math.abs(p.est - m * 60) <= m * 60 * 0.03 && p.fresh.length === new Set(r.steps.map(h => h.id)).size && p.first === p.fresh.length && p.fresh.every(id => p.kinds[id] === 2) && p.extra === r.steps.length * D1 && p.total === p.est + p.extra && p.changed.length === 0;
     if (!good) ok(false, `${mode} ${m}분 ${lv}: ${JSON.stringify(p)}`);
     worst = Math.max(worst, Math.abs(p.est - m * 60) / (m * 60)); if (p.total > m * 60 * 1.03) over++; n++;
   }
-  ok(worst <= 0.03 && over > 0, `첫 운동(모든 동작이 새 동작) ${n}가지 구성: 루틴 시간(est)은 고른 시간 ±${(worst * 100).toFixed(1)}% 안, 익히기 덤을 더한 전체는 ${over}가지에서 +3%를 넘는다 → 약속은 est에 대한 것이고 덤은 따로 알린다`);
-  // 같은 루틴을 한 번 하면 아직 덤이 있고, 두 번 하면 없다
+  ok(worst <= 0.03 && over > 0, `첫 운동(모든 동작이 처음) ${n}가지 구성: 루틴 시간(est)은 고른 시간 ±${(worst * 100).toFixed(1)}% 안, 익히기 덤을 더한 전체는 ${over}가지에서 +3%를 넘는다 → 약속은 est에 대한 것이고 덤은 따로 알린다`);
+  // 같은 루틴을 한 번 하면 덤이 줄고(15초 준비), 두 번 하면 없다
   const r = SC.recommend({ minutes: 30, today, level: 'normal', mode: 'simple' }), done = SC.makeEntry(today, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, 1, false);
-  const p1 = planned([done], r.steps, 'normal'), p2 = planned([done, done], r.steps, 'normal'), ph = planned([done, done], r.steps, 'hard');
-  ok(p1.extra === r.steps.length * D && p2.extra === 0 && p2.total === r.est && p2.fresh.length === 0, `30분 단순: 처음과 두 번째는 ${p1.extra}초 더, 세 번째부터는 덤 없음`);
-  const vars = r.steps.filter(h => SC.exAt(h.id, 'hard').variant).length;
-  ok(ph.fresh.length === vars && ph.extra === vars * D, `보통으로 익힌 루틴을 하드로 바꾸면 변형 동작 ${vars}가지만 다시 새 동작`);
+  const p0 = planned([], r.steps, 'normal'), p1 = planned([done], r.steps, 'normal'), p2 = planned([done, done], r.steps, 'normal'), ph = planned([done, done], r.steps, 'hard');
+  ok(p0.extra === r.steps.length * D1 && p1.extra === r.steps.length * D2 && p1.first === 0 && p1.fresh.length === r.steps.length && p2.extra === 0 && p2.total === r.est && p2.fresh.length === 0, `30분 단순: 처음 ${p0.extra}초 · 두 번째 ${p1.extra}초 더, 세 번째부터는 덤 없음`);
+  const vars = r.steps.filter(h => SC.exAt(h.id, 'hard').variant).map(h => h.id);
+  ok(ph.fresh.join() === vars.join() && ph.extra === vars.length * D1 && ph.changed.join() === r.steps.filter(h => !vars.includes(h.id)).map(h => h.id).join() && p2.changed.length === 0, `보통으로 익힌 루틴을 하드로 바꾸면 변형 동작 ${vars.length}가지만 다시 새 동작(처음), 나머지 ${ph.changed.length}가지는 달라진 점`);
   // 같은 동작이 루틴에 두 번 나오면 준비도 두 번 길다 (새 동작 수는 한 가지)
   const dup = ['bridge', 'catCow', 'bridge'].map(id => ({ id, sets: 1, sec: 30 })), pd = planned([], dup, 'normal');
-  ok(pd.fresh.join() === 'bridge,catCow' && pd.extra === 3 * D, '같은 새 동작이 두 번 나오는 루틴: 새 동작 2가지, 긴 준비 3번');
+  ok(pd.fresh.join() === 'bridge,catCow' && pd.extra === 3 * D1, '같은 새 동작이 두 번 나오는 루틴: 새 동작 2가지, 긴 준비 3번');
   // 단순 구성으로 한 주: 같은 동작이 이어지므로 첫날·둘째 날만 길고 셋째 날부터는 고른 시간 그대로
   const hist = [], ex = [];
   for (let d = 0; d < 5; d++) { const day = SC.shift('2026-12-14', d), x = SC.recommend({ history: hist, minutes: 10, today: day, level: 'normal', mode: 'simple' }); ex.push(planned(hist, x.steps, 'normal').extra); hist.push(SC.makeEntry(day, x, x.steps.map(() => ({ d: 0, form: null, reps: null })), x.est, d + 1, false)); }
-  ok(ex.join() === [30, 30, 0, 0, 0].join(), '단순 10분을 월~금 매일: 익히기 덤 ' + ex.join(' · ') + '초');
+  ok(ex.join() === [75, 30, 0, 0, 0].join(), '단순 10분을 월~금 매일: 익히기 덤 ' + ex.join(' · ') + '초');
+  ok(SC.durText(50) === '50초' && SC.durText(60) === '1분' && SC.durText(75) === '1분 15초' && SC.durText(180) === '3분' && SC.durText(450) === '7분 30초', '더 걸리는 시간은 1분부터 분으로: 50초 · 1분 15초 · 3분 · 7분 30초');
 }
 // 28) 단계별 보기의 자료: 그림 쪽 자료(PoseArt.guide)를 점검하고, 없으면 설명 줄로 단계를 만든다. 운동 소개 음성은 새 동작이면 설명 두 줄
 {
@@ -493,6 +523,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   const none = guideSteps(3, null);
   ok(J(none.steps) === J([{ t: 0, cue: 0, i: 0 }, { t: 0.5, cue: 1, i: 1 }, { t: 1, cue: 2, i: 2 }]) && !none.own && none.bad.length === 0, '그림 파일이 없을 때: 설명 줄로 단계 3개(시작 t 0 · 동작 t 0.5 · 끝 t 1), 흔한 실수 없음');
   ok(guideSteps(4, undefined).steps.length === 3 && guideSteps(2, null).steps.map(x => x.cue).join() === '0,1' && guideSteps(0, null).steps.length === 0, '단계는 3개까지, 설명 줄이 적으면 그만큼만');
+  // 그 난이도에서 덧붙는 요령(마지막 줄)이 있으면 끝 단계는 그 줄: 그림 파일이 없어도 달라진 점이 단계로 보인다. 그림 쪽이 준 단계는 건드리지 않는다
+  ok(guideSteps(4, null, true).steps.map(x => x.cue).join() === '0,1,3' && guideSteps(4, null, false).steps.map(x => x.cue).join() === '0,1,2' && guideSteps(3, null, true).steps.map(x => x.cue).join() === '0,1,2' && guideSteps(4, { steps: [{ t: 0, cue: 0 }, { t: 0.5, cue: 1 }, { t: 1, cue: 2 }] }, true).steps.map(x => x.cue).join() === '0,1,2', '난이도 요령이 있으면 끝 단계가 그 줄을 가리킴 (설명 줄로 만든 단계만)');
   const real = { steps: [{ t: 0, cue: 0 }, { t: 0.5, cue: 1 }, { t: 1, cue: 2 }], bad: [{ key: 'arch', text: '허리가 꺾였어요', fix: '갈비뼈를 내려요' }] };
   const g = guideSteps(4, real);
   ok(g.own && J(g.steps) === J(none.steps) && J(g.bad) === J([{ i: 0, text: '허리가 꺾였어요', fix: '갈비뼈를 내려요' }]), '그림 쪽 자료 그대로: 단계 3개 + 흔한 실수(번호 · 글 · 고치는 법)');
@@ -501,13 +533,120 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(junk.own && J(junk.steps.map(x => x.i)) === '[5,6,7]' && J(junk.bad.map(x => x.i)) === '[3,4]', '이상한 값이 섞인 자료: 쓸 수 있는 것만(단계 3개 · 실수 2개까지), 그림 쪽 번호는 그대로');
   for (const bad of [{}, { steps: 'x', bad: 7 }, { steps: [], bad: [] }, 'x', 5, [], { steps: [{ t: NaN, cue: 0 }] }]) { const o = guideSteps(3, bad); if (o.own || o.steps.length !== 3 || o.bad.length) ok(false, '쓸 단계가 없는 자료 → 설명 줄로: ' + J(bad)); }
   ok(true, '쓸 단계가 없는 자료(빈 목록 · 글자 · 숫자)는 그림 파일이 없을 때와 같다');
-  ok([0, 1, 2].map(i => stepName(none.steps, i)).join() === '시작,동작,끝' && stepName([{ t: 0 }, { t: 1 }], 0) + stepName([{ t: 0 }, { t: 1 }], 1) === '시작끝' && stepName([{ t: 0.4 }], 0) === '동작', '단계 이름: 시작 · 동작 · 끝');
-  ok([0, 1, 2, 3].map(sg => stepAt(sg, 3)).join() === '0,1,2,1' && [0, 1, 2, 3].map(sg => stepAt(sg, 2)).join() === '0,-1,1,-1' && stepAt(-1, 3) === -1 && stepAt(0, 0) === -1, '움직이는 동안 밝히는 단계: 시작 자세 ① → 가는 중 ② → 끝에서 멈춤 ③ → 돌아오는 중 ②');
+  const T3 = [{ t: 0 }, { t: 0.5 }, { t: 1 }], T2 = [{ t: 0 }, { t: 1 }], HOLD = [{ t: 1 }, { t: 1 }, { t: 1 }], HINGE = [{ t: 0.5 }, { t: 1 }, { t: 0.25 }], TROT = [{ t: 0 }, { t: 0 }, { t: 1 }];
+  const names = st => st.map((_, i) => stepName(st, i)).join(), lit = st => [0, 1, 2, 3].map(sg => stepAt(sg, st)).join();
+  ok(names(none.steps) === '시작,동작,끝' && names(T2) === '시작,끝' && names([{ t: 0 }]) === '시작' && names([{ t: 0 }, { t: 1 }, { t: 1 }]) === '시작,동작,끝' && lit([{ t: 0 }, { t: 1 }, { t: 1 }]) === '0,1,2,-1', "단계 이름: 시작 자세에서 끝 자세로 차례로 가는 단계면 시작 · 동작 · 끝 ('동작'을 끝난 자세로 보여 주는 0 → 1 → 1도)");
+  // 그림 쪽 단계가 그 순서가 아니면(버티기는 모두 끝 자세, 힙힌지는 숙임 → 끝 → 일어섬, 네발 회전은 시작이 둘) 이름 없이 번호만: '시작'을 눌렀는데 숙인 자세가 나오지 않게
+  ok(names(HOLD) === ',,' && names(HINGE) === ',,' && names(TROT) === ',,' && names([{ t: 0.4 }]) === '' && names([{ t: 0 }, { t: 0.5 }]) === ',' && names([{ t: 1 }, { t: 0 }]) === ',', '순서가 다른 단계(버티기 · 힙힌지 · 시작이 둘)는 번호만');
+  ok(lit(T3) === '0,1,2,1' && lit(T2) === '0,-1,1,-1' && stepAt(-1, T3) === -1 && stepAt(0, []) === -1 && stepAt(0, null) === -1 && stepAt(2, 3) === -1, '움직이는 동안 밝히는 단계: 시작 자세 ① → 가는 중 ② → 끝에서 멈춤 ③ → 돌아오는 중 ②');
+  ok(lit(HINGE) === '-1,0,1,2' && lit(HOLD) === '-1,0,2,-1' && lit(TROT) === '0,-1,2,-1' && lit([{ t: 0 }, { t: 1 }, { t: 0.3 }]) === '0,-1,1,2', '단계의 위치(t)로 밝힌다: 힙힌지는 숙이는 중 ① → 숙인 채 ② → 일어서는 중 ③, 버티기는 자세로 가는 중 ① → 버티는 중 ③, 끝 다음에 적힌 사이 단계는 돌아오는 중에만');
   // 음성: 해 본 동작은 지금까지와 같고, 새 동작은 반복·템포 대신 설명의 앞 두 줄
-  ok(introText('bridge', 'easy', 40) === '글루트 브릿지. 옆모습으로 준비하세요.' && introText('bridge', 'normal', 45) === '글루트 브릿지. 옆모습으로 준비하세요. 6회, 위에서 2초, 3초에 내리기.', '해 본 동작의 소개: ' + introText('bridge', 'normal', 45));
+  // 어느 쪽을 보고 설지('옆모습으로 준비하세요')는 카메라 모드에서만 읽는다
+  ok(introText('bridge', 'easy', 40) === '글루트 브릿지.' && introText('bridge', 'easy', 40, false, true) === '글루트 브릿지. 옆모습으로 준비하세요.' && introText('bridge', 'normal', 45) === '글루트 브릿지. 6회, 위에서 2초, 3초에 내리기.' && introText('bridge', 'normal', 45, false, true) === '글루트 브릿지. 옆모습으로 준비하세요. 6회, 위에서 2초, 3초에 내리기.', '해 본 동작의 소개: ' + introText('bridge', 'normal', 45) + ' / 카메라 모드: ' + introText('bridge', 'normal', 45, false, true));
   const nw = introText('bridge', 'normal', 45, true), cues = SC.exAt('bridge', 'normal').cues;
-  ok(nw === `글루트 브릿지. 새 동작이에요. 옆모습으로 준비하세요. ${cues[0]}. ${cues[1]}.` && !nw.includes(cues[2]) && !/6회/.test(nw), '새 동작의 소개: 설명 두 줄을 읽어 준다 — ' + nw);
+  ok(nw === `글루트 브릿지. 새 동작이에요. ${cues[0]}. ${cues[1]}.` && introText('bridge', 'normal', 45, true, true) === `글루트 브릿지. 새 동작이에요. 옆모습으로 준비하세요. ${cues[0]}. ${cues[1]}.` && !nw.includes(cues[2]) && !/6회/.test(nw), '새 동작의 소개: 설명 두 줄을 읽어 준다 — ' + nw);
   ok(/^한 발 브릿지\. 새 동작이에요\./.test(introText('bridge', 'hard', 40, true)) && introText('bridge', 'hard', 40, true).includes(SC.exAt('bridge', 'hard').cues[1]), '하드 변형이 새 동작이면 변형의 이름과 설명으로');
-  ok(Object.keys(EX).every(id => SC.LEVEL_KEYS.every(lv => { const t = introText(id, lv, 40, true); return t.length <= 110 && !/undefined|\{/.test(t); })), '모든 운동의 새 동작 소개: 빈 칸 없이 110자 안 (15초 준비에 읽을 수 있는 길이)');
+  ok(Object.keys(EX).every(id => SC.LEVEL_KEYS.every(lv => { const t = introText(id, lv, 40, true, true); return t.length <= 110 && !/undefined|\{/.test(t); })), '모든 운동의 새 동작 소개: 빈 칸 없이 110자 안 (준비 시간에 읽을 수 있는 길이)');
+  // 첫 줄은 시작 자세다: 새 동작의 소개가 '어떻게 자리 잡는지'부터 말한다 (브릿지·캣카우는 움직임부터 말하고 있었다)
+  ok(/누워/.test(EX.bridge.cues[0]) && /네발/.test(EX.catCow.cues[0]) && /밀며/.test(EX.bridge.cues[1]) && /둥글게/.test(EX.catCow.cues[1]) && POOL.every(id => EX[id].cues.length === 3 && !/카메라/.test(EX[id].cues.join())), '기본 동작의 첫 줄은 시작 자세(브릿지: 누워서, 캣카우: 네발 자세), 카메라 이야기는 설명 줄에 없음');
+  // 달라진 점: 아는 동작인데 이 난이도에서 하는 법이 달라졌으면 반복·템포 대신 그 요령을 읽는다
+  const ch = introText('hipFlexor', 'hard', 60, false, false, true);
+  ok(ch === `하프닐링 고관절 굴곡근 스트레치. 하드에서 달라진 점. ${SC.exAt('hipFlexor', 'hard').cue}.` && introText('hipFlexor', 'easy', 45, false, false, true) === '하프닐링 고관절 굴곡근 스트레치.' && introText('wallSit', 'hard', 50, true, false, true).includes('새 동작이에요'), '달라진 점의 소개: ' + ch);
+}
+// 29) 단순 구성의 뼈대·세트 상한·순서 (검토: 둘째 주부터 5·10분에서 굴곡근 스트레치와 브릿지가 빠지고 돌아오지 않았고, 30분에는 골반을 마는 드릴이 한 번도 안 나왔고,
+//     시간을 세트로만 채워 버티기·스트레칭이 일반 구성의 두 배를 넘었다)
+{
+  const users = [['5분 매일', { mins: () => 5 }], ['10분 매일', { mins: () => 10 }], ['30분 주 3회', { mins: d => (d % 2 ? 0 : 30) }], ['60분 매일', { mins: () => 60 }], ['섞어서', { mins: (d, w, R) => R.one([0, 5, 10, 30, 60]), seed: 7, rate: true, form: true }],
+    ['벽 테스트 부족', { mins: d => (d % 2 ? 0 : 30), check: () => ({ wall: 3, rot: 1, core: 1 }) }], ['66세 하드', { mins: d => (d % 2 ? 0 : 30), lv: 'hard', target: SC.targetFor(1960, 2026).t }], ['기본 비중 이지', { mins: () => 10, lv: 'easy', target: SC.TARGET }]];
+  let keep = [], caps = [], rests = [], order = [], n = 0, weeksOf = {};
+  for (const [name, u] of users) {
+    const W = follow({ target: tgt50, ...u, weeks: 16 }); weeksOf[name] = W;
+    W.forEach((wk, w) => {
+      const [s5, s10, s30, s60] = wk.sets.map(x => x.split(','));
+      if (!s5.includes('hipFlexor') || !s10.some(id => id === 'bridge' || id === 'sideAbd') || !s30.some(id => id === 'ppt' || id === 'breath9090') || s60.length !== POOL.length) keep.push(`${name} ${w + 1}주`);
+      for (const r of wk.got) { n++;
+        for (const h of r.steps) {
+          const x = SC.exAt(h.id, r.level), top = Math.min(SC.SIMPLE_SETS[h.id] || 6, EX[h.id].sides || x.variant ? 4 : 6);
+          if (h.sets > top && !u.rate) caps.push(`${name} ${h.id} ${h.sets}세트`);
+          if (h.id === 'wallSit' && h.sets > 1 && !(h.rest >= h.sec / 2)) rests.push(`${name} 벽 앉기 ${h.sets}×${h.sec} 휴식 ${h.rest}`);
+        }
+        const pos = idsOf(r).map(id => SC.POS.indexOf(EX[id].pos)), runs = pos.filter((v, i) => !i || v !== pos[i - 1]);
+        if (new Set(runs).size !== runs.length) order.push(`${name} ${idsOf(r).join()}`);
+      }
+    });
+  }
+  ok(!keep.length, `뼈대는 16주 내내: 5분에 굴곡근 스트레치, 10분에 둔근 동작, 30분에 골반 드릴(또는 벽 호흡), 60분은 10가지 모두 (어긋난 주 ${keep.length}: ${keep.slice(0, 3).join(', ')})`);
+  ok(!caps.length && n > 300, `세트 상한(${n}번의 루틴): 스트레칭 3 · 버티기와 몸 푸는 드릴 4 · 좌우 동작과 하드의 변형 4 · 그 밖 6 (넘은 것 ${caps.length}: ${caps.slice(0, 3).join(', ')})`);
+  ok(!rests.length, `벽 앉기는 세트 사이에 버티는 시간의 절반 이상을 쉰다 (어긋난 것 ${rests.length}: ${rests.slice(0, 2).join(', ')})`);
+  ok(!order.length, `어느 주의 루틴이든 같은 자세끼리 붙어 있다: 자세를 바꾸는 횟수가 가장 적다 (어긋난 것 ${order.length}: ${order.slice(0, 2).join(' / ')})`);
+  // 한 번에 하는 양: 30분 보통의 첫 루틴과 60분. 스트레칭은 한쪽 3번, 벽 앉기는 4번에 30초 쉬고, 한 동작이 8분을 넘지 않는다
+  const by = r => Object.fromEntries(r.steps.map(h => [h.id, h])), a30 = by(simple({ minutes: 30, level: 'normal', target: tgt50 })), r60 = LV.map(lv => simple({ minutes: 60, level: lv, target: tgt50 }));
+  ok(a30.hipFlexor.sets === 3 && a30.hipFlexor.sec <= 60 && a30.wallSit.sets <= 4 && a30.wallSit.rest >= 25 && a30.ppt.sets <= 4 && a30.bridge.sets <= 6, `30분 보통 첫 루틴: 굴곡근 ${a30.hipFlexor.sets}×${a30.hipFlexor.sec}초 좌우 · 벽 앉기 ${a30.wallSit.sets}×${a30.wallSit.sec}초(휴식 ${a30.wallSit.rest}초) · 골반 드릴 ${a30.ppt.sets}×${a30.ppt.sec}초 · 브릿지 ${a30.bridge.sets}×${a30.bridge.sec}초`);
+  ok(r60.every(r => r.steps.length === 10 && r.steps.every(h => SC.stepCost(h, r.level) <= 520 && h.sec <= 75 && (h.id !== 'wallSit' || h.sets * h.sec <= 240) && (h.id !== 'hipFlexor' || h.sets * h.sec <= 210))), '60분: 10가지를 한 동작 8분 40초 안에서, 벽 앉기는 모두 4분 · 굴곡근 스트레치는 한쪽 3분 30초까지 (' + r60[1].steps.map(h => h.sets + '×' + h.sec).join(' ') + ')');
+  const hb = by(simple({ minutes: 30, level: 'hard', target: tgt50 })).bridge, h60 = by(r60[2]);
+  ok(SC.exAt('bridge', 'hard').variant && hb.sets <= 4 && h60.bridge.sets <= 4 && h60.ppt.sets <= 4, `하드의 변형 동작(한 발 브릿지 · 골반 말고 한 발 떼기)은 4세트까지: 30분 ${hb.sets}×${hb.sec}초 · 60분 ${h60.bridge.sets}×${h60.bridge.sec}초`);
+  // 몸 푸는 준비 동작(캣카우)이 10분의 절반을 가져가지 않는다
+  const cc = weeksOf['기본 비중 이지'].flatMap(x => x.got).filter(r => idsOf(r).includes('catCow')).map(r => SC.stepCost(r.steps.find(h => h.id === 'catCow'), r.level) / r.est);
+  ok(cc.every(v => v <= 0.4), `10분 묶음의 캣카우는 전체의 40% 안 (가장 클 때 ${cc.length ? Math.round(Math.max(...cc) * 100) : 0}%, ${cc.length}번)`);
+  // 골반 정렬이 주목적인 동작(골반 드릴 · 벽 호흡 · 굴곡근 스트레치)의 시간: 5분에서 40% 이상, 30분에서 30% 이상 (고치기 전 4% · 25%)
+  const prim = W => { let a = 0, b = 0; for (const x of W) for (const r of x.got) for (const h of r.steps) { const t = h.sets * h.sec * (EX[h.id].sides ? 2 : 1); b += t; if (['ppt', 'breath9090', 'hipFlexor'].includes(h.id)) a += t; } return a / b; };
+  ok(prim(weeksOf['5분 매일']) >= 0.4 && prim(weeksOf['30분 주 3회']) >= 0.3, `골반 정렬이 주목적인 동작의 시간: 5분 매일 ${Math.round(prim(weeksOf['5분 매일']) * 100)}% · 30분 주 3회 ${Math.round(prim(weeksOf['30분 주 3회']) * 100)}%`);
+}
+// 30) 그 주의 루틴은 달력의 해나 설정(출생 연도)이 주중에 바뀌어도 그대로다 (검토: 수요일에 출생 연도를 넣으면 그 주의 묶음이 통째로 바뀌었고, 나이대가 넘어가는 1월 1일에도 그랬다)
+{
+  const R = lcg(4242);
+  let moved = 0, sigs = 0, year = 0, n = 0, later = 0, limit = 0;
+  for (let u = 0; u < 24; u++) {
+    const hist = [], prog = {}, birth0 = u % 3 ? null : 1990, prof0 = { birth: birth0, gender: null };
+    for (let day = '2026-09-07'; day < '2026-12-14'; day = SC.shift(day, 1)) { // 14주 동안 단순 구성으로
+      if (R.rnd() > 0.55) continue;
+      const m = R.one(SC.MINUTES), r = SC.recommend({ history: hist, prog, minutes: m, today: day, born: prof0, level: 'normal', mode: 'simple' });
+      hist.push({ date: day, t: 1e12 + hist.length, min: m, lv: 'normal', dur: m * 60, holes: r.steps.map(h => ({ ...h, d: 0, form: null, reps: null })) });
+    }
+    const wed = '2026-12-16', busy = u % 2 === 0; // 수요일에 출생 연도를 넣는다. 짝수 번 사용자는 그 주 월요일에 이미 운동을 했다
+    if (busy) { const r = SC.recommend({ history: hist, prog, minutes: 30, today: '2026-12-14', born: prof0, level: 'normal', mode: 'simple' }); hist.push({ date: '2026-12-14', t: 2e12, min: 30, lv: 'normal', dur: 1800, holes: r.steps.map(h => ({ ...h, d: 0, form: null, reps: null })) }); }
+    const prof1 = SC.setBirth(prof0, 1962, wed, busy);
+    for (const m of SC.MINUTES) {
+      const f = (born, t) => SC.recommend({ history: hist, prog, minutes: m, today: t, born, level: 'normal', mode: 'simple' });
+      const a = f(prof0, wed), b = f(prof1, wed), nx = f(prof1, '2026-12-21'), was = f(prof0, '2026-12-21'); n++;
+      if (idsOf(a).slice().sort().join() !== idsOf(b).slice().sort().join()) moved++;
+      if (busy && sig(a) !== sig(b)) sigs++;                              // 이미 운동한 주: 세트·시간까지 그대로
+      if (sig(nx) !== sig(was)) later++;                                  // 다음 주부터는 새 비중으로 (시간 배분이 달라진다)
+      if (diff(idsOf(nx).slice().sort().join(), idsOf(a).slice().sort().join()) > [1, 1, 2, 0][SC.MINUTES.indexOf(m)]) limit++; // 다음 주로 넘어갈 때도 한두 가지 한도
+    }
+    // 해가 바뀌어 나이대가 넘어가는 주(2026-12-28 ~ 2027-01-03): 1987년생은 40, 1967년생은 60이 된다
+    const prof = { birth: u % 2 ? 1987 : 1967, gender: null }, h2 = [];
+    for (let day = '2026-09-07'; day < '2026-12-28'; day = SC.shift(day, 1)) { if (R.rnd() > 0.6) continue; const m = R.one(SC.MINUTES), r = SC.recommend({ history: h2, minutes: m, today: day, born: prof, mode: 'simple' }); h2.push({ date: day, min: m, holes: r.steps.map(h => ({ ...h, d: 0 })) }); }
+    for (const m of SC.MINUTES) if (sig(SC.recommend({ history: h2, minutes: m, today: '2026-12-31', born: prof, mode: 'simple' })) !== sig(SC.recommend({ history: h2, minutes: m, today: '2027-01-01', born: prof, mode: 'simple' }))) year++;
+  }
+  ok(moved === 0 && sigs === 0, `수요일에 출생 연도를 넣어도 그 주의 동작은 그대로 (${n}가지 가운데 달라진 것 ${moved}), 이미 운동한 주는 세트·시간까지 그대로 (달라진 것 ${sigs})`);
+  ok(later > 0 && limit === 0, `고친 출생 연도는 다음 주 월요일부터 시간 배분에 반영 (${later}가지에서 달라짐), 그때도 동작은 한두 가지 한도 안`);
+  ok(year === 0, '해가 바뀌어 나이대가 넘어가는 주: 12월 31일과 1월 1일의 루틴이 같다 (그 주 월요일의 나이로 센다)');
+  // bornAt · setBirth: 고친 값은 정해 둔 월요일부터, 지난 주들은 그때의 값
+  const p0 = { birth: null, gender: 'f' }, p1 = SC.setBirth(p0, 1976, '2026-12-16', true), p2 = SC.setBirth(p0, 1976, '2026-12-16', false), p3 = SC.setBirth(p1, 1975, '2026-12-17', true), p4 = SC.setBirth(p3, 1960, '2027-03-03', true);
+  ok(p1.birth === 1976 && p1.gender === 'f' && JSON.stringify(p1.ch) === '[{"until":"2026-12-21","birth":null}]' && SC.bornAt(p1, '2026-12-14') === null && SC.bornAt(p1, '2026-12-21') === 1976 && p0.ch === undefined, '이번 주에 운동을 했으면 다음 주 월요일부터 새 출생 연도');
+  ok(JSON.stringify(p2.ch) === '[{"until":"2026-12-14","birth":null}]' && SC.bornAt(p2, '2026-12-14') === 1976 && SC.bornAt(p2, '2026-12-07') === null, '아직 안 했으면 이번 주 월요일부터 (지난 주들은 그때의 값 그대로)');
+  ok(p3.birth === 1975 && JSON.stringify(p3.ch) === JSON.stringify(p1.ch) && SC.bornAt(p3, '2026-12-14') === null && SC.bornAt(p3, '2026-12-21') === 1975, '같은 주에 다시 고치면 자취는 그대로 하나 (그 주 월요일에 쓰던 값)');
+  ok(p4.ch.length === 2 && SC.bornAt(p4, '2026-12-14') === null && SC.bornAt(p4, '2027-02-22') === 1975 && SC.bornAt(p4, '2027-03-01') === 1975 && SC.bornAt(p4, '2027-03-08') === 1960 && SC.setBirth(p4, 1960, '2027-05-05', true).ch.length === 2, '여러 번 고쳐도 주마다 그때의 값, 같은 값으로 고치면 자취가 늘지 않음');
+  ok(SC.bornAt(1976, '2026-12-14') === 1976 && SC.bornAt(null, '2026-12-14') === null && SC.bornAt({ birth: 1976 }, '2020-01-06') === 1976 && SC.bornAt({ birth: 1976, ch: 'x' }, '2020-01-06') === 1976, '출생 연도 숫자만 줘도, 자취가 없거나 모양이 틀려도 그 값');
+  // born을 주면 target은 쓰지 않는다. born이 없으면 지금까지처럼 target 하나로
+  ok(sig(simple({ minutes: 30, born: 1976, target: SC.TARGET })) === sig(simple({ minutes: 30, target: tgt50 })) && sig(simple({ minutes: 30, born: { birth: null } })) === sig(simple({ minutes: 30 })), 'born(출생 연도)을 주면 그 주 월요일의 나이로 비중을 정한다');
+}
+// 31) 힘들다고 한 동작이 많으면 실제로 덜 움직인다 (검토: 모든 동작을 다섯 번 '힘듦'으로 골라도 움직이는 시간이 2%밖에 안 줄었고, 안 줄어든 동작에도 '시간을 줄였어요'라고 적었다)
+{
+  for (const [min, lv] of [[30, 'normal'], [60, 'easy'], [10, 'hard']]) {
+    const base = simple({ minutes: min, level: lv, target: tgt50 }), ids = idsOf(base), all = f => Object.fromEntries(ids.map(id => [id, f]));
+    const hard = simple({ minutes: min, level: lv, target: tgt50, prog: all(0.6) }), mid = simple({ minutes: min, level: lv, target: tgt50, prog: all(0.81) });
+    const restSum = r => r.steps.reduce((s, h) => s + (h.sets - 1) * SC.restIn(h, lv), 0);
+    ok(hard.work <= base.work * 0.85 && mid.work < base.work && hard.work <= mid.work && restSum(hard) > restSum(base) && hard.rest > base.rest && Math.abs(hard.est - min * 60) <= min * 60 * 0.03, `${min}분 ${lv}: 모두 '힘듦' 두 번 → 움직이는 시간 ${base.work}초 → ${mid.work}초, 다섯 번 → ${hard.work}초 (세트 사이 ${base.rest}초 → ${hard.rest}초, 전체 시간은 ±3% 그대로)`);
+    ok(hard.reasons.some(x => /힘들었던 동작이 많아 세트 사이에 \d+초씩 더 쉬어요/.test(x)) && !base.reasons.some(x => /더 쉬어요/.test(x)), `${min}분 ${lv}: 이유에 쉬는 시간을 늘렸다고 적음`);
+    // '시간을 줄였어요 · 늘렸어요'는 그 동작의 움직이는 시간이 실제로 달라졌을 때만
+    const work = (r, id) => { const h = r.steps.find(x => x.id === id); return h.sets * h.sec * (EX[id].sides ? 2 : 1); }, nameOf = id => SC.exAt(id, lv).name;
+    let lies = [];
+    for (const r of [hard, mid, simple({ minutes: min, level: lv, target: tgt50, prog: all(1.21) }), simple({ minutes: min, level: lv, target: tgt50, prog: { [ids[0]]: 0.81, [ids[1]]: 1.21 } })])
+      for (const id of ids) { const said = r.reasons.find(x => x.startsWith(nameOf(id) + ': 지난 체감')); if (said && (/줄였/.test(said) ? work(r, id) >= work(base, id) : work(r, id) <= work(base, id))) lies.push(said); }
+    ok(!lies.length, `${min}분 ${lv}: '시간을 줄였어요·늘렸어요'는 실제로 달라진 동작에만 (어긋난 것 ${lies.length}: ${lies[0] || ''})`);
+  }
+  ok(simple({ minutes: 30, prog: { bridge: 0.6 } }).rest === 15 && simple({ minutes: 30, level: 'normal', prog: { bridge: 0.6, hipIR: 0.6, ppt: 0.6, wallSit: 0.6, hipFlexor: 0.9 } }).rest > 10, '한두 동작만 힘들면 그 동작의 몫만 줄이고 쉬는 시간은 그대로, 묶음의 평균 배율이 0.85 이하일 때만 더 쉰다');
 }
 process.exit(fail ? 1 : 0);
