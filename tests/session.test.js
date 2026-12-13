@@ -176,7 +176,7 @@ for (const lv of LV) {
   ok(SC.holdSec('hipFlexor', 'hard') === 60 && SC.holdSec('hipFlexor', 'hard', 0.81) < 60, '고관절 스트레치 하드 60초, 체감 배율도 함께 적용');
   // 반복 수 = 세트 시간 ÷ 템포
   ok(SC.repsIn('bridge', 'normal', 45) === 6 && SC.repsIn('hip9090', 'normal', 50) === 10 && SC.repsIn('plank', 'normal', 45) === null, '반복 수 계산 (브릿지 45초 6회, 90/90 전환 50초 10회)');
-  ok(SC.repText('bridge', 'hard', 50) === '좌우 번갈아 5회 · 위에서 2초, 4초에 내리기' && SC.repText('plank', 'normal', 45) === '45초 유지' && SC.repText('bridge', 'easy', 40) === '9회 · 정점에서 1초' && SC.repText('bridge', 'easy', 60) === '13회 · 정점에서 1초' && SC.repText('wallSit', 'easy', 50) === '50초 유지, 숨은 계속' && SC.repText('hip9090', 'easy', 45) === '좌우 번갈아 20회', '반복 안내 문구 (이지의 횟수 = 안내 그림이 그 시간에 하는 횟수)');
+  ok(SC.repText('bridge', 'hard', 50) === '좌우 번갈아 5회 · 위에서 2초, 4초에 내리기' && SC.repText('plank', 'normal', 45) === '45초 유지' && SC.repText('bridge', 'easy', 40) === '9회 · 정점에서 1초' && SC.repText('bridge', 'easy', 60) === '13회 · 정점에서 1초' && SC.repText('wallSit', 'easy', 50) === '50초 유지, 숨은 계속' && SC.repText('hip9090', 'easy', 45) === '좌우 번갈아 10회', '반복 안내 문구 (이지의 횟수 = 안내 그림이 그 시간에 하는 횟수)');
 }
 // 17) 시간 배분(v6.1): 추천대로 계속 하면 목적별 실제 시간 비중이 목표 비중 가까이로 간다.
 //     고치기 전에는 30분 보통 주 4회(76년생)가 31/48/21 (목표 35/35/30), 매일 60분이 28/38/35 (목표 40/35/25)였고
