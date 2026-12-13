@@ -479,7 +479,8 @@
    *     상한에 걸려 제 몫을 못 채우는 동작의 시간은 여유가 있는 동작들이 제 몫에 비례해 나눠 갖는다(simple 안의 share). 그것이 이 구성의 뜻이다:
    *     스트레칭·버티기·드릴은 권장량에서 멈추고, 남는 시간은 반복 동작이 채운다
    *  ② 그렇게 해도 고른 시간을 못 채우면(묶음에 상한이 낮은 동작이 많거나 체감 배율이 낮을 때) 반복 동작의 한 세트를 75초까지: 세트를 더 늘리기 전에 한 세트의 시간부터
-   *  ③ 그래도 못 채우면 세트 상한을 하나, 둘 올린다  ④ 마지막으로(체감 배율이 모두 바닥일 때) 버티기도 75초까지 */
+   *  ③ 그래도 못 채우면 세트 상한을 하나, 둘 올린다  ④ 마지막으로(체감 배율이 모두 바닥일 때) 버티기도 75초까지
+   *  세 난이도는 같은 단계를 쓴다(밀도 순서). 다만 ③ ④까지 간 것이 높은 난이도 때문이면, ① ②에서 이미 시간이 맞은 아래 난이도는 그 결과를 둔다(v7.2: simple 안의 within) */
   const LONG = [[6, 2], [6, 1], [7, 1], [8, 1], [8, 0]]; // [세트 상한(6 = 동작별 상한 그대로, 7 · 8 = 하나 · 둘 더), 한 세트 상한을 얼마나 지키는가(2 모두 · 1 버티기만 · 0 안 지킴)]
   const longest = (id, lv, prog, bound) => { const b = holdSec(id, lv, prog), rep = !!exAt(id, lv).tp; return Math.min(maxSec(id, lv), bound > 1 && rep ? Math.round(b * 1.5 / 5) * 5 : bound && !rep ? b + 10 : 75); };
   const setCap = (id, lv, cap) => Math.min(SIMPLE_SETS[id] || 6, EX[id].sides || exAt(id, lv).variant ? 4 : 6) + cap - 6;
@@ -531,13 +532,27 @@
       };
       // 힘들다고 한 동작이 많을 때(ease > 0)는 한 세트를 늘리기 전에 쉬는 시간부터 더 늘려 본다(20초 더까지): 줄인 한 세트가 다시 길어지지 않게
       const tries = (ease ? [0, 5, 10, 15, 20].map(x => [6, 2, ease + x]) : [[6, 2, 0]]).concat(LONG.slice(1).map(([cap, bound]) => [cap, bound, ease]));
-      let all = null, used = ease;
+      // 세 난이도는 같은 단계로 함께 넘어간다(밀도 순서 때문에). 다만 세트 상한을 올리는 단계(③ ④)까지 간 것이 높은 난이도 때문이면 아래 난이도는 상한 안의 결과를 둔다 (v7.2 검토):
+      //   정적 스트레칭의 60초 상한 뒤로 하드가 제 상한 안에서 시간을 못 채우는 일이 늘었고, 그때마다 스트레칭이 60초를 넘지 않던 이지 · 보통까지 스트레칭 4세트 · 드릴 5세트가 됐다.
+      //   within = 난이도별로, 세트 상한 안에서(① ②, 쉬는 시간은 마지막 단계와 같은 값) 시간이 맞은 첫 결과. 높은 난이도가 몫을 나눌 수 없어 그 단계를 건너뛸 때도 아래 난이도는 짜 본다
+      //   아래 난이도부터 이어진 데까지만 바꾸고, 그렇게 섞어도 밀도 순서(이지 < 보통 < 하드)가 지켜질 때만 쓴다. 아니면 전처럼 함께 넘어간 결과 그대로
+      const LK = SC.LEVEL_KEYS, fits = (x, l) => Math.abs(goal - totalOf(x, l)) <= goal * 0.03, within = {};
+      let all = null, used = ease, capUsed = 6;
       tries.some(([cap, bound, e], q) => {
-        const F = {}; for (const l of SC.LEVEL_KEYS) F[l] = share(l, cap, bound, e);
-        if (q < tries.length - 1 && SC.LEVEL_KEYS.some(l => !F[l])) return false;
-        all = spread(ordered, l => F[l] || wts, pg, minutes, 'hard', cap, fitLong(bound, e), tune); used = e;
-        return SC.LEVEL_KEYS.every(l => Math.abs(goal - totalOf(all[l], l)) <= goal * 0.03);
+        const F = {}; for (const l of LK) F[l] = share(l, cap, bound, e);
+        const gap = q < tries.length - 1 ? LK.findIndex(l => !F[l]) : -1, top = gap < 0 ? LK.length : gap; // 몫을 나눌 수 있는 난이도까지 (마지막 단계는 모두)
+        if (!top || (top < LK.length && (cap > 6 || e !== ease))) return false;
+        const got = spread(ordered, l => F[l] || wts, pg, minutes, LK[top - 1], cap, fitLong(bound, e), tune);
+        if (cap === 6 && e === ease) for (const l of LK.slice(0, top)) if (!within[l] && fits(got[l], l)) within[l] = got[l];
+        if (top < LK.length) return false;
+        all = got; used = e; capUsed = cap;
+        return LK.every(l => fits(all[l], l));
       });
+      if (capUsed > 6) {
+        const mix = { ...all }; let k = 0;
+        while (k < LK.length && within[LK[k]]) { mix[LK[k]] = within[LK[k]]; k++; }
+        if (k && LK.every((l, i) => !i || density(mix[l], l) > density(mix[LK[i - 1]], LK[i - 1]) + 1e-9)) all = mix;
+      }
       // 마무리: ±3% 안이라도 5초 조정 몇 번으로 고른 시간에 더 가까이 (60분 루틴이 61분으로 적히지 않게). 난이도별 밀도 순서가 흐트러지면 하지 않는다
       const near = l => {
         const c = all[l].map(x => ({ ...x }));
@@ -659,6 +674,9 @@
     return s;
   }
   const keepUp = (s, today) => { s.up = today; return s; };
+  // 설정에서 동작 구성을 직접 고를 때, 그것을 '그대로'로 적을 것인가(앱이 keepUp을 부른다): 하드에서 일반 → 단순으로 돌아올 때만. '일반 구성으로 넓혀 볼까요?'를 4주 동안 묻지 않게.
+  //   이지 · 보통에서는 적지 않는다(v7.2 검토): 그 표시(S.up) 하나가 난이도 알림까지 막아서, 일반을 눌러 보고 돌아오기만 해도 답한 적 없는 '보통으로 올려 볼까요?'가 4주 동안 사라졌다
+  const backToSimple = (s, mode) => okMode(s.mode) === 'full' && okMode(mode) === 'simple' && okLevel(s.level) === 'hard';
   // 알림의 글: head 굵은 한 줄 · ask 묻는 말 · more 올리면 함께 달라지는 것 · yes · no 버튼. mode = 지금 동작 구성
   function upText(o, mode) {
     const head = okMode(mode) === 'simple' ? '기본 동작이 쉬워졌어요' : '지금 동작이 쉬워졌어요', more = '쉬움으로 늘어난 시간은 처음으로 돌려요', no = '그대로';
@@ -667,6 +685,7 @@
     return { head, ask: `${n}${josa(n, '으로', '로')} 올려 볼까요?`, more, yes: '올리기', no };
   }
   Object.assign(SC, { PROG_TOP, UP, levelUp, takeUp, keepUp, upText, entryMode });
+  Object.assign(SC, { backToSimple });
 
   /* ---------- 새 동작 (자세 익히기) ----------
    * 그 동작을 끝까지 한 적이 NEW_N번(2번) 미만이면 '새 동작'이다. 루틴에 표시하고, 시작 전에 미리 익힐 수 있고, 운동 중에는 준비 시간이 길다:
@@ -727,20 +746,25 @@
   /* ---------- 화면의 문구 (v7.2 화면 간결화. 글자만 만든다: 어디에 보여 줄지는 app.js) ----------
    * 배율(×) · 퍼센트 같은 엔진의 숫자를 화면에 그대로 내지 않고 말로 적는다 */
   // 루틴 한 줄의 분량: 한 가지 단위로만 적는다 (전에는 '6세트 × 75초'와 '좌우 번갈아 10회' 두 줄이 서로 다른 단위였다)
-  //   횟수로 하는 동작(템포가 있는 동작) '6세트 · 한 세트 10회' · 좌우로 하면 '좌우 4세트 · 한쪽 8회'
+  //   횟수로 하는 동작(템포가 있는 동작) '6세트 · 한 세트 10회' · 좌우로 하면 '좌우 4번 · 한쪽 8회'
   //   시간으로 하는 동작 '4세트 · 50초씩' · 좌우로 하는 스트레칭·버티기 '좌우 3번 · 65초씩'
   //   횟수는 그 세트 시간에 템포대로 끝까지 마칠 수 있는 수(SC.repsIn). 세트 사이 휴식이 그 난이도의 값과 다른 동작(h.rest)은 그 초를 덧붙인다
-  function qtyText(h, lv) {
+  //   (v7.2 검토) 좌우로 하는 동작은 횟수로 하든 시간으로 하든 '좌우 N번'으로 센다: 한 목록에 '좌우 2세트'와 '좌우 2번'이 섞여 나오지 않게.
+  //   본문(qtyMain)과 휴식(qtyRest)을 따로도 준다: 루틴 시트는 휴식을 다음 줄에 적는다('4세트 · 65초씩 ·' 뒤에서 줄이 갈려 가운뎃점이 매달리지 않게)
+  function qtyMain(h, lv) {
     const side = !!EX[h.id].sides, n = SC.repsIn(h.id, lv, h.sec), many = h.sets > 1;
-    const q = n ? (many ? `${side ? '좌우 ' : ''}${h.sets}세트 · ${side ? '한쪽' : '한 세트'} ${n}회` : side ? `좌우 ${n}회씩` : `${n}회`)
+    return n ? (many ? (side ? `좌우 ${h.sets}번 · 한쪽 ${n}회` : `${h.sets}세트 · 한 세트 ${n}회`) : side ? `좌우 ${n}회씩` : `${n}회`)
       : side ? (many ? `좌우 ${h.sets}번 · ${h.sec}초씩` : `좌우 ${h.sec}초씩`) : many ? `${h.sets}세트 · ${h.sec}초씩` : `${h.sec}초`;
-    return q + (h.rest && many ? ` · 휴식 ${h.rest}초` : '');
   }
+  const qtyRest = h => (h.rest && h.sets > 1 ? `휴식 ${h.rest}초` : '');
+  const qtyText = (h, lv) => [qtyMain(h, lv), qtyRest(h)].filter(Boolean).join(' · ');
   // 조사 고르기: 앞말의 마지막 한글에 받침이 있으면 a(을 · 과), 없으면 b(를 · 와). 괄호나 영문으로 끝나는 이름은 그 앞의 마지막 한글을 본다
   const josa = (w, a, b) => { const m = String(w).match(/[가-힣](?=[^가-힣]*$)/); return m && (m[0].charCodeAt(0) - 0xAC00) % 28 === 0 ? b : a; };
-  // 결과 화면의 한 문장: 방금 고른 체감으로 다음 시간이 달라진 동작. changes = [[동작 이름, 전 배율, 새 배율]] → '다음엔 브릿지를 조금 길게 해요'
-  //   동작 이름은 두 가지까지만 적는다: 한쪽(길게 또는 짧게)뿐이면 두 가지, 양쪽이 다 있으면 한 가지씩. 나머지는 '등 N가지'. 달라진 것이 없으면 ''
+  // 결과 화면의 한 문장: 방금 고른 체감으로 다음 시간이 달라진 동작. changes = [[동작 이름, 전 배율, 새 배율]] → '다음엔 브릿지 한 세트를 조금 길게 해요'
+  //   동작 이름은 두 가지까지만 적는다: 한쪽(길게 또는 짧게)뿐이면 두 가지, 양쪽이 다 있으면 한 가지씩. 나머지는 '등 N가지는'. 달라진 것이 없으면 ''
   //   짧아진 동작이 모두 '못 끝냄'만큼(15% 넘게) 줄었으면 '더 짧게' (체감 버튼의 글과 같은 말)
+  //   '한 세트를'이라고 짚는다(v7.2 검토): 체감은 한 세트의 길이를 바꾸고, 그만큼 세트 수가 줄어 전체는 그대로일 수 있다. 루틴 시트의 '한 세트 9회'와 같은 말이다.
+  //   무엇을 넘길지는 seenChanges가 고른다: 다음 루틴에서 그 동작의 한 세트가 실제로 달라질 때만 적는다
   function adjustText(changes) {
     const ch = (changes || []).filter(c => c && c[1] > 0 && c[2] > 0 && c[2] !== c[1]), up = ch.filter(c => c[2] > c[1]), dn = ch.filter(c => c[2] < c[1]);
     const max = up.length && dn.length ? 1 : 2;
@@ -748,14 +772,34 @@
       if (!list.length) return '';
       const names = list.slice(0, max).map(c => c[0]), last = names[names.length - 1];
       const head = names.length === 2 ? names[0] + josa(names[0], '과', '와') + ' ' + last : last;
-      return (list.length > names.length ? `${head} 등 ${list.length}가지를` : head + josa(last, '을', '를')) + ' ' + word;
+      return (list.length > names.length ? `${head} 등 ${list.length}가지는` : head) + ' 한 세트를 ' + word;
     };
     const parts = [part(up, '조금 길게'), part(dn, dn.every(c => c[2] / c[1] <= 0.86) ? '더 짧게' : '조금 짧게')].filter(Boolean);
     return parts.length ? `다음엔 ${parts.join(', ')} 해요` : '';
   }
+  // 방금 고른 체감으로 '다음 루틴에서 실제로 달라지는' 동작만 고른다 (v7.2 검토: 배율이 바뀌었다고 모두 적었더니, 다음 날 루틴이 그대로인 동작에도
+  //   '조금 길게 해요'라고 했다. 정적 스트레칭은 60초 상한에 닿아 있고, 단순 구성은 몫을 나누다 보면 그대로일 때가 많다)
+  //   inp 방금 한 루틴을 짤 때 넘긴 것(SC.recInput: 그 운동을 기록에 넣기 전의 기록 · 시작한 날 · 고른 시간 · 난이도 · 구성) / before · after 체감 배율(운동 전 · 후)
+  //   같은 입력의 루틴을 전 · 후 배율로 한 번씩 짜서(동작은 같다: 고르는 데 배율은 쓰지 않는다), 그 동작의 한 세트 분량 — 루틴 시트에 적는 값:
+  //   횟수로 하는 동작은 회(SC.repsIn), 그 밖에는 초 — 이 배율이 움직인 쪽으로 달라진 것만 남긴다. 휴식만 달라진 동작 · 세트 수만 달라진 동작은 적지 않는다
+  //   돌려주는 값 [[동작 id, 전 배율, 새 배율]] (루틴 순서대로, 같은 동작은 한 번만)
+  function seenChanges(inp, before, after) {
+    const p0 = before || {}, p1 = after || {}, a = recommend({ ...inp, prog: p0 }), b = recommend({ ...inp, prog: p1 }), out = [];
+    const unit = (h, lv) => SC.repsIn(h.id, lv, h.sec) || h.sec;
+    for (const x of a.steps) {
+      const p = p0[x.id] || 1, q = p1[x.id] || 1, y = b.steps.find(h => h.id === x.id);
+      if (p === q || !y || out.some(c => c[0] === x.id)) continue;
+      if (Math.sign(unit(y, b.level) - unit(x, a.level)) === Math.sign(q - p)) out.push([x.id, p, q]);
+    }
+    return out;
+  }
   // 난이도 설명 줄의 바로 투어 성장: 배율 숫자(golf.js의 LVMUL: 이지 0.85 · 보통 1 · 하드 1.15) 대신 말로. 보통(1배)은 적지 않는다
   const growText = mul => (mul < 1 ? '투어 성장은 조금 천천히' : mul > 1 ? '투어 성장은 조금 빨리' : '');
   Object.assign(SC, { qtyText, josa, adjustText, growText });
+  // 홈 그림 줄에만 쓰는 이름(v7.2 검토): 칸(96px)의 두 줄에 안 들어가는 이름은 data.js에 짧은 이름(short)을 적어 둔다 — 다른 화면의 이름은 그대로다.
+  //   변형 동작은 제 short만 쓴다(기본 동작의 것을 물려받지 않는다: 이름이 다른 동작이다)
+  const stripName = (id, lv) => { const x = exAt(id, lv), s = x.variant && x.short === EX[id].short ? '' : x.short; return s || x.name; };
+  Object.assign(SC, { qtyMain, qtyRest, seenChanges, stripName });
   Object.assign(SC, { SEC_MAX, isStretch, maxSec });
 
   /* 단계별 보기의 자료와 문구 (화면 없이 시험할 수 있게 여기에 둔다. 그리기와 누르기는 app.js) */
@@ -1004,19 +1048,23 @@
    * 그 뒤의 운동은 끝낸 시각(e.t)으로 센다: 내보낸 날 그 전에 한 운동은 백업에 들어 있고, 그 뒤에 한 운동은 들어 있지 않다 */
   const BK = { days: 30, works: 20 };
   const dayOf = ms => { const x = new Date(ms); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  // 백업한 때로 믿을 수 있는 값(ms). 없거나 모양이 틀리면 0. 앞날로 적혀 있어도 0(v7.2 검토): 기기 시계가 틀린 채 내보냈거나 손으로 고친 저장본이면
+  //   '백업한 지 N일'이 영영 차지 않아 알림이 뜨지 않았다 → 없는 것으로 치고 다시 내보내게 한다(내보내면 그때의 시각으로 고쳐진다)
+  const bkAt = (s, now) => (s && isNum(s.bk, 1, 1e14) && s.bk <= now ? s.bk : 0);
   // 돌려주는 값: null(알릴 것 없음) · { never: true, works 운동 횟수 }(한 번도 안 함) · { days 마지막 백업 뒤 며칠, works 그 뒤의 운동 횟수 }
   //   now 지금(ms) / did(e) 운동한 것으로 치는 기록인가 (앱은 바로 투어와 같은 기준을 넘긴다. 안 주면 끝낸 동작이 하나라도 있는 기록)
   function backupDue(s, now, did = e => e.holes.some(h => h.d < 2)) {
     if (!s || s.demo || !Array.isArray(s.history)) return null;
-    const list = s.history.filter(did), bk = isNum(s.bk, 1, 1e14) ? s.bk : 0;
+    const list = s.history.filter(did), bk = bkAt(s, now);
     if (!bk) return list.length >= BK.works ? { never: true, works: list.length } : null;
     const d = days(dayOf(bk), dayOf(now)), works = list.filter(e => (e.t || 0) > bk).length;
     return d >= BK.days || (works >= BK.works && d >= 1) ? { days: d, works } : null;
   }
   const backupText = b => (!b ? '' : b.never ? '아직 백업한 적이 없어요' : `백업한 지 ${b.days}일`);
-  // 두 탭이 저마다 적어 둔 값 합치기: 백업한 때와 '그대로'를 고른 날은 어느 탭에서 했든 나중 것이 맞다
-  const laterMarks = (mine, theirs) => ({ bk: Math.max(isNum(mine.bk, 1, 1e14) ? mine.bk : 0, isNum(theirs.bk, 1, 1e14) ? theirs.bk : 0), up: [mine.up, theirs.up].filter(okDate).sort().pop() || '' });
+  // 두 탭이 저마다 적어 둔 값 합치기: 백업한 때와 '그대로'를 고른 날은 어느 탭에서 했든 나중 것이 맞다. now(ms)를 주면 그보다 앞날인 값은 버린다(틀린 시계로 적힌 값이 이기지 않게)
+  const laterMarks = (mine, theirs, now = 1e14) => ({ bk: Math.max(bkAt(mine, now), bkAt(theirs, now)), up: [mine.up, theirs.up].filter(d => okDate(d) && (now >= 1e14 || d <= dayOf(now))).sort().pop() || '' });
   Object.assign(SC, { BK, backupDue, backupText, laterMarks });
+  Object.assign(SC, { bkAt });
 
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,

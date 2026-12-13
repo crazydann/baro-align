@@ -741,6 +741,23 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .bkn u{color:var(--vial);font-weight:700;text-underline-offset:3px}
 .bkn:disabled{cursor:default}
 @media (prefers-reduced-motion:reduce){.fold2 summary::after{transition:none}}
+/* v7.2 검토 반영 */
+/* 새 동작이 있는 날의 홈 카드(.rec.lrn): 미리 익히기 줄이 하나 더 있어 시작이 탭 바에 가렸다 → 그날만 카메라 코치의 작은 설명을 빼고(스위치의 설명으로는 읽힌다) 사이를 조금씩 좁힌다 */
+.today .rec.lrn{padding-top:12px}
+.rec.lrn .camset small{display:none}
+.rec.lrn .strip{margin-top:8px;padding-bottom:2px}
+.rec.lrn button.xtra{margin-top:6px;min-height:44px}
+.rec.lrn .camset{margin-top:6px;padding-top:8px}
+.rec.lrn .go2{margin-top:10px}
+/* 좁은 화면(350px 아래): 변화 칩을 숫자 아래 줄로. 옆에 두면 수평계가 75px까지 줄어 눈금이 안 보인다 */
+@media (max-width:350px){.lvn>span{flex-direction:column;align-items:flex-start;gap:2px}.lvn b{line-height:1}}
+/* 루틴 시트: 접힌 줄을 펼칠 때 안쪽을 보여 줄 자리는 붙어 있는 시작 버튼(위 12 + 버튼 56 + 아래 24px, 여유 4px)을 뺀 곳이다 */
+.sheet{scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+/* 기록 탭 정렬 지수 카드: 수평계의 뜻 한 줄 (작은 수평계 + 방울의 자리가 뜻하는 것) */
+.tilt{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px;line-height:1.4;color:var(--soft)}
+.tilt .level{flex:none;width:104px;margin:0}
+.tilt span{min-width:0;word-break:keep-all}
+.tilt b{display:block;font-size:14px;color:var(--ink)}
 /* v7 캐릭터 그림: 막대 그림(svg.pose)이 있던 자리에 놓이는 캔버스. 상자 크기는 여기서 정하고, 그림 쪽이 그 크기에 맞춰 그린다
    작은 그림은 막대 그림과 같은 200:130. 큰 그림은 그 운동에 맞는 비율(--ar)로, 운동 안내에서는 화면 높이의 44%까지 */
 canvas.pose{display:block;aspect-ratio:200/130}

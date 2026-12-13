@@ -239,5 +239,21 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   ok(SC.backupText(null) === '' && !/[×%]/.test(SC.backupText({ days: 31, works: 3 }) + SC.backupText({ never: true })), '알릴 것이 없으면 빈 글자');
 }
 
+/* ---------- 23) 백업한 때가 앞날로 적혀 있으면 없는 것으로 (검토: 기기 시계가 틀린 채 내보냈거나 손으로 고친 저장본이면 알림이 영영 뜨지 않았다) ---------- */
+{
+  const did = e => Gf.ballsFor(e) > 0, day0 = '2026-10-01', now = Date.parse('2026-10-26T09:00:00');
+  const mk = (n, extra) => Object.assign(SC.fresh(), { history: Array.from({ length: n }, (_, i) => { const d = SC.shift(day0, i); return SC.makeEntry(d, rec, resOk.map(r => ({ d: r.d, form: null, reps: null })), 1800, Date.parse(d + 'T08:00:00'), false); }) }, extra);
+  const far = Date.parse('2100-01-01T00:00:00'), soon = now + 2 * 864e5;
+  ok(SC.bkAt({ bk: now - 1 }, now) === now - 1 && SC.bkAt({ bk: now }, now) === now && SC.bkAt({ bk: now + 1 }, now) === 0 && SC.bkAt({ bk: far }, now) === 0 && SC.bkAt({ bk: 'x' }, now) === 0 && SC.bkAt({}, now) === 0 && SC.bkAt(null, now) === 0, '백업한 때로 믿는 값(SC.bkAt): 지금까지의 시각만. 앞날 · 엉뚱한 값 · 없음은 0');
+  ok(same(SC.backupDue(mk(25, { bk: far }), now, did), { never: true, works: 25 }) && same(SC.backupDue(mk(25, { bk: soon }), now, did), { never: true, works: 25 }) && SC.backupDue(mk(19, { bk: far }), now, did) === null, '앞날(2100년 · 이틀 뒤)로 적힌 백업: 한 번도 안 한 것으로 치고 운동 20번째부터 알린다 (전에는 영영 조용했다)');
+  ok(same(SC.backupDue(mk(25, { bk: far }), now + 400 * 864e5, did), { never: true, works: 25 }) && SC.backupDue(mk(25, { bk: now - 3600e3 }), now, did) === null, '1년 뒤에도 마찬가지 / 한 시간 전에 내보낸 백업은 그대로 조용');
+  // 저장본을 읽을 때는 지금이 몇 시인지 모른다: 앞날 값도 그대로 읽고, 쓰는 쪽(알림 · 설정의 줄 · 두 탭 합치기)이 지금과 견준다
+  ok(SC.readState({ v: 3, history: [], bk: far }, Gf.clean).state.bk === far, '읽을 때는 그대로 둔다(판단은 지금 시각을 아는 쪽이)');
+  const L = SC.laterMarks;
+  ok(same(L({ bk: now - 5, up: '2026-10-20' }, { bk: far, up: '2027-01-01' }, now), { bk: now - 5, up: '2026-10-20' }) && same(L({ bk: far, up: '2027-01-01' }, { bk: 0, up: '' }, now), { bk: 0, up: '' }) && same(L({ bk: now - 5, up: '2026-10-26' }, { bk: now - 9, up: '2026-10-01' }, now), { bk: now - 5, up: '2026-10-26' }),
+    '두 탭 합치기에 지금 시각을 주면: 앞날로 적힌 백업한 때 · 그대로를 고른 날은 버리고 나머지 가운데 나중 것');
+  ok(same(L({ bk: 5, up: '2026-12-01' }, { bk: far, up: '2027-01-01' }), { bk: far, up: '2027-01-01' }), '지금 시각을 안 주면 전과 같다(나중 것)');
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
 process.exit(fail ? 1 : 0);
