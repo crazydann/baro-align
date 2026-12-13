@@ -132,7 +132,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
       if (!(up(at('ppt', 'easy', g, 1, false, 0).J, 'hip') - up(b, 'hip') > 4)) bad.push(`ppt/${g} 실수 hipLift: 엉덩이가 뜨지 않음`);
       // 골반 말고 한 발 떼기: 허리는 처음부터 끝까지 바닥에(끝 자세의 허리 그대로), 가까운 발이 떠서 무릎·고관절 90도, 먼 발은 바닥. 홀수 번에는 먼 발
       const M = at('ppt', 'hard', g, 0).M, h0 = at('ppt', 'hard', g, 0).J, h1 = at('ppt', 'hard', g, 1).J, hs = at('ppt', 'hard', g, 1, true).J;
-      if (!(M.alt && dist(h0.w, b.w) < 1e-6 && dist(h1.w, b.w) < 1e-6 && dist(h0.an, b.an) < 0.6 && near(dir(h1.hip, h1.k), 90) < 3 && near(dir(h1.k, h1.an), 0) < 3 && up(h1, 'an') > 25 * R.s && Math.abs(up(h1, 'an2') - R.h.ank) < 1e-6 && dist(hs.an2, h1.an) < 1e-6 && dist(hs.an, h1.an2) < 1e-6)) bad.push(`ppt/hard/${g}`);
+      if (!(M.alt && _.arrowsOf(M, false).length === 1 && _.arrowsOf(M, true).length === 1 && dist(h0.w, b.w) < 1e-6 && dist(h1.w, b.w) < 1e-6 && dist(h0.an, b.an) < 0.6 && near(dir(h1.hip, h1.k), 90) < 3 && near(dir(h1.k, h1.an), 0) < 3 && up(h1, 'an') > 25 * R.s && Math.abs(up(h1, 'an2') - R.h.ank) < 1e-6 && dist(hs.an2, h1.an) < 1e-6 && dist(hs.an, h1.an2) < 1e-6)) bad.push(`ppt/hard/${g}`);
       if (!(up(at('ppt', 'hard', g, 1, false, 0).J, 'w') - up(h1, 'w') > 2)) bad.push(`ppt/hard/${g} 실수 arch`);
     }
     { // 90/90 벽 호흡: 벽이 있고, 발바닥이 벽에 닿고(발목에서 발바닥까지 3.4), 허벅지는 곧게 위·정강이는 바닥과 나란히. 내쉬면 골반이 말리고 뒤꿈치가 벽을 살짝(2.5 안쪽) 끌어내림
