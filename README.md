@@ -37,7 +37,14 @@ node tests/session.test.js   # 추천 엔진·시간 맞추기, 난이도별 시
 node tests/golf.test.js      # 바로 투어: 공·성장·샷·18홀 실력 눈금·클럽·주말 대회
 node tests/state.test.js     # 기록: 만들기·옛 버전 옮기기·저장본과 백업 점검·끊긴 운동 되살리기
 node tests/pose.test.js      # 캐릭터 운동 그림: 모든 운동·변형의 자세, 뼈 길이, 단계와 설명 줄의 짝, 설명 지문표
-node tests/platform.test.js  # 배포·오프라인: 파일 목록, 서비스 워커 동작, 캐시 지문, 파일 사이 약속
+node tests/platform.test.js  # 배포·오프라인: 파일 목록, 서비스 워커 동작, 캐시 지문, 파일 사이 약속, 캐릭터 색, 배포 순서와 설치 규칙
+```
+
+배포 전에는 실제 브라우저로도 한 번 열어 봅니다(처음 열기 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기). 자세한 것은 `docs/CI.md`.
+
+```bash
+cd tests/e2e && corepack pnpm install --frozen-lockfile   # 처음 한 번 (pnpm만 씀, 버전·해시 고정)
+node tests/e2e/smoke.js                                    # 깔려 있는 크롬으로 확인
 ```
 
 앱 파일(`index.html`, `*.js`, `*.css` 등)을 고치면 `sw.js`의 캐시 이름 끝 지문이 달라져야 새 버전이 사용자에게 전달됩니다.
@@ -61,10 +68,12 @@ node tests/platform.test.js  # 배포·오프라인: 파일 목록, 서비스 �
 | `docs/V6.md` | v6 설계서 (난이도·카메라 인정·성장·대회·그림) |
 | `docs/V7.md` | v7 설계서와 만든 결과 (캐릭터 운동 그림·자세 익히기·단순/일반 구성·도감) |
 | `tests/pose-lab.html` | 캐릭터 그림을 한 장씩 보는 실험 화면 (배포하지 않음) |
+| `tests/e2e/` | 배포 전 브라우저 확인(`smoke.js`), 그 도구의 설치 고정 파일, v7.0이 남긴 견본 기록 (배포하지 않음) |
+| `docs/CI.md` | 배포 전 확인: 무엇을 보고 무엇을 못 보는지, 설치 규칙, 실패했을 때 |
 
 ## 배포
 
-GitHub Pages (회사 승인 호스팅). `main`에 push하면 `.github/workflows/pages.yml`이 테스트 후 앱 파일만 배포합니다.
+GitHub Pages (회사 승인 호스팅). `main`에 push하면 `.github/workflows/pages.yml`이 테스트 → 브라우저 확인 → 앱 파일만 배포 순서로 돕니다. 앞 단계가 실패하면 배포하지 않아 사이트는 그대로 남습니다.
 
 처음 한 번: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 폰에서 주소를 연 뒤 **홈 화면에 추가**(iPhone Safari: 공유 → 홈 화면에 추가)로 설치하세요.

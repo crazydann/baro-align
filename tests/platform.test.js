@@ -1,4 +1,4 @@
-// 배포·오프라인 캐시·파일 사이 약속 테스트: node tests/platform.test.js
+// 배포·오프라인 캐시·파일 사이 약속·배포 전 브라우저 확인의 설치 규칙 테스트: node tests/platform.test.js
 //   앱 파일을 고쳐 지문이 달라졌으면: node tests/platform.test.js --fix  (sw.js의 V·AIV 끝 8글자를 지금 파일에 맞춘다)
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), vm = require('vm');
 const D = path.join(__dirname, '..');
@@ -24,11 +24,26 @@ ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.jo
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
 ok(/http-equiv="Content-Security-Policy"/.test(html) && /script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';/.test(html) && /connect-src 'self'/.test(html) && !/script-src[^;]*'unsafe-inline'/.test(html), 'CSP: 같은 출처 스크립트만, 바깥 연결 없음');
+// 설치 정보(manifest)가 가리키는 아이콘도 실제로 있고 저장 목록에 있어야 한다(브라우저 확인에서는 아이콘을 받지 않아 걸리지 않는다).
+// 주소는 모두 상대 주소여야 한다: GitHub Pages는 사이트를 /<저장소 이름>/ 아래에 두므로 '/'로 시작하는 주소는 사이트 밖을 가리킨다
+const man = JSON.parse(read('manifest.webmanifest')), icons = (man.icons || []).map(i => i.src), rel = u => typeof u === 'string' && !/^(\/|[a-z][a-z0-9+.-]*:)/i.test(u);
+const badIcon = icons.filter(f => !rel(f) || !SHELL.includes(f) || !fs.existsSync(path.join(D, f)));
+ok(icons.length > 0 && !badIcon.length && rel(man.start_url) && rel(man.scope), `manifest의 아이콘 ${icons.length}개가 모두 있고 SHELL에 있음, 시작 주소 · 범위 · 아이콘은 상대 주소` + (badIcon.length ? ' ✗ ' + badIcon.join(', ') : ''));
 const yml = read('.github/workflows/pages.yml'), cp = (yml.match(/cp -r ([^\n]+) _site\//) || [])[1] || '';
 const top = [...new Set(files(SHELL).concat(AI, ['sw.js']).map(f => f.split('/')[0]))];
 ok(top.every(f => cp.split(/\s+/).includes(f)), '배포 목록(pages.yml)에 모든 앱 파일·폴더가 있음: 빠진 것 ' + top.filter(f => !cp.split(/\s+/).includes(f)).join(', '));
 const tests = fs.readdirSync(__dirname).filter(f => f.endsWith('.test.js'));
 ok(tests.every(f => yml.includes('node tests/' + f)), '배포 전에 모든 테스트 파일을 돌림: 빠진 것 ' + tests.filter(f => !yml.includes('node tests/' + f)).join(', '));
+// 배포 전 브라우저 확인(tests/e2e/smoke.js)도 돌린다: test 다음에 돌고, build는 그것까지 통과해야 돈다 → 실패하면 배포되지 않는다(사이트는 그대로)
+const job = n => (yml.match(new RegExp('\\n  ' + n + ':\\n((?:(?:    .*)?\\n)*)')) || [])[1] || ''; // jobs 아래 그 작업의 줄들 (다음 작업이나 그 앞의 주석에서 끝난다)
+const needs = n => ((job(n).match(/^    needs: *(.+)$/m) || [])[1] || '').replace(/[\[\]\s]/g, '').split(',').filter(Boolean);
+ok(/^      - run: node tests\/e2e\/smoke\.js$/m.test(job('smoke')) && fs.existsSync(path.join(__dirname, 'e2e', 'smoke.js')) && /^    timeout-minutes: \d+$/m.test(job('smoke')), '배포 전에 브라우저 확인(tests/e2e/smoke.js)을 돌림 (제한 시간 있음)');
+ok(needs('smoke').includes('test') && needs('build').includes('smoke') && needs('deploy').includes('build'), `브라우저 확인이 실패하면 배포하지 않음: test → smoke → build → deploy (지금 smoke ← ${needs('smoke')}, build ← ${needs('build')}, deploy ← ${needs('deploy')})`);
+// 그 순서를 무력하게 만드는 것도 없어야 한다: 실패해도 넘어가는 표시(continue-on-error)나 조건(if)이 붙으면 확인이 실패하거나 건너뛰어도 배포될 수 있다.
+// test 작업은 테스트 파일을 하나씩 그대로 돌린다('|| true' 같은 덧붙임이 있으면 실패해도 통과한다)
+const runsOf = n => [...job(n).matchAll(/^ +(?:- )?run: *(.*)$/gm)].map(m => m[1]);
+ok(!/^ *(?:- *)?(?:continue-on-error|if) *:/m.test(yml), '워크플로에 continue-on-error · if 없음 (확인이 실패하거나 건너뛴 채로 배포되는 길이 없음)');
+ok(runsOf('test').slice().sort().join('\n') === tests.map(f => 'node tests/' + f).sort().join('\n'), 'test 작업의 명령은 테스트 파일을 하나씩 그대로 돌리는 것뿐 (덧붙인 것 없음)');
 
 /* ---------- 2) 지문: 앱 파일이 바뀌면 캐시 이름(V)도 바뀌어야 새 버전이 사용자에게 간다 ---------- */
 // 서비스 워커는 저장본만 쓰므로(파일을 하나씩 갈아 끼우지 않음), sw.js가 그대로면 고친 앱 파일이 영영 전달되지 않는다
@@ -127,6 +142,49 @@ const Vn = sw.match(/const V = '([^']+)';/)[1], AIn = sw.match(/const AIV = '([^
   const from = new Function('return ' + app.match(/const STAT_FROM = (\{[^}]*\})/)[1])(), e1 = { date: '2026-12-12', min: 30, lv: 'normal', holes: [{ id: 'wallSit', sets: 2, sec: 40, d: 0 }] };
   const x = Gf.xpSplit(e1), topStat = Object.keys(x).sort((a, b) => x[b] - x[a])[0];
   ok(from[topStat] === SC.EX.wallSit.goal && Object.values(from).sort().join() === Object.keys(SC.GOALS).sort().join(), '결과 화면의 능력치 출처 표시가 골프 계산과 같은 짝: ' + JSON.stringify(from));
+
+  /* ---------- 5) 캐릭터 색: 운동 캐릭터(pose-art.js)는 투어 캐릭터(golf-art.js)의 색을 손으로 옮겨 적어 쓴다 ---------- */
+  // 한쪽만 고치면 같은 사람이 화면마다 다른 색으로 나온다. 적힌 모양(줄바꿈·따옴표·대소문자·#fff 줄임)이 아니라 값을 견준다
+  const palette = src => {
+    const one = n => (src.match(new RegExp('\\b' + n + ' = ([\'"])(#[0-9a-fA-F]{3,8})\\1')) || [])[2];
+    const i = src.search(/\bLOOK = \{/); let look = null;
+    if (i >= 0) { const a = src.indexOf('{', i); let d = 0, j = a; for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && !--d) break; } try { look = new Function('return ' + src.slice(a, j + 1))(); } catch (e) {} }
+    return { INK: one('INK'), INK2: one('INK2'), LIME: one('LIME'), LOOK: look || {} };
+  };
+  const hex = v => { const h = String(v).trim().toLowerCase(); return /^#[0-9a-f]{3}$/.test(h) ? '#' + [...h.slice(1)].map(c => c + c).join('') : h; };
+  const PAL = { pose: palette(read('pose-art.js')), golf: palette(read('golf-art.js')) }, LINES = ['INK', 'INK2', 'LIME'];
+  const offL = LINES.filter(k => !PAL.pose[k] || !PAL.golf[k] || hex(PAL.pose[k]) !== hex(PAL.golf[k]));
+  ok(!offL.length, '선·그늘 선·라임 색(INK · INK2 · LIME)이 pose-art.js와 golf-art.js에서 같음' + (offL.length ? ' ✗ ' + offL.map(k => `${k} ${PAL.pose[k]} ≠ ${PAL.golf[k]}`).join(', ') : ''));
+  // 약속: 투어 캐릭터의 색 칸은 모두 운동 캐릭터에도 같은 값으로 있다. 운동 캐릭터에만 있어도 되는 칸은 허리띠(belt) 하나뿐이다(투어 그림에는 허리띠가 없다): 견줄 상대가 없어 견주지 않는다.
+  // 그 밖의 칸이 운동 캐릭터에만 있으면 실패한다(투어 쪽에서 칸을 지우면 그 색은 더는 견줘지지 않으므로). 몸 치수(BODY)는 두 그림이 서로 달라 견주지 않는다
+  const offK = [], only = []; let cells = 0;
+  for (const g of Object.keys(PAL.golf.LOOK)) for (const k of Object.keys(PAL.golf.LOOK[g])) {
+    const a = PAL.golf.LOOK[g][k], b = (PAL.pose.LOOK[g] || {})[k]; cells++;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.some((v, n) => hex(v) !== hex(b[n]))) offK.push(`${g}.${k} ${JSON.stringify(b)} ≠ ${JSON.stringify(a)}`);
+  }
+  for (const g of Object.keys(PAL.pose.LOOK)) for (const k of Object.keys(PAL.pose.LOOK[g])) if (!(PAL.golf.LOOK[g] && k in PAL.golf.LOOK[g]) && !only.includes(k)) only.push(k);
+  const both = ['golf', 'pose'].every(f => Object.keys(PAL[f].LOOK).sort().join() === 'f,m');
+  const extra = only.filter(k => k !== 'belt');
+  ok(both && cells >= 2 && !offK.length && !extra.length, `캐릭터 색(LOOK: 남·여 ${cells}칸)이 pose-art.js와 golf-art.js에서 같음 (운동 캐릭터에만 있는 허리띠 belt와 몸 치수 BODY는 견주지 않음)` + (both ? '' : ' ✗ LOOK을 읽지 못함') + (offK.length ? ' ✗ ' + offK.join(', ') : '') + (extra.length ? ` ✗ 운동 캐릭터에만 있는 칸: ${extra.join(' · ')}` : ''));
+
+  /* ---------- 6) 배포 전 브라우저 확인 도구(tests/e2e)의 설치 규칙: 버전·해시 고정, 새 버전은 7일 뒤에 ---------- */
+  const e2e = f => read('tests/e2e/' + f), pkg = JSON.parse(e2e('package.json')), pm = pkg.packageManager || '';
+  const pv = (pm.match(/^pnpm@(\d+)\.(\d+)\.(\d+)\+sha512\.[0-9a-f]{128}$/) || []).slice(1).map(Number);
+  // minimumReleaseAge · trustPolicy는 pnpm 10.21부터 둘 다 지켜진다. 해시(+sha512)까지 적어야 내려받은 pnpm이 그 파일인지 corepack이 확인한다
+  ok(pv.length === 3 && (pv[0] > 10 || (pv[0] === 10 && pv[1] >= 21)), `pnpm을 버전과 해시로 고정(packageManager: pnpm@10.21 이상 + sha512): 지금 ${pm.slice(0, 40) || '없음'}`);
+  const deps = Object.entries(Object.assign({}, pkg.dependencies, pkg.devDependencies)), lock = e2e('pnpm-lock.yaml');
+  const loose = deps.filter(([n, v]) => !/^\d+\.\d+\.\d+$/.test(v) || !lock.includes(`\n  ${n}@${v}:\n    resolution: {integrity: sha512-`)).map(([n, v]) => n + '@' + v);
+  ok(pkg.private === true && deps.length > 0 && !loose.length, `확인 도구의 의존성 ${deps.length}개가 정확한 버전(^ · ~ · 주소 없음)이고 잠금 파일에 같은 버전·해시로 있음` + (loose.length ? ' ✗ ' + loose.join(', ') : ''));
+  const ws = e2e('pnpm-workspace.yaml'), age = +((ws.match(/^minimumReleaseAge: *(\d+) *$/m) || [])[1] || 0);
+  ok(age >= 10080 && /^trustPolicy: *no-downgrade *$/m.test(ws), `올라온 지 7일(10080분)이 안 된 버전과 출처 증명이 약해진 버전은 설치하지 않음 (지금 ${age}분)`);
+  // 배포 작업: corepack으로 그 pnpm을(해시까지 같은 값으로) 준비한 뒤에만 pnpm을 쓰고, 잠금 파일 그대로 설치한다. npm · yarn으로 설치하지 않는다
+  const sj = job('smoke'), at = t => sj.indexOf(t), steps = ['- run: corepack enable\n', `- run: corepack prepare ${pm} --activate\n`, '- run: pnpm install --frozen-lockfile\n        working-directory: tests/e2e\n', '- run: node tests/e2e/smoke.js\n'];
+  ok(!!pm && steps.every((t, n) => at(t) >= 0 && (!n || at(steps[n - 1]) < at(t))) && sj.search(/run: *pnpm\b/) > at(steps[1]) && !/\b(npm (install|i|ci|exec)|npx|yarn)\b/.test(yml), '배포 작업이 packageManager와 같은 pnpm(버전·해시)을 corepack으로 준비하고 잠금 파일 그대로 설치함 (--frozen-lockfile · npm/yarn 없음)');
+  // smoke 작업이 하는 일은 이 네 명령과 액션 둘뿐이다: 내려받아 돌리는 스크립트나 브라우저 내려받기 같은 단계가 끼어들면 실패한다
+  const wantRun = ['corepack enable', `corepack prepare ${pm} --activate`, 'pnpm install --frozen-lockfile', 'node tests/e2e/smoke.js'], usesS = [...sj.matchAll(/\buses: *([^@\s]+)/g)].map(m => m[1]);
+  ok(runsOf('smoke').join('\n') === wantRun.join('\n') && usesS.join() === 'actions/checkout,actions/setup-node', `smoke 작업의 단계는 정해진 것뿐: 액션 2개(checkout · setup-node)와 명령 ${wantRun.length}개 (지금 액션 ${usesS.length}개 · 명령 ${runsOf('smoke').length}개)`);
+  const uses = [...yml.matchAll(/\buses: *(\S+)(.*)/g)], badU = uses.filter(m => !/^actions\/[\w-]+@[0-9a-f]{40}$/.test(m[1]) || !/^ # v\d/.test(m[2])).map(m => m[1]);
+  ok(uses.length >= 5 && !badU.length, `워크플로의 액션 ${uses.length}개가 모두 actions/* 이고 커밋 SHA로 고정(태그는 주석)` + (badU.length ? ' ✗ ' + badU.join(', ') : ''));
 
   console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
   process.exit(fail ? 1 : 0);

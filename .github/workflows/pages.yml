@@ -1,4 +1,4 @@
-# 바로 배포: main에 올라오면 테스트 → 앱 파일만 모아 GitHub Pages(회사 승인 호스팅)로 배포
+# 바로 배포: main에 올라오면 테스트 → 브라우저 확인 → 앱 파일만 모아 GitHub Pages(회사 승인 호스팅)로 배포
 # 처음 한 번: Settings → Pages → Build and deployment → Source를 "GitHub Actions"로 바꿔야 한다.
 # actions/* 는 커밋 SHA로 고정 (태그는 주석으로만 표시)
 name: Deploy to GitHub Pages
@@ -30,8 +30,28 @@ jobs:
       - run: node tests/pose.test.js
       - run: node tests/platform.test.js
 
-  build:
+  # 배포 전 브라우저 확인: 배포할 파일 그대로를 러너에 깔린 크롬으로 열어 본다(첫 화면 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기).
+  # 실패하면 build가 돌지 않아 배포되지 않는다(사이트는 지금 그대로). 이 작업과 build · deploy에는 if · continue-on-error를 붙이지 않는다(tests/platform.test.js가 본다).
+  # 확인 도구(playwright-core)는 tests/e2e 안에서만 쓰고 앱에는 들어가지 않는다. pnpm으로만 설치한다:
+  #   pnpm은 corepack으로 버전과 해시까지 고정(tests/e2e/package.json의 packageManager와 같은 값 — 다르면 tests/platform.test.js가 실패),
+  #   의존성은 pnpm-lock.yaml 그대로(--frozen-lockfile), 올라온 지 7일이 안 된 버전은 받지 않는다(pnpm-workspace.yaml).
+  smoke:
     needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - run: node tests/e2e/smoke.js
+
+  build:
+    needs: [test, smoke]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

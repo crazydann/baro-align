@@ -1,0 +1,7 @@
+# 배포 전 브라우저 확인 도구의 설치 규칙 (pnpm 10.21 이상이어야 두 설정이 모두 지켜진다: package.json의 packageManager로 고정)
+# 올라온 지 7일(10080분)이 안 된 버전은 설치하지 않는다
+minimumReleaseAge: 10080
+# 앞선 버전보다 출처 증명이 약해진 버전은 설치하지 않는다
+trustPolicy: no-downgrade
+# 의존성의 의존성이 git·tarball 주소를 가리키면 설치하지 않는다
+blockExoticSubdeps: true
