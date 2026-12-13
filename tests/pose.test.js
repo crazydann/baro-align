@@ -48,6 +48,20 @@ ok(IDS.every(id => SC.EX[id]), '자세 표의 id는 모두 data.js에 있는 운
   ok(PA.has('bridge') === true && PA.has('bridge', 'zzz') === true, '난이도를 안 주거나 이상하면 이지로 봄');
 }
 ok(NINE.every(id => SC.LEVEL_KEYS.every(lv => PA.has(id, lv))), '아홉 가지는 모든 난이도(변형 동작 포함: 한 발 브릿지 · 팔꿈치 멀리 · 손 머리 뒤 · 발 모으고 · 발 뻗기 · 손 떼고)가 들어 있음');
+// 2-1) 빠진 것이 없는가: 쉬는(retired) 운동이 아닌 data.js의 모든 운동 × 모든 난이도(이름이 바뀌는 변형 포함)에 자세와 단계 3개가 있음
+{
+  const LIVE = Object.keys(SC.EX).filter(id => !SC.EX[id].retired), miss = [], steps = [], vars = [];
+  for (const id of LIVE) for (const lv of LVS) {
+    const x = SC.exAt(id, lv), G = PA.guide(id, lv), tag = id + '/' + lv + (x.variant ? '(' + x.name + ')' : '');
+    if (x.variant) { vars.push(tag); if (!(_.POSES[id] && _.POSES[id][lv])) miss.push(tag + ' 변형 칸'); }
+    if (PA.has(id, lv) !== true) miss.push(tag);
+    if (!(G && Array.isArray(G.steps) && G.steps.length === 3 && Array.isArray(G.bad))) steps.push(tag);
+    else if (!G.steps.every(s => s.t >= 0 && s.t <= 1 && Number.isInteger(s.cue) && s.cue >= 0 && s.cue < x.cues.length)) steps.push(tag + ' 단계의 t·cue');
+  }
+  ok(LIVE.length >= 28 && !miss.length, `쉬지 않는 운동 ${LIVE.length}가지 × 난이도 ${LVS.length}가지 모두 has === true (변형 ${vars.length}가지는 그 난이도 칸이 따로 있음)` + (miss.length ? ' ✗ ' + miss.join() : ''));
+  ok(!steps.length, '모든 운동·모든 변형의 guide().steps가 3개이고, 단계마다 t(0…1)와 그 난이도 설명의 줄 번호(cue)가 맞음' + (steps.length ? ' ✗ ' + steps.join() : ''));
+  ok(Object.keys(SC.EX).filter(id => SC.EX[id].retired).every(id => LVS.every(lv => PA.has(id, lv) === false && PA.guide(id, lv).steps.length === 0)), '쉬는 운동은 자세가 없고 has가 false(앱이 막대 그림으로 돌아감)');
+}
 // 그 운동의 그 난이도에 자세가 들어 있는 조합
 const COMBOS = []; for (const id of IDS) for (const lv of LVS) if (PA.has(id, lv)) COMBOS.push([id, lv]);
 
@@ -269,6 +283,100 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
       'skew: 카메라에서 먼 관절은 오른쪽·위로, 가까운 관절은 왼쪽·아래로 깊이만큼 옮겨 그림(진짜 자리 J.q와 깊이가 없는 관절은 그대로)');
     delete _.POSES.__d; delete _.POSES.__s; PA.free();
   }
+}
+
+// 5-4) 무릎 꿇거나 선 동작(옆모습): 설명(cues)의 시작·끝 자세와 맞는가
+{
+  const KS = ['hipFlexor', 'wgs', 'splitSquat', 'hinge', 'wallSit', 'sldl', 'wrist'];
+  const at = (id, g, t, lv = 'easy', bad) => { const M = _.moveOf(id, lv, g, bad); return Object.assign(_.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false), { M }); };
+  const bend = (a, b, c) => { const v = Math.atan2(a[1] - b[1], a[0] - b[0]) - Math.atan2(c[1] - b[1], c[0] - b[0]); return Math.abs(((v * 180 / Math.PI + 540) % 360) - 180); }; // 관절 b에서 잰 각도(펴면 180)
+  const aim = (a, b) => Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI, each = fn => GS.every(g => fn(g));
+  ok(KS.every(id => LVS.every(lv => PA.has(id, lv) && PA.guide(id, lv).steps.length === 3 && PA.guide(id, lv).bad.length >= 1 && !_.moveOf(id, lv, 'm').st.front)), '무릎·선 동작 일곱 가지: 모든 난이도에 옆모습 자세, 단계 3개, 흔한 실수 1개 이상');
+  ok(PA.guide('splitSquat').bad.map(b => b.key).join() === 'upright,arch' && PA.guide('wallSit').bad.map(b => b.key).join() === 'sitLower,arch' && PA.guide('sldl').bad.map(b => b.key).join() === 'round,squat' && PA.guide('wgs').bad.map(b => b.key).join() === 'backKnee,round' && PA.guide('wrist').bad[0].key === 'elbow' && PA.guide('hipFlexor').bad.map(b => b.key).join() === 'arch,upright', '실수 이름이 카메라 코치와 같음(splitSquat upright · wallSit sitLower · sldl round · wgs backKnee · wrist elbow · hipFlexor upright)');
+  // 스플릿 스쿼트: 두 발은 제자리, 골반이 수직으로 내려가 뒷무릎이 바닥 바로 위에서 멈춘다. 상체는 곧게, 앞 정강이는 수직
+  ok(each(g => { const a = at('splitSquat', g, 0), b = at('splitSquat', g, 1), gap = _.FLOOR - b.k2[1] - b.M.R.B.leg[1];
+    return dist(a.an, b.an) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && b.hip[1] - a.hip[1] > 10 && Math.abs(b.hip[0] - a.hip[0]) < 0.5 && gap > 1 && gap < 6 && Math.abs(b.c[0] - b.hip[0]) < 3 && Math.abs(b.k[0] - b.an[0]) < 2 && b.an[0] - b.an2[0] > 40; }),
+  '스플릿 스쿼트: 발은 제자리, 골반이 10 이상 수직으로 내려가고 뒷무릎은 바닥에서 1~6 위, 상체는 곧게, 앞 정강이는 수직');
+  // 벽 기대 앉기: 벽은 등 뒤, 골반이 벽을 따라 내려가 무릎이 90도 가까이. 어떤 관절도 벽 안으로 들어가지 않는다
+  ok(each(g => { const a = at('wallSit', g, 0), b = at('wallSit', g, 1), w = b.wall, k = bend(b.hip, b.k, b.an), M = b.M;
+    return (M.P.props || []).some(p => p[0] === 'wall' && p[1].side === -1) && w && w[1] === -1 && Math.abs(a.hip[0] - b.hip[0]) < 1e-6 && b.hip[1] - a.hip[1] > 12 && k > 82 && k < 100 && Math.abs(b.k[0] - b.an[0]) < 2
+      && [a, b].every(j => ['hip', 'w', 'r', 'c', 'hd', 'e', 'wr'].every(q => j[q][0] > w[0] + 1) && Math.abs(j.hip[0] - M.R.B.pv[1] - w[0]) < 1.5 && Math.abs(j.hd[0] - 8.3 - w[0]) < 1.2); }),
+  '벽 기대 앉기: 벽이 등 뒤에 있고 골반이 벽을 따라 12 이상 내려가 무릎 82~100도, 정강이는 수직, 엉덩이와 뒤통수가 벽에 닿음(벽을 뚫지 않음)');
+  ok(each(g => at('wallSit', g, 1, 'easy', 0).hip[1] < at('wallSit', g, 1).hip[1] - 6 && bend(at('wallSit', g, 1, 'easy', 0).hip, at('wallSit', g, 1, 'easy', 0).k, at('wallSit', g, 1, 'easy', 0).an) > 115), '벽 기대 앉기의 흔한 실수(sitLower): 덜 내려가 무릎이 115도보다 펴져 있음');
+  // 한발 힙힌지: 디딘 발은 제자리, 든 발이 뒤로 올라가고 상체와 뒷다리가 한 줄
+  ok(each(g => { const a = at('sldl', g, 0), b = at('sldl', g, 1), line = Math.abs(((aim(b.an2, b.hip) - aim(b.hip, b.c) + 540) % 360) - 180);
+    return dist(a.an, b.an) < 1e-6 && a.an2[1] - b.an2[1] > 15 && line < 10 && bend(b.hip, b.k2, b.an2) > 170 && bend(b.hip, b.k, b.an) > 150 && aim(b.hip, b.c) < 40 && a.hip[0] - b.hip[0] > 3; }),
+  '한발 힙힌지: 디딘 발은 제자리(무릎은 살짝만), 든 발이 15 이상 올라가고 상체와 뒷다리가 한 줄(10도 안), 엉덩이는 뒤로');
+  // 월드 그레이티스트: 뒷무릎은 편 채, 먼 손은 바닥에 그대로, 가까운 팔이 카메라 쪽으로 돌아(가운데에서 짧아 보임) 하늘로
+  ok(each(g => { const a = at('wgs', g, 0), m = at('wgs', g, 0.5), b = at('wgs', g, 1), L = b.M.R.L, arm = L.ua + L.fa;
+    return [a, m, b].every(j => bend(j.hip, j.k2, j.an2) > 165 && dist(j.wr2, a.wr2) < 1e-6 && dist(j.an, a.an) < 1e-6 && dist(j.an2, a.an2) < 1e-6) && Math.abs(_.FLOOR - a.wr[1] - b.M.R.h.wrist) < 0.6 && Math.abs(_.FLOOR - a.wr2[1] - b.M.R.h.wrist) < 1e-6
+      && Math.hypot(m.wr[0] - m.s[0], m.wr[1] - m.s[1]) < arm * 0.2 && m.q.e[2] > L.ua * 0.9 && Math.abs(dist(m.q.s, m.q.e) - L.ua) < 1e-6 && Math.abs(dist(m.q.e, m.q.wr) - L.fa) < 1e-6 && b.q === b && b.s[1] - b.wr[1] > arm * 0.95 && b.wr[1] < b.hd[1] - 12 && a.hip[1] > a.k[1] && Math.abs(a.k[0] - a.an[0]) < 2; }),
+  '월드 그레이티스트: 뒷무릎을 편 깊은 런지, 먼 손·두 발은 제자리, 가까운 팔은 가운데에서 카메라 쪽을 향해 짧아 보이다가(3차원 길이는 그대로) 머리 위로 곧게');
+  ok(each(g => bend(at('wgs', g, 1, 'easy', 0).hip, at('wgs', g, 1, 'easy', 0).k2, at('wgs', g, 1, 'easy', 0).an2) < 130), '월드 그레이티스트의 흔한 실수(backKnee): 뒷무릎이 굽어 있음');
+  // 손목 스트레치: 뻗은 팔은 팔꿈치를 편 채 제자리, 손끝이 몸 쪽으로 젖혀지고, 반대 손이 그 손가락까지 올라온다
+  ok(each(g => { const a = at('wrist', g, 0), b = at('wrist', g, 1), tip = [b.wr[0] + Math.cos(b.hN * Math.PI / 180) * 6, b.wr[1] - Math.sin(b.hN * Math.PI / 180) * 6];
+    return dist(a.wr, b.wr) < 1e-6 && bend(b.s, b.e, b.wr) > 175 && Math.abs(b.wr[1] - b.s[1]) < 5 && b.wr[0] - b.s[0] > 28 * b.M.R.s && b.hN - a.hN > 25 && a.hN > 45 && b.hN < 125 && dist(b.wr2, tip) < 7 && a.wr2[1] - b.wr2[1] > 25 && b.flatN === 1; }),
+  '손목 스트레치: 앞으로 뻗은 팔(팔꿈치 175도 이상)은 제자리, 손끝이 25도 이상 몸 쪽으로 젖혀지고 반대 손이 손가락까지 올라옴');
+  ok(each(g => bend(at('wrist', g, 1, 'easy', 0).s, at('wrist', g, 1, 'easy', 0).e, at('wrist', g, 1, 'easy', 0).wr) < 140), '손목 스트레치의 흔한 실수(elbow): 팔꿈치가 굽어 있음');
+  // 굴곡근 스트레치: 가운데(0.5)까지 골반을 말고(허리띠가 12도 이상 돈다) 앞으로 밀며, 그 뒤 꿇은 쪽 팔을 위로
+  ok(each(g => { const a = at('hipFlexor', g, 0), m = at('hipFlexor', g, 0.5), b = at('hipFlexor', g, 1);
+    return aim(m.hip, m.w) - aim(a.hip, a.w) > 12 && m.hip[0] - a.hip[0] > 3 && dist(a.k, b.k) < 1e-6 && dist(a.an2, b.an2) < 1e-6 && m.wr[1] > m.s[1] + 20 && b.wr[1] < b.hd[1] - 10 && Math.abs(a.k2[0] - a.an2[0]) < 3; }),
+  '굴곡근 스트레치: 꿇은 무릎·앞발은 제자리, 가운데까지 골반이 12도 이상 말리며 앞으로, 그 뒤 팔이 머리 위로. 시작 자세의 앞 정강이는 수직');
+  // 힙힌지: 발은 제자리, 엉덩이가 뒤로, 등은 곧게(허리·등 마디가 8도 안에서 한 줄), 무릎은 살짝만. 하드는 손이 머리 뒤에
+  ok(each(g => ['easy', 'hard'].every(lv => { const a = at('hinge', g, 0, lv), b = at('hinge', g, 1, lv);
+    return dist(a.an, b.an) < 1e-6 && a.hip[0] - b.hip[0] > 5 && Math.abs(aim(b.w, b.r) - aim(b.r, b.c)) < 8 && aim(b.hip, b.c) < 45 && bend(b.hip, b.k, b.an) > 150 && (lv === 'easy' || (dist(a.wr, a.hd) < 9 && dist(b.wr, b.hd) < 9 && a.wr[0] < a.hd[0])); })),
+  '힙힌지: 발은 제자리, 엉덩이가 5 이상 뒤로, 등은 곧게 45도 아래로 숙이고 무릎은 150도 이상. 하드는 손이 머리 뒤에 머문다');
+}
+
+// 5-5) 앞·뒷모습, 옆으로 누운 동작, 앉은 동작: 설명(cues)의 시작·끝 자세와 맞는가 (관절 자리는 눕히기·돌리기 전의 몸 좌표 J.q로 잰다: [x, y, 카메라 쪽 거리])
+{
+  const FS = ['sidePlank', 'pallof', 'singleLeg', 'openBook', 'hip9090', 'address', 'sideAbd'];
+  const at = (id, g, t, lv = 'easy', bad) => { const M = _.moveOf(id, lv, g, bad); return Object.assign(_.solve(M, _.vecAt(M.keys, t, new Array(_.NV)), false), { M }); };
+  const each = fn => GS.every(g => fn(g)), H = (J, k) => _.FLOOR - J.q[k][1], arm = J => J.M.R.L.ua + J.M.R.L.fa, leg = J => J.M.R.L.th + J.M.R.L.sh;
+  ok(FS.every(id => LVS.every(lv => PA.has(id, lv) && PA.guide(id, lv).steps.length === 3 && PA.guide(id, lv).bad.length >= 1 && _.moveOf(id, lv, 'm').st.front)), '앞·뒤·옆누운·앉은 동작 일곱 가지: 모든 난이도에 자세(앞·뒷모습 뼈대), 단계 3개, 흔한 실수 1개 이상');
+  const keys = (id, lv) => PA.guide(id, lv).bad.map(b => b.key).join();
+  ok(keys('sidePlank', 'easy') === 'hipUp,rotate' && keys('sidePlank', 'hard') === 'hipUp,legHigh' && keys('openBook', 'easy') === 'rollBack' && keys('address', 'easy') === 'sway,head' && keys('hip9090', 'hard') === 'upright' && keys('singleLeg', 'hard') === 'drop,lean' && keys('sideAbd', 'easy') === 'rollBack,legHigh' && keys('pallof', 'hard') === 'rotate,level',
+    '흔한 실수 이름: 사이드 플랭크 hipUp·rotate(하드 hipUp·legHigh), 오픈북 rollBack, 어드레스 회전 sway·head, 90/90 upright, 한발 밸런스 drop·lean, 다리 들기 rollBack·legHigh, 팔로프 rotate·level');
+  // 사이드 플랭크: 팔꿈치는 제자리이고 어깨가 바로 그 위. 시작은 골반이 바닥, 가운데(0.55)에 골반이 올라 머리-골반-발이 한 줄, 끝에 위 팔이 천장으로. 두 발은 바닥에 포갠 채
+  ok(each(g => { const a = at('sidePlank', g, 0), m = at('sidePlank', g, 0.55), b = at('sidePlank', g, 1), h = a.M.R.h;
+    const dev = J => { const c = J.q.c, q = [(J.q.an[0] + J.q.an2[0]) / 2, (J.q.an[1] + J.q.an2[1]) / 2], p = J.q.hip, t = ((p[0] - c[0]) * (q[0] - c[0]) + (p[1] - c[1]) * (q[1] - c[1])) / ((q[0] - c[0]) ** 2 + (q[1] - c[1]) ** 2); return Math.hypot(p[0] - c[0] - (q[0] - c[0]) * t, p[1] - c[1] - (q[1] - c[1]) * t); }; // 목 밑–두 발목의 가운데를 이은 줄에서 골반 가운데가 벗어난 만큼
+    return [a, m, b].every(J => dist(J.q.e2, a.q.e2) < 1e-6 && Math.abs(J.q.s2[0] - J.q.e2[0]) < 1e-6 && Math.abs(H(J, 'e2') - h.elbow) < 1e-6 && Math.abs(H(J, 'an2') - h.ank) < 0.3 && H(J, 'an') - H(J, 'an2') > 5 && dist(J.q.h2, J.q.an2) > leg(J) * 0.98)
+      && Math.abs(H(a, 'h2') - h.thigh) < 1 && H(m, 'hip') - H(a, 'hip') > 8 && dev(a) > 5 && dev(m) < 1.5 && dev(b) < 1.5 && Math.abs(a.q.an2[0] - b.q.an2[0]) < 4
+      && m.q.wr[1] > m.q.s[1] + 5 && b.q.s[1] - b.q.wr[1] > arm(b) * 0.98 && Math.abs(b.q.wr[0] - b.q.s[0]) < 1; }),
+  '사이드 플랭크: 팔꿈치는 제자리·어깨 바로 아래, 시작은 골반이 바닥(1 안), 가운데까지 골반이 8 이상 올라 목 밑-골반-발 한 줄(1.5 안), 끝에 위 팔이 수직으로. 포갠 발은 바닥에');
+  ok(each(g => { const a = at('sidePlank', g, 0, 'hard'), b = at('sidePlank', g, 1, 'hard'), e = at('sidePlank', g, 1);
+    return dist(a.q.hip, e.q.hip) < 1e-6 && dist(a.q.wr, e.q.wr) < 1e-6 && dist(a.q.hip, b.q.hip) < 1e-6 && dist(a.q.an2, b.q.an2) < 1e-6 && a.q.an[1] - b.q.an[1] > 15 && Math.abs(b.q.an[1] - b.q.h1[1]) < 3 && dist(b.q.h1, b.q.an) > leg(b) * 0.97; }),
+  '사이드 플랭크 다리 들기: 기본의 끝 자세에서 시작, 몸통과 아랫다리는 그대로, 윗발이 15 이상 올라 골반 높이(3 안)에서 멈춤(다리는 편 채)');
+  ok(each(g => H(at('sidePlank', g, 1, 'easy', 0), 'hip') < H(at('sidePlank', g, 1), 'hip') - 4 && at('sidePlank', g, 1, 'hard', 1).q.an[1] < at('sidePlank', g, 1, 'hard').q.an[1] - 10), '사이드 플랭크의 흔한 실수: hipUp은 골반이 4 이상 낮고, legHigh는 윗발이 10 이상 더 높음');
+  // 오픈북: 골반·무릎·아래 팔은 그대로. 위 팔이 앞(카메라 쪽 바닥) → 천장 → 등 뒤 바닥 쪽으로 넘어가고, 가슴이 열리며(어깨선이 60도 이상 돈다) 고개가 손을 따라간다
+  ok(each(g => { const a = at('openBook', g, 0), m = at('openBook', g, 0.5), b = at('openBook', g, 1), h = a.M.R.h, L = a.M.R.L;
+    return dist(a.q.h2, b.q.h2) < 1e-6 && Math.abs(H(a, 'h2') - h.thigh) < 1e-6 && dist(a.q.k, b.q.k) < 1 && dist(a.q.k2, b.q.k2) < 1e-6 && dist(a.q.wr2, b.q.wr2) < 4 && H(b, 'wr2') < 3
+      && a.q.k[2] > 18 && a.q.k2[2] > 18 && Math.abs(dist(a.q.h1, a.q.an) - Math.SQRT2 * L.th) < 2.5 && Math.abs(dist(a.q.h2, a.q.an2) - Math.SQRT2 * L.th) < 2.5 && a.q.k2[1] - a.q.k[1] < 2 * h.fknee + 0.5
+      && a.q.wr[2] > 20 && H(a, 'wr') < 8 && dist(a.q.wr, a.q.wr2) < 7 && H(m, 'wr') > H(m, 's') + arm(m) * 0.85 && b.q.wr[2] < -40 && H(b, 'wr') < 9 && b.q.s[2] < -12 && Math.abs(b.q.s2[2]) < 2.5 && H(b, 's2') > 2
+      && a.face[0] === 0 && b.face[0] > 0.6 && [a, m, b].every(J => Math.abs(dist(J.q.s, J.q.wr) - arm(J)) < 1e-6); }),
+  '오픈북: 골반·무릎(90도로 포갬)·아래 손은 그대로, 위 손이 앞 바닥(카메라 쪽 20 이상) → 어깨 위 → 등 뒤 바닥 쪽(-40 아래)으로 넘어감. 위 어깨는 뒤로, 아래 어깨는 제자리, 고개는 손 쪽으로');
+  ok(each(g => { const x = at('openBook', g, 1, 'easy', 0), b = at('openBook', g, 1); return x.q.k[1] < b.q.k[1] - 5 && Math.abs(x.q.h1[2] - x.q.h2[2]) > 6; }), '오픈북의 흔한 실수(rollBack): 위 무릎이 5 이상 들리고 골반이 따라 돌아감');
+  // 어드레스 회전: 골반 가운데·머리·두 발은 제자리, 어깨선이 돌아 화면에서 폭이 1/4 아래로. 채는 아래 → 왼쪽 → 위 → 오른쪽 위로 한 방향으로 돈다(두 손목을 잇는 선), 두 손은 내내 붙어 있다
+  ok(each(g => { const fr = []; for (let i = 0; i <= 20; i++) fr.push(at('address', g, i / 20)); const a = fr[0], b = fr[20];
+    const club = J => Math.atan2(-(J.wr2[1] - J.wr[1]), J.wr2[0] - J.wr[0]) * 180 / Math.PI; let turn = 0, back = 0, prev = club(a);
+    for (const J of fr.slice(1)) { const d = ((club(J) - prev + 540) % 360) - 180; if (d > 0.5) back++; turn += d; prev = club(J); }
+    return fr.every(J => dist(J.q.hip, a.q.hip) < 1e-6 && dist(J.hd, a.hd) < 1e-6 && dist(J.q.an, a.q.an) < 1e-6 && dist(J.q.an2, a.q.an2) < 1e-6 && dist(J.q.wr, J.q.wr2) > 2.4 && dist(J.q.wr, J.q.wr2) < 4.6)
+      && a.q.c[2] > 10 && a.q.k[2] > 4 && a.q.k2[2] > 4 && a.face[1] > 0.4 && Math.abs(club(a) + 90) < 12 && a.wr[1] > a.hip[1] && Math.abs(a.wr[0] - a.hip[0]) < 5
+      && back === 0 && turn < -200 && turn > -230 && club(b) > 35 && club(b) < 75 && b.wr[1] < b.hd[1] && b.wr[0] < b.hd[0] - 10
+      && Math.abs(b.s[0] - b.s2[0]) < Math.abs(a.s[0] - a.s2[0]) * 0.25 && b.q.s[2] > b.q.s2[2] + 15 && Math.abs(b.q.h1[2] - b.q.h2[2]) > 5 && dist(b.q.s, b.q.wr) > arm(b) * 0.9; }),
+  '어드레스 회전: 골반 가운데·머리·두 발은 제자리, 어깨선이 돌아 폭이 1/4 아래로(왼어깨가 카메라 쪽), 채는 아래에서 시계 방향으로만 200도 넘게 돌아 오른쪽 위로, 왼팔은 거의 편 채 손이 머리보다 높이');
+  { const M = _.moveOf('address', 'easy', 'm'), st = (M.P.props || []).find(p => p[0] === 'stick'), F = _.fitOf(M), a = at('address', 'm', 0), u = [a.wr2[0] - a.wr[0], a.wr2[1] - a.wr[1]], l = Math.hypot(u[0], u[1]), tip = [a.wr2[0] + u[0] / l * st[1].ext[1], a.wr2[1] + u[1] / l * st[1].ext[1]];
+    ok(st && st[1].club === 1 && st[1].a === 'wr' && st[1].b === 'wr2' && tip[1] > _.FLOOR && tip[1] < _.FLOOR + 6 && Math.abs(tip[0] - 100) < 6 && F.y0 < 2 && F.x0 < 50 && F.d1 > tip[1] - _.FLOOR, '어드레스 회전: 골프채(stick)를 두 손으로 쥐고, 시작 자세에서 헤드가 두 발 사이 앞 바닥에. 휘두르는 채의 끝까지 그림 범위에 들어감'); }
+  ok(each(g => { const b = at('address', g, 1), s = at('address', g, 1, 'easy', 0), h = at('address', g, 1, 'easy', 1); return b.q.hip[0] - s.q.hip[0] > 6 && dist(s.q.an, b.q.an) < 1e-6 && Math.hypot(h.hd[0] - b.hd[0], h.hd[1] - b.hd[1]) > 5 && dist(h.q.hip, b.q.hip) < 1e-6; }), '어드레스 회전의 흔한 실수: sway는 골반이 6 이상 옆으로(발은 제자리), head는 머리가 5 이상 움직임(골반은 제자리)');
+  // 한발 밸런스: 든 무릎이 앞으로(카메라 반대쪽) 올라간다. 하드는 선 발을 그대로 둔 채 든 발을 앞 → 옆 → 뒤로, 바닥에 닿지 않게
+  ok(each(g => { const b = at('singleLeg', g, 1), s = b.M.R.s; return b.q.k[2] < -18 * s && b.q.an[1] < b.q.an2[1] - 12 * s && Math.abs(b.q.h1[1] - b.q.h2[1]) < 1e-6; }), '한발 밸런스: 든 무릎이 앞으로 18 이상, 발은 12 이상 올라가고 골반선은 수평');
+  ok(each(g => { const a = at('singleLeg', g, 0, 'hard'), f = at('singleLeg', g, 0.33, 'hard'), sd = at('singleLeg', g, 0.66, 'hard'), b = at('singleLeg', g, 1, 'hard'), s = a.M.R.s, h = a.M.R.h.ank;
+    return [f, sd, b].every(J => dist(J.q.an2, a.q.an2) < 1e-6 && H(J, 'an') - h > 2 * s && H(J, 'an') - h < 9 * s && dist(J.q.h1, J.q.an) > leg(J) * 0.97 && Math.abs(J.q.h1[1] - J.q.h2[1]) < 1e-6)
+      && dist(a.q.an, at('singleLeg', g, 1).q.an) < 1e-6 && f.q.an[2] < -15 * s && Math.abs(f.q.an[0] - f.q.h1[0]) < 6 && sd.q.an[0] - sd.q.h1[0] > 18 * s && Math.abs(sd.q.an[2]) < 5 && b.q.an[2] > 12 * s && b.an[1] > b.an2[1] + 3 && f.an[1] < f.an2[1] - 6; }),
+  '한발 밸런스 발 뻗기: 기본의 끝 자세에서 시작, 선 발은 제자리·골반선 수평, 든 발이 앞(-15) → 옆(18) → 뒤(12)로 편 채 바닥 2~9 위를 지남. 화면에서 뒤로 뻗은 발은 선 발보다 아래(가까이), 앞으로 뻗은 발은 위(멀리)');
+  // 팔로프: 끝 자세에서 두 팔이 곧게 펴짐 / 90/90 하드: 손이 가슴 앞에 모여 바닥에서 떨어져 있음
+  ok(each(g => ['easy', 'hard'].every(lv => { const a = at('pallof', g, 0, lv), b = at('pallof', g, 1, lv); return dist(b.q.s, b.q.wr) > arm(b) * 0.96 && dist(b.q.s2, b.q.wr2) > arm(b) * 0.96 && dist(a.q.s, a.q.wr) < arm(a) * 0.5 && b.wr[0] - a.wr[0] > 10 * b.M.R.s && dist(b.q.wr, b.q.wr2) < 6 && dist(a.q.wr, a.q.wr2) < 6; })), '팔로프: 가슴 앞에 모은 두 손(서로 6 안, 팔 길이의 절반 안)을 두 팔이 곧게 펴질 때까지(96% 이상) 밀고, 비스듬한 앞모습이라 화면에서 손이 10 이상 옆으로 나감');
+  ok(each(g => { const a = at('pallof', g, 0), h = at('pallof', g, 0, 'hard'); return Math.abs(h.q.an[0] - h.q.an2[0]) < Math.abs(a.q.an[0] - a.q.an2[0]) * 0.5; }) && each(g => { const h = at('hip9090', g, 0, 'hard'); return H(h, 'wr') > 20 && H(h, 'wr2') > 20 && dist(h.q.wr, h.q.wr2) < 6 && H(at('hip9090', g, 0), 'wr') < 4; }), '팔로프 하드는 두 발 사이가 절반 아래로, 90/90 하드는 두 손이 바닥에서 떨어져 가슴 앞에 모임(기본은 바닥을 짚음)');
 }
 
 // 6) 그리기: 자세가 있으면 true, 없거나 그릴 수 없으면 false. 어떤 경우에도 throw 없음
