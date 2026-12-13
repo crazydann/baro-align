@@ -434,7 +434,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // '새 동작'을 세는 법과 준비 시간은 session.js 한 곳에만 있다: 화면은 SC.newMoves · SC.isNew · SC.planned · SC.prepSec를 부르기만 한다
   const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); // 주석을 뺀 코드
   ok(['SC.isNew(', 'SC.isChanged(', 'SC.planned(', 'SC.prepSec(', 'SC.guideSteps(', 'SC.stepAt(', 'SC.stepName(', 'SC.introText('].every(x => code.includes(x)) && !/NEW_N|doneCount|doneAt|PREP_NEW|PREP_FIRST/.test(code), "새 동작 규칙과 준비 시간은 session.js의 것을 부름 (app.js에 따로 세는 코드 없음)");
-  ok(/새 동작이 있어 \$\{SC\.durText\(pl\.extra\)\}쯤 더 걸려요/.test(app) && /새 동작 \$\{nw\.length\}개 미리 익히기/.test(app) && /data-learn="0" data-from="home"><b>새 동작 \$\{pl\.fresh\.length\}개 미리 익히기/.test(app) && /\$\{recMeta\(r, planOf\(r\), true\)\}/.test(app), '루틴 요약에 더 걸리는 시간(분·초), 루틴 시트와 홈 카드에 미리 익히기 버튼');
+  // v7.2: 홈 카드와 루틴 시트가 같은 한 줄 버튼(learnBtn)을 쓴다 — 새 동작 수 + 더 걸리는 시간(분·초). 새 동작이 없으면 나오지 않는다
+  ok(/const learnBtn = \(pl, from\) => \(!pl\.extra \? '' : `<button class="xtra" data-learn="0" data-from="\$\{from\}"><b>새 동작 \$\{pl\.fresh\.length\}개 미리 익히기<\/b><span>\$\{SC\.durText\(pl\.extra\)\}쯤 더 걸려요<\/span>/.test(app) && /\$\{learnBtn\(pl, 'home'\)\}/.test(app) && /\$\{learnBtn\(pl, 'routine'\)\}/.test(app), '홈 카드와 루틴 시트에 미리 익히기 한 줄: 새 동작 수와 더 걸리는 시간(분·초)');
   /* 화면이 엔진·기록의 규칙을 그대로 쓰는가 (검토에서 이 줄들을 하나씩 망가뜨려도 시험이 모르고 지나갔다). 규칙 자체는 session.js의 순수 함수로 옮겨 state.test.js에서 시험하고,
      여기서는 app.js가 그 함수를 그 자리에서 부르는지만 본다 */
   const fn = (name, end) => { const a = code.indexOf(name); return a < 0 ? '' : code.slice(a, code.indexOf(end || '\n}', a)); };
@@ -722,5 +723,78 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     ok(!lies.length, `${min}분 ${lv}: '시간을 줄였어요·늘렸어요'는 실제로 달라진 동작에만 (어긋난 것 ${lies.length}: ${lies[0] || ''})`);
   }
   ok(simple({ minutes: 30, prog: { bridge: 0.6 } }).rest === 15 && simple({ minutes: 30, level: 'normal', prog: { bridge: 0.6, hipIR: 0.6, ppt: 0.6, wallSit: 0.6, hipFlexor: 0.9 } }).rest > 10, '한두 동작만 힘들면 그 동작의 몫만 줄이고 쉬는 시간은 그대로, 묶음의 평균 배율이 0.85 이하일 때만 더 쉰다');
+}
+
+/* ---------- v7.2 화면 간결화: 화면의 문구 (session.js '화면의 문구') ---------- */
+// 40) 루틴 한 줄의 분량(SC.qtyText): 한 가지 단위로만 적는다 — 횟수로 하는 동작은 '회', 시간으로 하는 동작은 '초'. 숫자는 엔진의 것(세트 · 초 · SC.repsIn)
+{
+  const q = SC.qtyText, live = Object.keys(EX).filter(id => !EX[id].retired), LV3 = SC.LEVEL_KEYS;
+  ok(q({ id: 'bridge', sets: 6, sec: 50 }, 'normal') === `6세트 · 한 세트 ${SC.repsIn('bridge', 'normal', 50)}회` && q({ id: 'bridge', sets: 1, sec: 50 }, 'normal') === `${SC.repsIn('bridge', 'normal', 50)}회`, '횟수로 하는 동작: ' + q({ id: 'bridge', sets: 6, sec: 50 }, 'normal') + ' (한 세트면 ' + q({ id: 'bridge', sets: 1, sec: 50 }, 'normal') + ')');
+  ok(q({ id: 'wallSit', sets: 4, sec: 50 }, 'normal') === '4세트 · 50초씩' && q({ id: 'wallSit', sets: 1, sec: 50 }, 'normal') === '50초', '버티는 동작: 4세트 · 50초씩 (한 세트면 50초)');
+  ok(q({ id: 'hipFlexor', sets: 3, sec: 65 }, 'normal') === '좌우 3번 · 65초씩' && q({ id: 'hipFlexor', sets: 1, sec: 50 }, 'easy') === '좌우 50초씩' && q({ id: 'sidePlank', sets: 2, sec: 30 }, 'easy') === '좌우 2번 · 30초씩', '좌우로 하는 스트레칭·버티기: 좌우 3번 · 65초씩');
+  ok(EX.sideAbd.sides && !!SC.exAt('sideAbd', 'normal').tp && q({ id: 'sideAbd', sets: 4, sec: 40 }, 'normal') === `좌우 4세트 · 한쪽 ${SC.repsIn('sideAbd', 'normal', 40)}회` && q({ id: 'sideAbd', sets: 1, sec: 40 }, 'normal') === `좌우 ${SC.repsIn('sideAbd', 'normal', 40)}회씩`, '좌우로 하는 반복: ' + q({ id: 'sideAbd', sets: 4, sec: 40 }, 'normal'));
+  ok(q({ id: 'wallSit', sets: 4, sec: 50, rest: 30 }, 'normal') === '4세트 · 50초씩 · 휴식 30초' && q({ id: 'wallSit', sets: 1, sec: 50, rest: 30 }, 'normal') === '50초' && !/휴식/.test(q({ id: 'bridge', sets: 6, sec: 50 }, 'normal')), '세트 사이 휴식은 그 난이도의 값과 다른 동작(rest)에만 덧붙임 (한 세트면 쉴 일이 없다)');
+  // 모든 운동 × 난이도: 횟수 줄에는 초가 없고 시간 줄에는 회가 없다(휴식은 빼고). 횟수는 SC.repsIn 그대로, 템포가 없는 동작은 초
+  let bad = [];
+  for (const id of live) for (const lv of LV3) for (const sets of [1, 3]) {
+    const t = q({ id, sets, sec: 45 }, lv), n = SC.repsIn(id, lv, 45), body = t.replace(/ · 휴식 \d+초$/, '');
+    const good = n ? body.endsWith(n + '회' + (EX[id].sides && sets === 1 ? '씩' : '')) && !/초/.test(body) : /45초(씩)?$/.test(body) && !/회/.test(body);
+    if (!good || /[×%]/.test(t) || (!!EX[id].sides) !== /^좌우 /.test(t) || (sets > 1) !== new RegExp('^(좌우 )?' + sets + '(세트|번) · ').test(t)) bad.push(`${id}@${lv}×${sets}: ${t}`);
+  }
+  ok(!bad.length, `모든 운동 × 난이도 × (1 · 3세트) ${live.length * 6}가지: 한 줄에 단위 하나 (어긋난 것 ${bad.length}: ${bad.slice(0, 3).join(' / ')})`);
+  // 추천 루틴의 줄: 단순 구성의 버티기(벽 앉기)는 더 쉬므로 그 초가 붙는다
+  const r = SC.recommend({ minutes: 30, today, level: 'normal', mode: 'simple' }), ws = r.steps.find(h => h.id === 'wallSit');
+  ok(!!ws && ws.rest > SC.restOf('normal') && q(ws, 'normal') === `${ws.sets}세트 · ${ws.sec}초씩 · 휴식 ${ws.rest}초` && r.steps.filter(h => !h.rest).every(h => !/휴식/.test(q(h, 'normal'))), '단순 30분 보통의 벽 앉기: ' + (ws ? q(ws, 'normal') : '없음'));
+}
+// 41) 결과 화면의 한 문장(SC.adjustText): 체감으로 다음 시간이 달라진 동작을 배율 없이 말로. 이름은 두 가지까지
+{
+  const a = SC.adjustText, j = SC.josa;
+  ok(j('브릿지', '을', '를') === '를' && j('오픈북', '을', '를') === '을' && j('누워서 고관절 내회전 (와이퍼)', '을', '를') === '를' && j('벽 기대 앉기 (월싯)', '을', '를') === '을' && j('90/90 벽 호흡', '과', '와') === '과' && j('캣카우', '과', '와') === '와' && j('RDL', '을', '를') === '을', '조사: 마지막 한글의 받침을 본다 (괄호·영문으로 끝나면 그 앞의 한글)');
+  ok(a([['글루트 브릿지', 1, 1.1]]) === '다음엔 글루트 브릿지를 조금 길게 해요' && a([['오픈북', 1.1, 0.99]]) === '다음엔 오픈북을 조금 짧게 해요', '한 가지: ' + a([['글루트 브릿지', 1, 1.1]]));
+  ok(a([['90/90 벽 호흡', 1, 1.1], ['글루트 브릿지', 1, 1.1]]) === '다음엔 90/90 벽 호흡과 글루트 브릿지를 조금 길게 해요', '같은 쪽 두 가지: ' + a([['90/90 벽 호흡', 1, 1.1], ['글루트 브릿지', 1, 1.1]]));
+  ok(a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 1.1]]) === '다음엔 캣카우와 버드독 등 3가지를 조금 길게 해요', '같은 쪽 세 가지부터는 두 가지만 적고 등 N가지: ' + a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 1.1]]));
+  ok(a([['캣카우', 1, 1.1], ['벽 기대 앉기 (월싯)', 1, 0.9]]) === '다음엔 캣카우를 조금 길게, 벽 기대 앉기 (월싯)을 조금 짧게 해요' && a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 0.9], ['브릿지', 1, 0.9]]) === '다음엔 캣카우 등 2가지를 조금 길게, 오픈북 등 2가지를 조금 짧게 해요', '길게 · 짧게가 다 있으면 한 가지씩: ' + a([['캣카우', 1, 1.1], ['벽 기대 앉기 (월싯)', 1, 0.9]]));
+  ok(a([['플랭크', 1, 0.8]]) === '다음엔 플랭크를 더 짧게 해요' && a([['플랭크', 1, 0.8], ['브릿지', 1, 0.9]]) === '다음엔 플랭크와 브릿지를 조금 짧게 해요', "'못 끝냄'만큼 줄었으면 '더 짧게' (체감 버튼의 글과 같은 말)");
+  ok(a([]) === '' && a(null) === '' && a([['브릿지', 1.6, 1.6], ['플랭크', 0.6, 0.6]]) === '', '달라진 것이 없으면(상한 · 하한에 닿음) 문장도 없음');
+  // 실제 배율로: 쉬움 +10% · 힘듦 −10% · 못 끝냄 −20%, 건너뜀은 그대로
+  const step = (d, skip) => a([['브릿지', 1, SC.nextProg(1, d, skip)]]);
+  ok(step(-1) === '다음엔 브릿지를 조금 길게 해요' && step(0) === '' && step(1) === '다음엔 브릿지를 조금 짧게 해요' && step(2) === '다음엔 브릿지를 더 짧게 해요' && step(2, true) === '', '체감 네 가지 → 쉬움 조금 길게 · 적당 없음 · 힘듦 조금 짧게 · 못 끝냄 더 짧게 · 건너뜀 없음');
+  ok([a([['브릿지', 1, 1.1], ['캣카우', 1, 0.9]]), a([['a', 1, 1.1], ['b', 1, 1.1], ['c', 1, 1.1]])].every(t => !/[×%]|배율/.test(t)), '문장에 ×, %, 배율이 없음');
+}
+// 42) 배율 · 퍼센트를 말로 (docs의 v7.2 '문구'): 체감 버튼, 난이도 설명 줄, 결과, 기록 탭. 난이도 줄의 템포 말과 '휴식 N초'는 그대로다
+{
+  ok(SC.growText(0.85) === '투어 성장은 조금 천천히' && SC.growText(1) === '' && SC.growText(1.15) === '투어 성장은 조금 빨리', '난이도 줄의 투어 성장: 이지 조금 천천히 · 보통은 적지 않음 · 하드 조금 빨리');
+  ok(SC.LEVELS.easy.desc === '편한 템포 · 휴식 15초' && SC.LEVELS.normal.desc === '느린 템포 · 휴식 10초' && SC.LEVELS.hard.desc === '더 느리게 · 변형 동작 · 휴식 8초', '난이도 줄의 템포 말과 휴식 초는 그대로');
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const rate = fn('const RATE = [', '];');
+  ok(["{ d: -1, name: '쉬움', label: '다음엔 조금 길게' }", "{ d: 0, name: '적당', label: '그대로' }", "{ d: 1, name: '힘듦', label: '다음엔 조금 짧게' }", "{ d: 2, name: '못 끝냄', label: '다음엔 더 짧게' }"].every(x => rate.includes(x)) && !/[%×]|\d/.test(rate.replace(/d: -?\d/g, '')), '체감 버튼: 쉬움 · 다음엔 조금 길게 / 적당 · 그대로 / 힘듦 · 다음엔 조금 짧게 / 못 끝냄 · 다음엔 더 짧게');
+  const ld = fn('const lvDesc = ', '\n');
+  ok(/SC\.growText\(Golf\.LVMUL\[lv\]\)/.test(ld) && !/성장 ×|×\$\{/.test(code), '난이도 설명 줄: 성장 배율 숫자 대신 SC.growText(그 난이도의 배율)');
+  const res = fn('function renderResult('), sv = fn('function statsView(');
+  ok(/const adj = SC\.adjustText\(changes\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(res) && !/×|배율|LVMUL/.test(res), '결과 화면: 달라진 시간은 SC.adjustText의 한 문장으로, 배율(×)은 적지 않음');
+  ok(!/배율|>×\$\{/.test(sv) && /동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요<\/small>/.test(sv) && /id="resetProg">되돌리기</.test(sv), "기록 탭: 표에 시간 배율 칸이 없고, 설정은 '동작별 시간 조절 되돌리기'");
+}
+// 43) 화면의 차례 (v7.2). 브라우저 없이 app.js의 글자만 본다: 무엇이 어느 화면의 어디에 있는가
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const inOrder = (src, list) => list.every((x, i) => src.indexOf(x) >= 0 && (!i || src.indexOf(x) > src.indexOf(list[i - 1])));
+  // 홈: 인사 → 수평계 한 줄 → 시간 · 난이도 → 한 번 보는 알림 → 루틴 카드(제목 · 칩 하나 · 그림 줄 · 미리 익히기 · 카메라 코치 · 자세히 · 시작) → 나머지
+  const hv = fn('function homeView(');
+  ok(inOrder(hv, ['class="hello"', '${levelRow()}', '오늘 몇 분 할까요?', '${timeSeg(S.min)}', '${lvPick()}', '${homeNote()}', '<div class="rec">', '${recChip(r)}', 'class="strip"', "${learnBtn(pl, 'home')}", "${camSwitch('camQuick')}", 'data-routine>자세히</button>${startBtn()}', '${nextCard()}', '${weekCard()}']), '홈의 차례: 인사 → 수평계 한 줄 → 시간 · 난이도 → 알림 자리 → 루틴 카드 → 나머지');
+  ok(!/mixBar|whyd|이렇게 짠 이유|class="gs"|다음 체크|checkcta/.test(hv), '홈 카드에는 비율 막대 · 이렇게 짠 이유가 없고, 세 가지 점수와 다음 체크는 기록 탭으로');
+  const lr = fn('function levelRow(');
+  ok(/level\(c, true\)/.test(lr) && /return due \? `<button class="hero lvrow" data-check>\$\{body\}<\/button>` : `<a class="hero lvrow" href="#stats">/.test(lr) && /1분 주간 체크로 시작/.test(lr) && /const homeNote = \(\) => /.test(code), '수평계 한 줄: 체크할 때면 주간 체크를 열고 아니면 기록 탭으로 (첫 체크의 입구도 이 줄)');
+  // 루틴 시트: 제목 한 줄 → 미리 익히기 → 목록 → 접힌 두 줄(난이도 · 카메라 코치 / 이렇게 짠 이유 안에 비율 막대) → 시작
+  const rs = fn('function routineSheet(');
+  ok(inOrder(rs, ['<h2 class="rtitle">오늘 루틴 · ${minLabel(r.min)} · ${r.steps.length}가지 · ${MODES[okMode(r.mode)].name}</h2>', "${learnBtn(pl, 'routine')}", '<ol class="steplist">', "${fold('opt', '난이도 · 카메라 코치', `${lvPick()}${camSwitch('camSheet')}`)}", "${fold('why', '이렇게 짠 이유', `${mixBar(r)}<ul class=\"why\">", '<div class="go2 stick">${startBtn()}</div>']), '루틴 시트의 차례: 제목 → 미리 익히기 → 목록 → 접힌 난이도·카메라 → 접힌 이유(비율 막대) → 시작');
+  ok(/<details class="whyd shd" data-sh="\$\{k\}"\$\{shOpen\[k\] \? ' open' : ''\}><summary>/.test(rs) && /if \(!restore\) shOpen = \{\};/.test(rs) && /if \(d && d\.dataset && d\.dataset\.sh\) shOpen\[d\.dataset\.sh\] = d\.open;/.test(code), '접힌 줄은 details/summary: 새로 열면 접혀 있고, 시트 안에서 다시 그릴 때는 펼친 그대로');
+  ok(/<span>\$\{nbsp\(SC\.qtyText\(h, lv\)\)\}<\/span>/.test(rs) && !/gTag|repText|stepInfo/.test(rs) && /some = nw\.length > 0 && nw\.length < new Set\(r\.steps\.map\(h => h\.id\)\)\.size/.test(rs) && /newTag\(some && nw\.includes\(h\.id\)\)/.test(rs), "루틴의 한 줄: 분량 한 줄(SC.qtyText), 목적 칩 없음, '새 동작' 표시는 일부만 새 동작일 때");
+  // 결과: 타일 → 바로 투어 두 줄 → 한 문장 → (체크할 때만) 주간 체크 → 알림 자리 → 홈으로 → 접힌 '오늘 운동 자세히'
+  const rr = fn('function renderResult(');
+  ok(inOrder(rr, ['오늘 운동 끝', '<div class="tiles', '운동 시간', '완료', '연속', '카메라 인정', 'class="golfcta" data-golf', '<p class="dim adj">', 'data-check>1분 체크', '${resultNote()}', 'id="home">홈으로', '<details class="resd"><summary>오늘 운동 자세히</summary>', '<div class="gw dark">', '<div class="bm dark">', 'class="dim lrnr"', '</details>']), '결과의 차례: 타일 → 바로 투어 → 한 문장 → 주간 체크 → 알림 자리 → 홈으로 → 접힌 자세히(목적 막대 · 몸 지도 · 익히기 문장)');
+  ok(!/data-plan|다음 운동|class="rl"|∞|grow/.test(rr) && /\$\{checkDue\(\) \? `<div class="nextplan">/.test(rr) && /!S\.golf\.test/.test(rr), "결과에서 뺀 것: 다음 운동 줄 · 부위별 시간 목록 · 운동 점수 줄 · 테스트 모드의 '지금 공 ∞개'. 주간 체크는 할 때만");
+  ok(/const upTxt = ups\.map\(u => `\$\{GOALS\[STAT_FROM\[u\.k\]\]\} → \$\{STAT_NAME\[u\.k\]\} \+\$\{u\.to - u\.from\}`\);/.test(rr), '바로 투어 둘째 줄: 어느 목적의 운동이 어느 능력치가 됐는지 (v6.1의 약속)');
 }
 process.exit(fail ? 1 : 0);

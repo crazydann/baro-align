@@ -648,6 +648,39 @@
   // 초 → '40초' · '3분' · '1분 30초' (더 걸리는 시간을 알릴 때)
   const durText = s => (s < 60 ? s + '초' : Math.floor(s / 60) + '분' + (s % 60 ? ' ' + (s % 60) + '초' : ''));
 
+  /* ---------- 화면의 문구 (v7.2 화면 간결화. 글자만 만든다: 어디에 보여 줄지는 app.js) ----------
+   * 배율(×) · 퍼센트 같은 엔진의 숫자를 화면에 그대로 내지 않고 말로 적는다 */
+  // 루틴 한 줄의 분량: 한 가지 단위로만 적는다 (전에는 '6세트 × 75초'와 '좌우 번갈아 10회' 두 줄이 서로 다른 단위였다)
+  //   횟수로 하는 동작(템포가 있는 동작) '6세트 · 한 세트 10회' · 좌우로 하면 '좌우 4세트 · 한쪽 8회'
+  //   시간으로 하는 동작 '4세트 · 50초씩' · 좌우로 하는 스트레칭·버티기 '좌우 3번 · 65초씩'
+  //   횟수는 그 세트 시간에 템포대로 끝까지 마칠 수 있는 수(SC.repsIn). 세트 사이 휴식이 그 난이도의 값과 다른 동작(h.rest)은 그 초를 덧붙인다
+  function qtyText(h, lv) {
+    const side = !!EX[h.id].sides, n = SC.repsIn(h.id, lv, h.sec), many = h.sets > 1;
+    const q = n ? (many ? `${side ? '좌우 ' : ''}${h.sets}세트 · ${side ? '한쪽' : '한 세트'} ${n}회` : side ? `좌우 ${n}회씩` : `${n}회`)
+      : side ? (many ? `좌우 ${h.sets}번 · ${h.sec}초씩` : `좌우 ${h.sec}초씩`) : many ? `${h.sets}세트 · ${h.sec}초씩` : `${h.sec}초`;
+    return q + (h.rest && many ? ` · 휴식 ${h.rest}초` : '');
+  }
+  // 조사 고르기: 앞말의 마지막 한글에 받침이 있으면 a(을 · 과), 없으면 b(를 · 와). 괄호나 영문으로 끝나는 이름은 그 앞의 마지막 한글을 본다
+  const josa = (w, a, b) => { const m = String(w).match(/[가-힣](?=[^가-힣]*$)/); return m && (m[0].charCodeAt(0) - 0xAC00) % 28 === 0 ? b : a; };
+  // 결과 화면의 한 문장: 방금 고른 체감으로 다음 시간이 달라진 동작. changes = [[동작 이름, 전 배율, 새 배율]] → '다음엔 브릿지를 조금 길게 해요'
+  //   동작 이름은 두 가지까지만 적는다: 한쪽(길게 또는 짧게)뿐이면 두 가지, 양쪽이 다 있으면 한 가지씩. 나머지는 '등 N가지'. 달라진 것이 없으면 ''
+  //   짧아진 동작이 모두 '못 끝냄'만큼(15% 넘게) 줄었으면 '더 짧게' (체감 버튼의 글과 같은 말)
+  function adjustText(changes) {
+    const ch = (changes || []).filter(c => c && c[1] > 0 && c[2] > 0 && c[2] !== c[1]), up = ch.filter(c => c[2] > c[1]), dn = ch.filter(c => c[2] < c[1]);
+    const max = up.length && dn.length ? 1 : 2;
+    const part = (list, word) => {
+      if (!list.length) return '';
+      const names = list.slice(0, max).map(c => c[0]), last = names[names.length - 1];
+      const head = names.length === 2 ? names[0] + josa(names[0], '과', '와') + ' ' + last : last;
+      return (list.length > names.length ? `${head} 등 ${list.length}가지를` : head + josa(last, '을', '를')) + ' ' + word;
+    };
+    const parts = [part(up, '조금 길게'), part(dn, dn.every(c => c[2] / c[1] <= 0.86) ? '더 짧게' : '조금 짧게')].filter(Boolean);
+    return parts.length ? `다음엔 ${parts.join(', ')} 해요` : '';
+  }
+  // 난이도 설명 줄의 바로 투어 성장: 배율 숫자(golf.js의 LVMUL: 이지 0.85 · 보통 1 · 하드 1.15) 대신 말로. 보통(1배)은 적지 않는다
+  const growText = mul => (mul < 1 ? '투어 성장은 조금 천천히' : mul > 1 ? '투어 성장은 조금 빨리' : '');
+  Object.assign(SC, { qtyText, josa, adjustText, growText });
+
   /* 단계별 보기의 자료와 문구 (화면 없이 시험할 수 있게 여기에 둔다. 그리기와 누르기는 app.js) */
   // 그림 쪽 자료(PoseArt.guide의 결과 g, 없으면 null)를 점검해 단계와 흔한 실수로. n = 그 운동의 설명 줄 수
   //   steps [{ t 멈출 위치(0 시작 자세 ~ 1 끝 자세), cue 짝이 되는 설명 줄, i 그림 쪽 번호(번호 점·실수 그림을 청할 때 쓴다) }] 3개까지

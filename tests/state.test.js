@@ -178,5 +178,12 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   ok(W({}) && W({ phase: 'switch' }) && W({ phase: 'switch', left: 30 }) && !W({ left: T.PREP_NEW }) && !W({ left: T.PREP + 1 }) && !W({ gate: false }) && !W({ stalled: true }) && !W({ ready: true }) && !W({ phase: 'work' }) && !W({ phase: 'rest' }) && !W({ phase: 'rate' }), '인식을 기다리는 것은 카메라가 켜져 있고 멈추지 않았고 아직 인식 전인 준비·반대쪽 준비에서만, 새 동작을 익히는 동안에는 기다리지 않는다');
 }
 
+/* ---------- 20) 난이도 설명 줄의 투어 성장 (v7.2): 배율 숫자 대신 말로. 실제 배율(Golf.LVMUL)과 짝이 맞는가 ---------- */
+{
+  const t = Object.fromEntries(SC.LEVEL_KEYS.map(lv => [lv, SC.growText(Gf.LVMUL[lv])]));
+  ok(t.easy === '투어 성장은 조금 천천히' && t.normal === '' && t.hard === '투어 성장은 조금 빨리', `이지(×${Gf.LVMUL.easy}) 조금 천천히 · 보통(×${Gf.LVMUL.normal}) 적지 않음 · 하드(×${Gf.LVMUL.hard}) 조금 빨리`);
+  ok(Gf.LVMUL.easy < Gf.LVMUL.normal && Gf.LVMUL.normal < Gf.LVMUL.hard && Gf.xpFor(SC.makeEntry(today, rec, resOk, 1800, 1, false)) > Gf.xpFor({ ...SC.makeEntry(today, rec, resOk, 1800, 1, false), lv: 'easy' }), '말과 같은 방향: 같은 운동이면 하드의 성장 점수가 이지보다 큼');
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
 process.exit(fail ? 1 : 0);
