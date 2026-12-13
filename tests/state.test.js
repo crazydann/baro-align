@@ -178,5 +178,31 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   ok(W({}) && W({ phase: 'switch' }) && W({ phase: 'switch', left: 30 }) && !W({ left: T.PREP_NEW }) && !W({ left: T.PREP + 1 }) && !W({ gate: false }) && !W({ stalled: true }) && !W({ ready: true }) && !W({ phase: 'work' }) && !W({ phase: 'rest' }) && !W({ phase: 'rate' }), '인식을 기다리는 것은 카메라가 켜져 있고 멈추지 않았고 아직 인식 전인 준비·반대쪽 준비에서만, 새 동작을 익히는 동안에는 기다리지 않는다');
 }
 
+/* ---------- 8) 음성 안내의 기본값 (v7.1 소리로 세기): 새 사용자는 켜짐, 쓰던 사람은 처음 한 번만 켜 주고 그 뒤로는 고른 대로 ---------- */
+{
+  const rt = st => read(JSON.parse(JSON.stringify(st))).state; // 저장했다 다시 읽기
+  const v70 = (o = {}) => { const x = JSON.parse(JSON.stringify(good())); delete x.von; return Object.assign(x, { voice: false }, o); }; // v7.0까지의 저장본: 켜 준 표시(von)가 없다
+  ok(SC.fresh().voice === true && SC.fresh().von === 1 && SC.fresh().sound === true, '새 상태: 음성 안내 켜짐(+ 켜 준 표시), 비프음 켜짐');
+  const a = rt(v70());
+  ok(a.voice === true && a.von === 1 && rt(v70({ voice: true })).voice === true && a.history.length === 3 && a.level === 'hard' && a.cam === true, 'v7.0 저장본(음성 안내 꺼짐)을 처음 열면 한 번 켜 준다. 기록과 다른 설정은 그대로');
+  ok(same(rt(a), a) && rt(rt(a)).voice === true, '켜 준 상태를 저장했다 다시 열어도 그대로');
+  const off = rt(Object.assign({}, a, { voice: false }));
+  ok(off.voice === false && off.von === 1 && rt(off).voice === false && rt(rt(off)).voice === false, '그 뒤에 끄면 꺼진 채로 남는다 (다시 열어도 다시 켜지 않는다)');
+  ok(rt(Object.assign({}, off, { voice: true })).voice === true, '다시 켠 것도 그대로');
+  ok([true, '1', 2, 0, null, 'x'].every(v => { const r = rt(Object.assign(v70(), { von: v })); return r.voice === true && r.von === 1; }) && rt(Object.assign(v70(), { von: 1, voice: 'yes' })).voice === true && rt(Object.assign(v70(), { von: 1, voice: 0 })).voice === false, '켜 준 표시는 1일 때만 표시로 본다 (엉뚱한 값이면 한 번 켜 준다), 저장하는 표시는 늘 1');
+  const o1 = read({ v: 1, voice: false, history: [{ date: '2025-03-01', c: 'pelvis', s: [0, 1, -1] }] }).state, o2 = read({ v: 2, history: [{ date: '2025-06-01', t: 5, min: 10, dur: 600, holes: [{ id: 'plank', sets: 2, sec: 40, d: 0 }], load: {} }] }).state;
+  ok(o1.voice === true && o1.von === 1 && o2.voice === true && o2.von === 1 && SC.migrate({ v: 2, voice: false, history: [] }).voice === true, '더 옛 저장본(v1 · v2)도 한 번 켜 준다');
+  ok(Object.assign(SC.fresh(), SC.prefsOf(off)).voice === false && Object.assign(SC.fresh(), SC.prefsOf(off)).von === 1 && Object.assign(SC.fresh(), SC.prefsOf(a)).voice === true, '기록을 지우거나 예시 기록에서 넘어올 때(fresh + 이어 가는 설정): 고른 값과 표시가 이어진다');
+  // 백업
+  const imp = (d, prev) => { const r = read(JSON.parse(JSON.stringify(d))).state; return SC.importMode(r, d, prev); };
+  ok(imp(v70(), off).voice === false && imp(v70({ voice: true }), off).voice === false && imp(v70(), off).von === 1, '옛 백업(표시 없음)을 음성 안내를 끈 기기에 불러오면: 꺼진 채 (백업에는 v7.1에서 고른 값이 없다)');
+  ok(imp(v70(), a).voice === true && imp(v70(), Object.assign(SC.fresh(), { demo: true })).voice === true, '옛 백업을 켜 둔 기기 · 처음 쓰는 기기에 불러오면: 켜짐');
+  ok(imp(off, a).voice === false && imp(a, off).voice === true && imp(off, a).von === 1, 'v7.1 백업은 백업에 적힌 값대로 (끈 백업은 꺼짐, 켠 백업은 켜짐)');
+  // 두 탭: 이 탭에서 바꾼 것이 아니면 그쪽 값 — 켜 주기만 하고 건드리지 않은 탭이 다른 탭에서 끈 것을 되켜지 않는다
+  ok(SC.pick3(true, true, false) === false && SC.pick3(true, false, true) === false && SC.pick3(false, true, false) === true && SC.pick3(true, true, true) === true && SC.pick3(false, false, true) === true, '두 탭의 음성 안내: 바꾼 쪽의 값');
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  ok(/prefs\.voice = SC\.pick3\(synced\.p\.voice, S\.voice, E\.voice\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice \}/.test(app), '화면: 두 탭을 합칠 때 음성 안내도 바꾼 쪽의 값(SC.pick3)');
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
 process.exit(fail ? 1 : 0);

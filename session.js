@@ -778,10 +778,109 @@
   const repHintAt = target => Math.max(1, Math.min(2, target - 1));
   const hintHead = k => (k ? `${k === 1 ? '한' : '두'} 번 남았어요` : '10초 남았어요');
 
+  /* ---------- 소리로 세기 (v7.1) ----------
+   * 화면을 보지 않고도 따라 할 수 있게, 세트 동안 말할 것을 시간표로 만든다. 시간표는 세트 시계(ms) 위에 놓인다: 안내 그림 · 템포 칩과 같은 시계(app.js의 P.at → cycle)라
+   * 소리 · 칩 · 그림이 어긋나지 않고, 시계가 서면(일시정지 · 단계별 보기 · 카메라가 인정하지 않는 동안) 세기도 서 있다가 그 자리에서 이어진다. 말하기(우선순위 · 버리기)는 app.js의 Voice.
+   * 템포가 있는 운동(이지는 그림의 박자 그대로): 구간이 바뀔 때 그 이름(템포 칩과 같은 이름: 올리기 · 멈춤 · 내리기)을 말하고, 그 구간의 1초마다 '둘, 셋, 넷…'을 센다 → 3초 구간은 "내리기, 둘, 셋"
+   *   0.6초보다 짧은 구간은 말하지 않고(NAME), 세는 말은 그 뒤로 구간이 0.4초 넘게 남을 때만(KEEP)
+   *   세트의 어디인지: 반복을 시작하는 말에 차례를 붙인다 — "두 번째, 올리기" … "마지막, 올리기". 첫 반복은 세트를 여는 "시작"이 대신한다("시작, 올리기").
+   *     세는 말이 '둘, 셋…'이라 차례를 '둘, 올리기'로 부르면 "내리기, 둘, 셋, 넷, 올리기"처럼 앞 구간을 더 센 것으로 들린다 → 차례는 '번째'로 부른다
+   *     차례는 그것을 말하는 시간만큼 앞에서(0.8~1.2초) 말하기 시작한다: 구간 이름('올리기')이 구간이 바뀌는 때에 들리게. 그 자리와 겹치는 세는 말은 하지 않는다
+   *     세트 시간이 목표 횟수(SC.repsIn)를 채우고도 남아 그림이 한 번 더 가는 세트: 가는 구간이 끝나고 1초 넘게 남으면(PART) 그 반복까지 부르고 "마지막"은 거기에 붙는다. 아니면 조용히 둔다
+   *   카메라가 이끄는 반복 세트(metro): 차례를 붙이지 않는다(세지도 않은 것을 부르지 않는다). 인정된 순간에 인정된 횟수를 부르고("한 번": repWord), 시간표는 목표를 채울 때까지 메트로놈으로 이어진다
+   * 버티기(템포가 없는 운동. 움직이며 버티는 변형 둘도): 시작할 때 "삼십 초 버티기", 남은 시간이 10초 단위일 때 "이십 초" · "십 초", 마지막 5초는 "오, 사, 삼, 이, 일". 10초 이하의 짧은 버티기는 마지막 5초만
+   * 세트 앞뒤: 준비 · 반대쪽 준비 · 휴식의 마지막 3초는 "삼, 이, 일"(cueTick), 세트는 "시작"으로 연다(시간표의 첫 말, open. 운동 소개가 아직 읽히는 중이면 끝나기를 기다렸다가: cueOpenAt)
+   * 말은 모두 한글로 적는다(숫자로 적으면 읽는 법이 기기마다 다르다) */
+  const CUE = { NAME: 600, KEEP: 400, PART: 1000, MERGE: 700, LATE: 300, MARK: 4, RATE: 1.1 };
+  const N1 = ['', '하나', '둘', '셋', '넷', '다섯', '여섯', '일곱', '여덟', '아홉'], N10 = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔'];
+  const C1 = ['', '한', '두', '세', '네'], S1 = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+  const in99 = n => Number.isInteger(n) && n >= 1 && n <= 99;
+  const numKo = n => (in99(n) ? N10[Math.floor(n / 10)] + N1[n % 10] : ''); // 세는 말: 하나 · 둘 · … · 열하나 · 스물둘
+  const cntKo = n => (!in99(n) ? '' : n === 20 ? '스무' : N10[Math.floor(n / 10)] + (C1[n % 10] || N1[n % 10])); // '번' 앞의 꼴: 한 · 두 · 세 · 네 · 다섯 · … · 열한 · 스무
+  const sinoKo = n => (in99(n) ? (n >= 20 ? S1[Math.floor(n / 10)] : '') + (n >= 10 ? '십' : '') + S1[n % 10] : ''); // 초: 오 · 십 · 십오 · 삼십 · 사십오
+  const ordKo = n => (in99(n) ? (n === 1 ? '첫' : cntKo(n)) + ' 번째' : ''); // 차례: 두 번째 · 세 번째
+  const repWord = n => (in99(n) ? cntKo(n) + ' 번' : ''); // 카메라가 인정한 횟수: 한 번 · 두 번
+  // 그 말을 하는 데 걸리는 시간의 어림(ms): 글자(음절)마다 0.19초 + 쉼표 · 마침표마다 0.18초. 말이 끝났다는 신호가 오지 않는 기기에서 '아직 말하는 중'을 이것으로 가늠한다(app.js Voice)
+  const sayMs = (text, rate = 1) => Math.round((150 + 190 * (String(text).match(/[가-힣0-9]/g) || []).length + 180 * (String(text).match(/[,.·!?]/g) || []).length) / (rate > 0 ? rate : 1));
+  // 그 세트의 시간표를 만들 재료. metro = 카메라가 이끄는 반복 세트인가
+  //   템포가 있으면 { tp, mv 구간 이름, per, sec, n 목표 횟수, metro }, 없으면(버티기) { tp: null, sec }
+  function cueOf(id, lv, sec, metro) {
+    const x = exAt(id, lv);
+    return x && x.tp && x.mv ? { tp: x.tp, mv: x.mv, per: x.per === 2 ? 2 : 1, sec, n: SC.repsIn(id, lv, sec) || 1, metro: !!metro } : { tp: null, sec };
+  }
+  // 세트 시계가 from을 지나 to에 닿는 사이(from < at ≤ to, ms)에 말할 것들 (시각 순서)
+  //   → [{ at, text, open 세트를 여는 말(안내처럼 꼭 말한다), of 그 말이 속한 구간이 시작되는 시각(to 끝나는 시각), name 그 구간 이름, go 반복을 시작하는 말, r 몇 번째 반복, lead 차례를 말하는 시간, count 세는 말의 수, rest 시작 자세의 '멈춤' }]
+  function cueWords(o, from, to) {
+    if (!o || !(to > from) || !(o.sec > 0)) return [];
+    const out = o.tp ? tempoCue(o, from, to) : holdCue(o);
+    return out.filter(w => w.at > from && w.at <= to);
+  }
+  function holdCue(o) {
+    const sec = Math.round(o.sec), long = sec > 10 && sec <= 99, out = [{ at: 0, text: long ? `시작, ${sinoKo(sec)} 초 버티기` : '시작', open: true }];
+    if (long) for (let r = Math.floor((sec - 1) / 10) * 10; r >= 10; r -= 10) if (sec - r >= CUE.MARK) out.push({ at: (sec - r) * 1000, text: sinoKo(r) + ' 초' }); // 시작하는 말이 끝나기 전의 것은 건너뛴다
+    for (let j = Math.min(5, sec - 1); j >= 1; j--) out.push({ at: (sec - j) * 1000, text: S1[j] });
+    return out;
+  }
+  function tempoCue(o, from, to) {
+    const [a, b, c, d] = o.tp.map(v => v * 1000), T = a + b + c + d, L = d * 0.75, per = o.per === 2 ? 2 : 1, end = o.metro ? Infinity : o.sec * 1000;
+    const startOf = r => Math.floor((r - 1) / per) * T + L + ((r - 1) % per ? a + b : 0), goOf = r => ((r - 1) % per ? c : a);
+    // 부를 마지막 반복: 목표 횟수. 세트 시간이 남아 그림이 한 번 더 갈 때, 가는 구간을 마치고 1초 넘게 남으면 그 반복까지
+    const n = Math.max(1, o.n || 1), m = o.metro ? Infinity : end - startOf(n + 1) >= goOf(n + 1) + CUE.PART ? n + 1 : n;
+    const out = [{ at: 0, text: '시작', open: true }];
+    let prev = out[0];
+    const put = w => { out.push(w); prev = w; };
+    const k1 = Math.floor(Math.max(0, Math.min(to, end)) / T) + 1;
+    // 차례를 붙인 말의 시각은 앞의 말에 달려 있어 처음부터 만든다(어느 구간을 물어도 같은 시각이 나오게). 메트로놈은 끝이 없으니 물은 곳 둘레만
+    for (let k = o.metro ? Math.max(0, Math.floor(Math.max(0, from) / T) - 1) : 0; k <= k1; k++) {
+      const s = k * T + L;
+      // 구간 [시작, 길이, 이름, 몇 번째 반복, 반복을 시작하는 구간인가, 이름을 말할 만큼 긴가]. 시작 자세에서 쉬는 구간은 템포 칩과 같게 1초부터 '멈춤'(그보다 짧으면 칩도 다음 '가기'를 미리 보여 준다)
+      const ph = [[s, a, o.mv[0], k * per + 1, true, true], [s + a, b, '멈춤', k * per + 1, false, b >= CUE.NAME], [s + a + b, c, o.mv[1], k * per + per, per === 2, c >= CUE.NAME], [s + a + b + c, d, '멈춤', k * per + per, false, d >= 1000]];
+      for (let i = 0; i < 4; i++) {
+        const [at, dur, name, r, go, long] = ph[i];
+        if (r > m) continue; // 부르지 않는 반복(세트 끝의 자투리)
+        if (go && r === 1) { // 첫 반복: 세트를 여는 말이 대신한다. 금방(0.7초 안에) 시작하면 한마디로
+          if (at < CUE.MERGE) Object.assign(out[0], { text: '시작, ' + name, go: true, name, r, of: at, to: at + dur }); else put({ at, text: name, go: true, name, r, of: at, to: at + dur });
+        } else if (go && !o.metro) { // 차례를 붙인다. 차례를 말하는 시간(lead)만큼 앞에서 시작해 구간 이름이 구간이 바뀌는 때에 들리게 한다.
+          // 그 자리와 0.1초 넘게 겹치는 세는 말과 시작 자세의 '멈춤'은 하지 않는다(차례와 이름이 밀리거나 버려지지 않게). 앞의 구간 이름이 아직 끝나지 않았으면 끝난 뒤에
+          const label = r === m ? '마지막' : ordKo(r), lead = sayMs(label + ',', CUE.RATE), free = () => prev.at + sayMs(prev.text, CUE.RATE) + 60;
+          while ((prev.count || prev.rest) && free() > at - lead + 100) { out.pop(); prev = out[out.length - 1]; } // 0.1초까지는 차례를 그만큼 늦춘다
+          put({ at: Math.min(at, Math.max(at - lead, free())), text: label + ', ' + name, go: true, name, r, lead, of: at, to: at + dur });
+        } else if (go || long) put({ at, text: name, name, r, of: at, to: at + dur, ...(go ? { go: true } : {}), ...(i === 3 ? { rest: true } : {}) });
+        for (let j = 1; (go || long) && dur - j * 1000 >= CUE.KEEP; j++) put({ at: at + j * 1000, text: numKo(j + 1), count: j + 1, name, of: at });
+      }
+    }
+    return out.filter(w => w.open || w.at <= end - CUE.KEEP); // 세트가 끝나기 직전의 말은 하지 않는다
+  }
+  // 세트를 여는 말을 실제로 말하게 된 때(세트 시계 at)의 말 → { text, of 이름을 들려준 구간(없으면 null), name }
+  //   여는 말은 읽고 있는 운동 소개를 끊지 않고 그것이 끝나기를 기다렸다 말한다(app.js) → 세트가 시작되고 조금 지나서 말하게 될 수 있다:
+  //   제때(0.3초 안)면 시간표의 첫 말 그대로('시작, 올리기'). 늦었으면 '시작' 뒤에 지금 구간의 이름을 붙이고(그 구간이 0.8초 넘게 남았을 때), 아니면 '시작'만 하고 다음 구간 이름을 기다린다
+  //   버티기는 3초까지는 그대로('시작, 삼십 초 버티기'), 더 늦으면 '시작'만
+  function cueOpenAt(o, at) {
+    const w0 = cueWords(o, -1, 0)[0];
+    if (!w0) return { text: '', of: null };
+    if (!(at > CUE.LATE)) return { text: w0.text, of: w0.of == null ? null : w0.of, name: w0.name };
+    if (!o.tp) return { text: at <= 3000 ? w0.text : '시작', of: null };
+    const cur = [w0, ...cueWords(o, 0, at + 2000)].filter(w => w.of != null && !w.count && w.of <= at).pop();
+    return cur && cur.to - at >= 800 ? { text: '시작, ' + cur.name, of: cur.of, name: cur.name } : { text: '시작', of: null };
+  }
+  // 그 말을 지금 어떻게 말할까. heard = 이름을 들려준 마지막 구간(그 구간이 시작되는 시각 of. 없으면 null)
+  //   세는 말인데 그 구간의 이름을 아직 들려주지 못했으면(안내가 말하는 중이라 버려졌다 · 멈췄다가 이어 간다) 수 대신 구간 이름을 말한다:
+  //   "10초 남았어요 … 둘, 멈춤"이 아니라 "10초 남았어요 … 올리기, 멈춤" — 듣기만 하는 사람이 지금 어느 구간인지 놓치지 않게
+  const cueText = (w, heard) => (w && w.count && w.name && heard !== w.of ? w.name : w ? w.text : '');
+  // 따라잡기: 지금 구간(ph = 그 구간의 말: { of, name })의 이름을 아직 들려주지 못했으면, 말할 수 있게 되자마자(안내가 끝남 · 멈췄다가 이어 감) 들려줄 이름 → 이름 또는 ''
+  //   at 세트 시계, next 다음 구간 이름을 말할 시각(없으면 null). 구간이 아직 시작되지 않았거나 다음 이름까지 1초가 안 남았으면 그냥 기다린다
+  const cueCatch = (ph, heard, at, next) => (ph && ph.name && ph.of != null && heard !== ph.of && at >= ph.of && (next == null || next - at >= 1000) ? ph.name : '');
+  // 준비 · 반대쪽 준비 · 휴식의 마지막 3초: 남은 시간이 left초가 된 눈금에 말할 것 → '삼' · '이' · '일' · ''
+  const cueTick = (phase, left) => ((phase === 'prep' || phase === 'switch' || phase === 'rest') && left >= 1 && left <= 3 ? S1[left] : '');
+  // 지금 세어도 되는가: 멈춰 있을 때(일시정지 · 단계별 보기 · 이어 가기 전의 3초) · 체감을 고를 때 · 끝난 뒤 · 새 동작을 익히는 시간에는 말하지 않는다
+  const cueOn = ({ phase, paused, left }) => !paused && (phase === 'work' || ((phase === 'prep' || phase === 'switch' || phase === 'rest') && !isLearning(phase, left)));
+
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
-   * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, mode, plan, prog, history[], checks[], profile, golf?, draft?, tip? }
-   *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다) */
+   * 저장 상태 S = { v: 3, demo, voice, von, sound, cam, notified, min, level, mode, plan, prog, history[], checks[], profile, golf?, draft?, tip? }
+   *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다)
+   *   voice 음성 안내(소리로 세기 포함: v7.1부터 기본으로 켠다) / von 1 = 음성 안내를 기본으로 켜 준 저장본이다.
+   *     von이 없는 저장본 · 백업(v7.0까지)은 읽을 때 한 번 켜 주고 von을 적는다. 그 뒤로는 저장된 값 그대로다 → 켜 준 뒤에 끈 것은 꺼진 채로 남는다 */
   const { MINUTES, REGIONS } = SC;
   const LEGACY = { // v1 기록(코스 이름만 남아 있음)을 운동 목록으로
     pelvis: ['ppt', 'hipFlexor', 'bridge', 'deadbug', 'clamshell', 'birdDog', 'plank', 'catCow', 'child'],
@@ -804,13 +903,15 @@
   // 백업을 불러올 때의 동작 구성과 알림. m 점검을 마친 백업 상태 / d 백업 원본 / prev 지금 상태
   //   동작 구성이 없는 옛 백업은 지금 고른 구성 그대로. '단순으로 바뀌었어요' 알림은 쓰던 기기에서는 다시 띄우지 않는다(처음 쓰는 기기라면 알린다).
   //   어느 경우든 결과가 단순이 아니면 알림은 남기지 않는다 (일반으로 짠 루틴 위에 '동작 가짓수를 줄였어요'가 뜨지 않게)
+  //   음성 안내: 켜 준 적이 없는 옛 백업(von 없음)에는 v7.1에서 고른 값이 없다 → 이 기기에서 지금 고른 값 그대로(껐으면 꺼진 채, 처음 쓰는 기기면 켜짐)
   function importMode(m, d, prev) {
     if (!isMode(d && d.mode)) { m.mode = okMode(prev.mode); if (!prev.demo) delete m.tip; }
     if (m.mode !== 'simple') delete m.tip;
+    if (!(d && d.von === 1)) m.voice = !!prev.voice;
     return m;
   }
   function fresh() {
-    return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, level: 'normal', mode: 'simple',
+    return { v: 3, demo: false, voice: true, von: 1, sound: true, cam: false, notified: '', min: 30, level: 'normal', mode: 'simple',
       plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
       prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
   }
@@ -850,7 +951,7 @@
   function migrate(s) {
     if (s.v === 3) return s;
     const n = fresh();
-    Object.assign(n, { voice: !!s.voice, sound: s.sound !== false, cam: !!s.cam, demo: !!s.demo });
+    Object.assign(n, { sound: s.sound !== false, cam: !!s.cam, demo: !!s.demo }); // 음성 안내는 켠다(fresh): 켜 준 적이 없는 저장본이다 (아래 readState)
     if (s.plan) Object.assign(n.plan, { days: s.plan.days, time: s.plan.time, min: s.plan.min, lead: s.plan.lead, notify: s.plan.notify });
     n.checks = (s.posture || []).map(p => ({ date: p.date, wall: p.v }));
     n.history = (s.history || []).map(h => {
@@ -937,7 +1038,8 @@
       const m = migrate(d), s = fresh();
       const history = m.history.map(okEntry).filter(Boolean), raw = Array.isArray(m.checks) ? m.checks : [], checks = raw.map(okCheck).filter(Boolean);
       if (m.history.length && !history.length) return null;
-      Object.assign(s, { demo: !!m.demo, voice: !!m.voice, sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
+      // 음성 안내: 켜 준 적이 없는 저장본(von 없음)은 여기서 한 번 켠다. 켜 준 뒤로는 고른 값 그대로
+      Object.assign(s, { demo: !!m.demo, voice: d.von === 1 ? !!m.voice : true, sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
         min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), mode: okMode(d.mode), plan: okPlan(m.plan), history, checks, profile: okProfile(m.profile) });
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
       const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;
@@ -951,6 +1053,7 @@
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,
     GATE, gateKind, gate, stallCue, gateStep, setCredit, setClock, creditDue, repHintAt, hintHead,
+    CUE, numKo, cntKo, sinoKo, ordKo, repWord, sayMs, cueOf, cueWords, cueOpenAt, cueText, cueCatch, cueTick, cueOn,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okProfile, bornAt, setBirth, okGender, okLevel, okMode });
 })();

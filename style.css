@@ -234,6 +234,9 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .dim{color:#a9b6cf;margin-top:6px}
 .pbar{display:flex;align-items:center;gap:10px;font-size:14px;color:#a9b6cf}
 .pbar .x{min-height:44px;padding:0 6px;color:#a9b6cf;font-size:14px}
+.pbar .vbtn{min-height:44px;min-width:44px;margin-right:-6px;padding:0 6px;display:inline-flex;align-items:center;gap:4px;color:#dfe6f5;font-size:14px;font-weight:700;white-space:nowrap} /* 음성 안내 켬 · 끔: 카메라 없이 하는 운동에서도 한 번에 */
+.pbar .vbtn svg{width:20px;height:20px;flex:none;fill:currentColor}.pbar .vbtn svg .w{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.pbar .vbtn.off{color:#8c99b5}
 .prog{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px}
 .prog i{height:6px;border-radius:3px;background:#ffffff26}
 .prog i.d{background:#7097ff}.prog i.c{background:var(--vial)}
