@@ -27,6 +27,7 @@ jobs:
       - run: node tests/session.test.js
       - run: node tests/golf.test.js
       - run: node tests/state.test.js
+      - run: node tests/pose.test.js
       - run: node tests/platform.test.js
 
   build:
@@ -38,7 +39,7 @@ jobs:
       - name: Collect site files
         run: |
           mkdir _site
-          cp -r index.html style.css golf.css data.js session.js coach.js golf-art.js golf.js app.js sw.js manifest.webmanifest icons vendor models _site/
+          cp -r index.html style.css golf.css data.js session.js coach.js pose-art.js golf-art.js golf.js app.js sw.js manifest.webmanifest icons vendor models _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
