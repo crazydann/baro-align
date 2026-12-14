@@ -462,7 +462,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(!/getContext\(['"]2d['"]\)/.test(app.split('/* ---------- 캐릭터 그림 ----------')[1].split('/* ---------- 수평계')[0]) && !/clearRect/.test(app) && /figRefresh\(true\)/.test(app), '캐릭터 그림 캔버스는 그림 쪽만 그림(앱은 지우지도 덧그리지도 않음) · 앱으로 돌아오면 다시 그림');
   // 자세 익히기(5.3): 큰 그림은 고른 단계(step)를, 작은 그림은 흔한 실수(bad)를 넘길 수 있고, 익히기 자료는 guide에서 받는다
   ok(live.every(k => k.includes('step')) && thumb.every(k => k.includes('bad')) && used.includes('guide'), '단계별 보기: 큰 그림에 step, 흔한 실수 그림에 bad, 자료는 PoseArt.guide');
-  // '새 동작'을 세는 법과 준비 시간은 session.js 한 곳에만 있다: 화면은 SC.newMoves · SC.isNew · SC.planned · SC.prepSec를 부르기만 한다
+  // '새 동작'을 세는 법과 준비 시간은 session.js 한 곳에만 있다: 화면은 SC.isNew · SC.planned(새 동작 id들은 .fresh) · SC.prepSec를 부르기만 한다
   const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); // 주석을 뺀 코드
   ok(['SC.isNew(', 'SC.isChanged(', 'SC.planned(', 'SC.prepSec(', 'SC.guideSteps(', 'SC.stepAt(', 'SC.stepName(', 'SC.introText('].every(x => code.includes(x)) && !/NEW_N|doneCount|doneAt|PREP_NEW|PREP_FIRST/.test(code), "새 동작 규칙과 준비 시간은 session.js의 것을 부름 (app.js에 따로 세는 코드 없음)");
   // v7.2: 홈 카드와 루틴 시트가 같은 한 줄 버튼(learnBtn)을 쓴다 — 새 동작 수 + 더 걸리는 시간(분·초). 새 동작이 없으면 나오지 않는다
@@ -562,7 +562,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
 // 26) 새 동작(docs/V7.md 5.3): 그 동작(그 난이도의 변형)을 끝낸 적이 2번 미만이면 새 동작. 세는 법은 여기(session.js) 한 곳
 //     + 달라진 점: 아는 동작인데 난이도를 올려 하는 법이 달라진 것 (변형이 아닌 동작의 그 난이도 요령)
 {
-  const { isNew, newMoves, doneCount, moveKey } = SC;
+  const { isNew, doneCount, moveKey } = SC, newMoves = (h, steps, lv) => SC.planned(h, steps, lv).fresh; // 루틴의 새 동작 id들(화면이 쓰는 값 그대로)
   const E = (date, lv, holes) => ({ date, t: 0, min: 30, ...(lv ? { lv } : {}), dur: 1800, holes: holes.map(h => (typeof h === 'string' ? { id: h, sets: 2, sec: 40, d: 0 } : { sets: 2, sec: 40, d: 0, ...h })), load: {} });
   ok(SC.NEW_N === 2, '새 동작의 기준: 끝낸 적 2번 미만');
   const live = Object.keys(EX).filter(id => !EX[id].retired);
@@ -1461,7 +1461,10 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const src = [cut('const Voice = (() => {', '\nVoice.init('), 'const say = text => Voice.say(SC.spoken(text));',
       cut('let P = null, timer = 0;', '\nfunction rate(d, skip) {'), cut(app.includes('function introMark()') ? 'function introMark()' : 'function togglePause()', '\n// 운동 중에 그림을 눌렀다'), cut('function camDown(st, was) {', '\nfunction camStop() {'),
       'function frame(dt) { lastDt = dt; ' + cut("  if (P && P.phase === 'work' && !P.paused) {", '\n  // 새 동작의 준비 시간') + ' }',
-      'return { Voice, startSession, advance, tick, frame, togglePause, cueRep, camDown, introRedo, tickPart, retick, waitText, P: () => P };'].join('\n');
+      // (v7.4) o.rec = 인식 표시(진짜 recSignal: 화면 밖이면 저절로 멈추고 돌아오면 이어 간다)도 떼어 온다. 틀은 그것을 부르지 않는다(renderFb가 빈 함수다): 시험이 영상 한 장마다 직접 부른다
+      o.rec ? cut('const hushed = () =>', '\n// 카메라가 켜져 있는 동안의 큰 숫자') : '',
+      // drop = 운동 화면이 닫힌 것처럼 P만 비운다(말하기는 멈추지 않는다: 기다리던 말이 그 뒤에 무엇을 하는지 보려고)
+      'return { Voice, startSession, advance, tick, frame, togglePause, cueRep, camDown, introRedo, tickPart, retick, waitText, P: () => P, drop: () => { P = null; }' + (o.rec ? ', recSignal' : '') + ' };'].join('\n');
     // 가짜 시계와 타이머 (setTimeout · setInterval: 1초 눈금과 말하기의 타이머가 제 시각에 돈다)
     let now = 1e6, seq = 0, h = null; const timers = [];
     const add = (fn, ms, every) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, ms || 0), fn, every }); return id; }, del = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
@@ -1508,7 +1511,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const run = (ms, each) => { for (let t = 0; t < ms; t += 50) { runTo(now + 50); if (!env.freeze) feed(); h.frame(50); if (each) each(); } };
     const until = (f, max = 90000) => { let t = 0; while (!f() && t < max) { run(250); t += 250; } return t; };
     // 운동을 시작한다(진짜 startSession). 카메라 모드면 카메라는 켜진 것으로. go = 소개가 끝난 뒤 세트를 연다 / credit = 카메라가 반복 하나를 인정했다(recSignal이 하는 일)
-    const start = steps => { h.startSession({ min: 5, level: 'normal', steps }); const P = h.P(); if (P.camMode) { P.camState = 'on'; P.cam = { setActive() {}, result: () => ({ form: null, reps: null, vt: 0, rej: 0 }), stop() {} }; } return P; };
+    const start = (steps, level = 'normal') => { h.startSession({ min: 5, level, steps }); const P = h.P(); if (P.camMode) { P.camState = 'on'; P.cam = { setActive() {}, result: () => ({ form: null, reps: null, vt: 0, rej: 0 }), stop() {} }; } return P; };
     const go = () => { until(() => !h.Voice.guiding(), 20000); h.advance(); };
     const credit = () => { const P = h.P(); who.reps++; P.gk = 'reps'; P.cr++; h.cueRep(P.cr); };
     return { h, V: h.Voice, env, who, C, M, run, until, start, go, credit, said, calls, els, now: () => now, heard: () => said.filter(e => !e.cancel && e.start != null).map(e => e.text), cancels: () => said.filter(e => e.cancel).length };
@@ -1534,13 +1537,28 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   { const R = rig({ cam: false }), P = R.start([{ id: 'plank', sets: 3, sec: 30 }]); R.run(1300); R.h.togglePause(); R.run(10500); R.h.togglePause(); R.run(150); const d = P.act; R.h.tickPart(); const add = P.act - d;
     ok(add > 0.1 && add < 0.2, `일시정지 10.5초 뒤 이어 가서 0.15초 만에 누름: 그 0.15초만 더한다(${add.toFixed(2)}초) — 멈춰 있던 동안의 눈금 뒤 시간(0.95초)은 운동 시간이 아니다 (재확인)`);
     ok(/function tickPart\(\) \{ if \(P && tickAt && !P\.paused && !waiting\(\) && !\(P\.phase === 'work' && P\.gk\)\) P\.act \+= Math\.max\(0, Math\.min\(1, \(performance\.now\(\) - tickAt\) \/ 1000\)\); \}/.test(app), 'tickPart: 몸을 기다리는 중 · 카메라가 이끄는 세트에서는 더하지 않고, 한 번에 1초를 넘지 않는다(잠들었다 깬 탭)'); }
+  // (v7.4) 화면 밖이라 저절로 멈췄다가 돌아와 저절로 이어 간 뒤에도 같다: 이어 간 때부터 잰다(recSignal의 resync). 진짜 recSignal을 영상 한 장마다 돌린다.
+  //   카메라가 이끌지 않는 세트(영상 파일 연습)에서만 보인다: 카메라가 이끄는 세트는 눈금 뒤의 시간을 아예 더하지 않는다(아래). 돌아온 몸이 1초 눈금 뒤 0.5초에 보이게 맞춘다 → 1초 뒤(다시 눈금 뒤 0.5초) 이어 간다:
+  //   그때부터 재지 않으면 멈춰 있던 동안의 마지막 눈금부터 재어, 0.2초 뒤에 누른 '완료'가 0.7초를 더한다
+  { const R = rig({ rec: true }), P = R.start([{ id: 'plank', sets: 1, sec: 45 }]); P.camFile = true; R.go(); R.who.moving = true;
+    const each = () => { if (P.fb) R.h.recSignal(P.fb, 'plank'); }, spin = (f, max) => { let t = 0; while (!f() && t < max) { R.run(50, each); t += 50; } return t; };
+    const left = P.left; spin(() => P.left < left, 3000); const tickT = R.now(); R.run(1500, each); // 눈금이 오는 때를 알아 둔다. 몸이 보인 채로 1.5초
+    R.who.seen = false; const lost = spin(() => P.paused, 9000), auto = P.autoPaused; R.run(3000, each); // 화면 밖 5초 → 저절로 멈춤. 3초 더 멈춰 있다
+    spin(() => (R.now() - tickT) % 1000 === 450, 1100); R.who.seen = true; const back = spin(() => !P.paused, 3000), ph = (R.now() - tickT) % 1000;
+    R.run(200, each); const d = P.act; R.h.tickPart(); const add = P.act - d;
+    ok(P.gk === null && auto && lost > 5000 && lost <= 5200 && !P.paused && !P.autoPaused && back >= 1000 && back <= 1100 && ph === 500 && Math.abs(add - 0.2) < 0.06,
+      `화면 밖 ${(lost / 1000).toFixed(2)}초에 저절로 멈췄다가 돌아와 ${(back / 1000).toFixed(2)}초 뒤 저절로 이어 간다(영상 파일 연습, 눈금 뒤 ${ph / 1000}초): 0.2초 만에 누른 '완료'는 그 0.2초만 더한다(${add.toFixed(2)}초) — 멈춰 있던 동안의 눈금 뒤 시간은 운동 시간이 아니다`); }
   { const R = rig(), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.go(); R.who.moving = true; R.run(1400); const gk = P.gk, d = P.act; R.h.tickPart(); ok(!!gk && P.act === d, `카메라가 이끄는 세트(${gk})에서 '완료': 눈금 뒤의 시간을 더하지 않는다(인정된 시간만 운동 시간이다)`); }
   ok(/'바른 동작만 세어요'/.test(app) && !/바른 동작만 세요/.test(app) && /카메라를 쓸 수 없어요 · 설정에서 카메라를 허용해 주세요/.test(app) && !/브라우저 설정에서 카메라/.test(app), "문구: '바른 동작만 세어요' · '설정에서 카메라를 허용해 주세요'");
   ok(/id="camBox" role="img" aria-label="내 모습" hidden>/.test(app) && /<canvas id="cc" aria-hidden="true">/.test(app) && !/b\.setAttribute\('aria-label', '음성 안내'\)/.test(app), '읽어 주는 이름: 카메라 칸은 "내 모습", 뼈대 캔버스는 읽지 않고, 음성 버튼의 이름은 보이는 글자 그대로');
   // --- 자세는 잡혔고 운동 소개가 끝나기를 기다리는 동안의 한 줄 (app.js의 waitText): '자리 잡으면 시작'이 아니라 '안내가 끝나면 시작' ---
-  { const R = rig(), P = R.start([{ id: 'plank', sets: 1, sec: 30 }]); R.run(300); const g = R.V.guiding(), before = R.h.waitText(); P.okSince = R.now(); const held = R.h.waitText(); P.phase = 'switch'; const sw = R.h.waitText(); P.phase = 'prep';
-    R.until(() => !R.V.guiding(), 20000); const after = R.h.waitText();
+  { const R = rig(), P = R.start([{ id: 'plank', sets: 1, sec: 30 }]); R.run(300); const g = R.V.guiding(), before = R.h.waitText(); P.okSince = R.now(); const held = R.h.waitText(); P.phase = 'switch'; const sw = R.h.waitText();
+    // (v7.4) 기다린 1초가 지난 뒤(재촉하는 말을 읽는 도중)에 자세가 잡혔으면 그 말이 끝날 때까지 '안내가 끝나면 시작'. 자세가 안 잡혔거나 말이 끝났으면 그대로 '반대쪽 자세를 잡으면 시작'
+    P.waitSec = 10; const sw10 = R.h.waitText(); P.okSince = 0; const swNo = R.h.waitText(); P.okSince = R.now(); P.waitSec = 1; const sw1 = R.h.waitText(); P.waitSec = 0; P.phase = 'prep';
+    R.until(() => !R.V.guiding(), 20000); const after = R.h.waitText(); P.phase = 'switch'; P.waitSec = 10; const swEnd = R.h.waitText(); P.waitSec = 0; P.phase = 'prep';
     ok(sw === '반대쪽 자세를 잡으면 시작', `반대쪽 준비: 말하는 중('반대쪽')에도 "${sw}" (재확인: 0.7초 동안 '안내가 끝나면 시작'으로 바뀌었다)`);
+    ok(g && sw10 === '안내가 끝나면 시작' && sw1 === '안내가 끝나면 시작' && swNo === '반대쪽 자세를 잡으면 시작' && swEnd === '반대쪽 자세를 잡으면 시작' && /`<b class="wait">대기<\/b>\$\{sw \? '' : introHeld\(\) \? '<small>곧 시작<\/small>' : needPose\(\) \? '' : '<small>인식되면 시작<\/small>'\}`\);/.test(app),
+      `반대쪽 준비에서 기다리는 중(1초 넘게)에 안내를 읽는 동안 자세가 잡히면 "${sw10}", 자세가 안 잡혔으면 "${swNo}", 안내가 끝났으면 "${swEnd}". 큰 칸은 반대쪽 준비에서 그대로('반대쪽 · 왼쪽' + '대기': 작은 글을 더하면 칸이 높아져 내 모습이 줄어든다)`);
     ok(g && before !== '안내가 끝나면 시작' && held === '안내가 끝나면 시작' && after === before && /introHeld\(\) \? '<small>곧 시작<\/small>'/.test(app), `카메라 모드의 준비: 인식됐고 소개가 읽히는 동안에는 "${held}"(큰 칸은 "곧 시작"), 그 밖에는 "${before}"`); }
   // --- 카메라 화면의 연결 (v7.1 마무리: 아래 다섯 가지는 되돌려도 통과하는 시험이 없었다). app.js의 bigShow · renderCam · camZoom · zoomApply를 그 글자 그대로 돌린다 ---
   { const mkEl = () => { const cls = new Set(); return { hidden: false, textContent: '', style: {}, clientWidth: 300, clientHeight: 400, classList: { contains: c => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); }, add: c => cls.add(c), remove: c => cls.delete(c) }, parentElement: null, cls }; };
@@ -1802,6 +1820,22 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
         return { w: R.said.filter((x, i) => i > n0 && !x.cancel && x.start != null).map(x => x.text).join('|'), bad: untrue(R, P.cue.o, t1) }; }, f1 = fold(6850), f2 = fold(6900), f0 = fold(6750);
       ok(SC.exAt('splitSquat', 'normal').tp.join('-') === '3-2-2-0.5' && f1.w.startsWith(jn('한 번, 내려가기+이|일|멈춤+이|일')) && f2.w.startsWith(jn('한 번, 내려가기+이|일|멈춤+이|일')) && f0.w.startsWith(jn('한 번, 내려가기+삼|이|일|멈춤+이')) && !f1.bad.length && !f2.bad.length && !f0.bad.length,
         `인정된 횟수와 묶은 3초 구간의 이름이 0.4초 기다렸다 나온다: "${f1.w.split('|')[0]}" · ${f1.w.split('|')[1]} — 줄여 말한 수('이')를 제 자리에서 또 세지 않는다(0.3초만 기다렸으면 "${f0.w.split('|').slice(0, 3).join(' · ')}" 그대로) ` + f1.bad.concat(f2.bad, f0.bad).join(' / ')); }
+    // (v7.4) 묶은 말이 그 이름의 자리를 지난 뒤에야 나올 때: 시간표는 그 자리를 지나며 '들려준 수'를 처음 정한 수(삼)로 적어 두었다 → 실제로 말한 수(이)로 고쳐 적는다(cueRepSay의 끝). 그러지 않으면 '이'를 제 자리에서 또 센다
+    //   하드 90/90 전환(3-3-3-3 · 카메라가 이끈다): 넘기기 2.25~5.25 · 멈춤 5.25~8.25. 안내("좋아요" 4.6~5.32초)가 읽히는 4.7초에 인정된 '한 번'은 안내 뒤에서 0.62초 기다려 5.32초(멈춤의 자리 5.25초를 지난 뒤)에 나온다
+    //   → 수는 구간의 1초째를 넘겨 들린다 → "한 번, 멈춤 이". 6.25초의 '이'는 다시 말하지 않고 '일'(7.25초)을 센다
+    { const R = rig(); R.env.Coach.REPS.push('hip9090'); const P = R.start([{ id: 'hip9090', sets: 1, sec: 60 }], 'hard'); R.go(); R.who.moving = true; clockTo(R, P, 4600); const t1 = R.now(), n0 = R.said.length; R.V.say('좋아요'); clockTo(R, P, 4700); R.credit(); clockTo(R, P, 5400);
+      const num = P.cue.num, heard = P.cue.heard; clockTo(R, P, 8000); const ws = R.said.filter((x, i) => i > n0 && !x.cancel && x.start != null), bad = untrue(R, P.cue.o, t1);
+      ok(SC.exAt('hip9090', 'hard').tp.join('-') === '3-3-3-3' && P.lv === 'hard' && P.gk === 'reps' && ws.map(x => x.text).join('|') === jn('한 번, 멈춤+이|일') && ws[0].at > 5250 && ws[0].at <= 5350 && heard === 5250 && num === 2 && !bad.length,
+        `묶은 말이 그 이름의 자리(5.25초)를 지나 ${ws[0] ? (ws[0].at / 1000).toFixed(2) : '?'}초에 나온다: "${ws.map(x => x.text).join('" · "')}" — 들려준 수를 실제로 말한 수(${num})로 적어, 줄여 말한 '이'를 제 자리에서 또 세지 않는다 ` + bad.join(' / ')); }
+    // (v7.4) 안내 뒤에서 기다리던 구간 이름은 그 사이에 세트가 끝났거나(쉬는 시간) 멈췄거나 운동 화면이 닫혔으면 말하지 않는다: 이름의 글자는 말하게 된 때에 정하고(cueFrame), 그때 다시 본다.
+    //   "내리기 삼"(4.375초)이 안내("인식됐어요" 3.7~4.8초) 뒤에서 기다리는 4.5초에, 말하기는 멈추지 않고(Voice.stop 없이) 상태만 바꾼다 → 2초 동안 더 나오는 말이 없고 오류도 없다. 그대로 두면 4.8초에 "내리기 이"가 나온다
+    { const wait = how => { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.until(() => P.phase === 'work', 60000); clockTo(R, P, 3700); const n0 = R.said.length; R.V.say('인식됐어요'); clockTo(R, P, 4500);
+        const held = !R.V.idle(); if (how === 'drop') R.h.drop(); else if (how === 'rest') P.phase = 'rest'; else if (how === 'paused') P.paused = true;
+        let err = ''; try { R.run(2000); } catch (e) { err = String((e && e.message) || e); }
+        return { held, err, idle: R.V.idle(), w: R.said.filter((e, i) => i > n0 && !e.cancel && e.start != null).map(e => e.text).join('|') }; };
+      const as = wait(''), drop = wait('drop'), rest = wait('rest'), paused = wait('paused'), quiet = x => x.held && !x.err && x.w === '' && x.idle, tell = x => (x.err ? '오류: ' + x.err : x.w ? `"${x.w}"` : '말 없음');
+      ok(as.held && as.w === jn('내리기+이|일') && quiet(drop) && quiet(rest), `안내 뒤에서 기다리던 이름: 그대로면 "${as.w.split('|')[0]}"가 나오고, 그 사이에 운동 화면이 닫혔으면 ${tell(drop)} · 쉬는 시간이 됐으면 ${tell(rest)}`);
+      ok(quiet(paused), `안내 뒤에서 기다리던 이름: 그 사이에 멈췄으면 ${tell(paused)}`); }
     // 어느 때에 어떤 안내가 끼어들어도(세트 시계 1~12초, 0.1초마다 × 안내 세 가지): 그 뒤로 듣는 수는 모두 그 순간의 남은 초다
     const lies = []; let runs = 0;
     for (const g of ['인식됐어요', '음성 안내를 켰어요', '허리가 꺾였어요, 갈비뼈를 내려요']) for (let at0 = 1000; at0 <= 12000; at0 += 100) { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.until(() => P.phase === 'work', 60000); clockTo(R, P, at0); const t1 = R.now(); R.V.say(g); clockTo(R, P, 17000); runs++;
@@ -1900,17 +1934,29 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   // 설정의 '목소리' 줄 (app.js의 voxRow · voxOpts · voxHelp · voxFill을 그 글자 그대로 돌린다)
   { const esc = appFn('t => String(t).replace(/[&<>"]/g', {}, '[c]));'), list = P([...ELO, YUNA, { name: '<b>"굵게"</b>', lang: 'ko-KR', voiceURI: 'x"y' }], '').list;
     let cur = { has: true, list, key: list[2].key, forced: false };
-    const env = { esc, voxH: '', Voice: { voices: () => cur } }; env.voxHelp = appFn('function voxHelp(forced) {', env); env.voxOpts = appFn('function voxOpts(v) {', env);
+    const env = { esc, voxH: '', voxLate: false, Voice: { voices: () => cur } }; env.voxHelp = appFn('function voxHelp(forced) {', env); env.voxOpts = appFn('function voxOpts(v) {', env);
     const row = appFn('function voxRow() {', env), html = row(), opts = [...html.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map(m => m[1] + (m[2] ? '!' : '') + '=' + m[3]);
-    ok(/^<div class="set vox"><label for="voxSel">목소리<\/label><button class="btn ghost" id="voxTry" aria-label="목소리 들어 보기">들어 보기<\/button><span class="selw"><select id="voxSel" aria-describedby="voxD">.*<\/select><\/span><small class="st" id="voxD">자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요<\/small><\/div>$/.test(html) && opts.length === 11 && opts[0] === '=자동 · 기기 기본 목소리' && opts[1] === `${key(YUNA)}=Yuna` && opts[2] === 'xy=&lt;b&gt;&quot;굵게&quot;&lt;/b&gt;' && opts[3] === `${key(ELO[0])}!=Eddy · 기계음` && opts.filter(o => /!=/.test(o)).length === 1 && opts.slice(3).every(o => / · 기계음$/.test(o)) && !/<b>/.test(html),
-      "설정의 '목소리' 줄: 이름표(label for) · 선택 칸(설명 줄과 이어짐) · '들어 보기' 버튼(이름: 목소리 들어 보기). 첫 칸은 '자동 · 기기 기본 목소리', 그다음 한국어 목소리(기계음은 '· 기계음'), 지금 쓰이는 선택에 표시. 목소리 이름의 태그 글자는 글자로만 보인다");
+    ok(/^<div class="set vox"><label for="voxSel">목소리<\/label><button class="btn ghost" id="voxTry" aria-label="목소리 들어 보기">들어 보기<\/button><span class="selw"><select id="voxSel" aria-describedby="voxD">.*<\/select><\/span><small class="st" id="voxD" aria-live="polite">자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요<\/small><\/div>$/.test(html) && opts.length === 11 && opts[0] === '=자동 · 기기 기본 목소리' && opts[1] === `${key(YUNA)}=Yuna` && opts[2] === 'xy=&lt;b&gt;&quot;굵게&quot;&lt;/b&gt;' && opts[3] === `${key(ELO[0])}!=Eddy · 기계음` && opts.filter(o => /!=/.test(o)).length === 1 && opts.slice(3).every(o => / · 기계음$/.test(o)) && !/<b>/.test(html),
+      "설정의 '목소리' 줄: 이름표(label for) · 선택 칸(설명 줄과 이어짐) · 설명 줄은 바뀌면 화면 읽기에 알린다(aria-live) · '들어 보기' 버튼(이름: 목소리 들어 보기). 첫 칸은 '자동 · 기기 기본 목소리', 그다음 한국어 목소리(기계음은 '· 기계음'), 지금 쓰이는 선택에 표시. 목소리 이름의 태그 글자는 글자로만 보인다");
     cur = { has: false, list: [], key: '', forced: false }; const hidden = row(); cur = { has: true, list: [], key: '', forced: true }; const forced = row();
-    ok(hidden === '' && /<small class="st" id="voxD">기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요<\/small>/.test(forced) && (forced.match(/<option/g) || []).length === 1, "말하기 기능이 없는 브라우저에서는 '목소리' 줄을 그리지 않는다. 기본 목소리가 응답하지 않아(신호가 없었다 · 오류로 답했다) 목록의 것으로 말하는 중이면 설명 줄이 그렇게 알린다 — '소리가 나지 않는다'고 하지 않는다(검토: 첫 말이 늦게 시작했을 뿐인 기기에서는 틀린 말이었다)");
+    ok(hidden === '' && /<small class="st" id="voxD" aria-live="polite">기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요<\/small>/.test(forced) && (forced.match(/<option/g) || []).length === 1, "말하기 기능이 없는 브라우저에서는 '목소리' 줄을 그리지 않는다. 기본 목소리가 응답하지 않아(신호가 없었다 · 오류로 답했다) 목록의 것으로 말하는 중이면 설명 줄이 그렇게 알린다 — '소리가 나지 않는다'고 하지 않는다(검토: 첫 말이 늦게 시작했을 뿐인 기기에서는 틀린 말이었다)");
     // 목록이 나중에 왔다(voxFill): 그 줄만 고친다. 고르는 중(선택 칸에 초점)이면 목록은 그대로 두고, 목록이 그대로면 다시 그리지 않는다
     cur = { has: true, list: [], key: '', forced: false }; row(); let sets = 0; const sel = { set innerHTML(v) { sets++; this.h = v; }, h: env.voxH }, help = { textContent: env.voxHelp(false) };
     const env2 = Object.assign(env, { $: q => (q === '#voxSel' ? sel : q === '#voxD' ? help : null), document: { activeElement: null }, setTxt: (el, t) => { if (el && el.textContent !== t) el.textContent = t; } }), fill = appFn('function voxFill() {', env2);
     fill(); const s0 = sets; cur = { has: true, list, key: '', forced: false }; fill(); const s1 = sets, h1 = sel.h; fill(); const s2 = sets; cur = { has: true, list: list.slice(0, 2), key: '', forced: true }; env2.document.activeElement = sel; fill(); const s3 = sets, t3 = help.textContent; env2.document.activeElement = null; fill();
-    ok(s0 === 0 && s1 === 1 && (h1.match(/<option/g) || []).length === 11 && s2 === 1 && s3 === 1 && t3 === '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' && sets === 2 && (sel.h.match(/<option/g) || []).length === 3, "목록이 나중에 오면 선택 칸만 다시 채운다: 그대로면 건드리지 않고, 고르는 중이면 목록은 두고 설명 줄만 고친다"); }
+    ok(s0 === 0 && s1 === 1 && (h1.match(/<option/g) || []).length === 11 && s2 === 1 && s3 === 1 && t3 === '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' && sets === 2 && (sel.h.match(/<option/g) || []).length === 3, "목록이 나중에 오면 선택 칸만 다시 채운다: 그대로면 건드리지 않고, 고르는 중이면 목록은 두고 설명 줄만 고친다");
+    // 고르는 중에 온 목록은 초점이 떠난 뒤에 넣는다 (v7.4): app.js의 '초점이 떠날 때' 한 줄을 그 글자 그대로 돌린다(가짜 타이머). 고른 것(저장된 선택)에 표시가 남고, 한 번만 그린다
+    { const src = (appSrc.match(/\ndocument\.addEventListener\('focusout', (e => \{[^\n]*\})\);\n/) || [])[1] || '', timers = [];
+      Object.assign(env2, { setTimeout: (f, ms) => { timers.push([f, ms]); }, voxFill: fill });
+      const out = src ? new Function('env', 'with (env) { return (' + src + '); }')(env2) : () => {}, tick = () => { const l = timers.splice(0); l.forEach(([f]) => f()); return l.length; };
+      cur = { has: true, list: list.slice(0, 2), key: '', forced: false }; env2.document.activeElement = null; row(); sel.h = env.voxH; sets = 0;
+      out({ target: { id: 'voxSel' } }); const idle = timers.length; // 목록이 그대로인 채 초점이 떠남(고르기만 했을 때도 이렇다): 아무것도 하지 않는다
+      env2.document.activeElement = sel; cur = { has: true, list, key: list[1].key, forced: false }; fill(); const during = sets, late = env2.voxLate; // 고르는 중에 목록이 왔다(그 사이 둘째 목소리를 골랐다)
+      out({ target: { id: 'other' } }); const other = timers.length; out({ target: { id: 'voxSel' } }); const queued = timers.length, wait = timers[0] ? timers[0][1] : -1, before = sets;
+      env2.document.activeElement = null; tick(); const after = sets, picked = (sel.h.match(/<option value="([^"]*)" selected>/g) || []).join(), n2 = (sel.h.match(/<option/g) || []).length;
+      fill(); out({ target: { id: 'voxSel' } }); const again = sets, more = timers.length;
+      ok(!!src && idle === 0 && during === 0 && late === true && other === 0 && queued === 1 && wait === 0 && before === 0 && after === 1 && n2 === 11 && picked === `<option value="${list[1].key}" selected>` && again === 1 && more === 0 && env2.voxLate === false,
+        `고르는 중에 온 목록: 초점이 있는 동안에는 그대로(${during}번), 초점이 떠나면 한 박자 뒤 한 번 채우고(${after}번 · ${n2}칸 · 고른 것에 표시) 그 뒤로는 다시 그리지 않는다. 목록이 그대로였으면 초점이 떠나도 아무 일도 없다`); } }
   // 화면의 자리 (글자만 본다): 설정에서 '음성 안내' 바로 아래, 누르면 들어 보기, 고르면 저장
   { const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<div class="set"><span>카메라 코치/.test(code) && /case 'voxTry': if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \} Voice\.sample\(SC\.VOX\.SAMPLE\); break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{ S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\); \}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
@@ -1967,6 +2013,23 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   const res = fn('function renderResult('), sv = fn('function statsView(');
   ok(/const adj = SC\.adjustText\(seenAdj\(\)\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(res) && !/×|배율|LVMUL/.test(res), '결과 화면: 달라진 시간은 SC.adjustText의 한 문장으로(적을 동작은 seenAdj가 고른다), 배율(×)은 적지 않음');
   ok(!/배율|>×\$\{/.test(sv) && /동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요<\/small>/.test(sv) && /id="resetProg">되돌리기</.test(sv), "기록 탭: 표에 시간 배율 칸이 없고, 설정은 '동작별 시간 조절 되돌리기'");
+  // (v7.4) 이미 상한(한쪽 60초)에 닿은 정적 스트레칭의 '쉬움'은 '다음엔 조금 길게'가 아니라 '스트레칭은 60초까지'. RATE는 그대로 두고 그리는 자리(renderRate)에서만 바꾼다.
+  //   app.js의 RATE · nbsp · renderRate를 그 글자 그대로 돌린다(가짜 화면): 모든 운동 × 난이도에서 그 운동의 상한 초와 5초 모자란 초를 넣어 본다
+  { const RATE = new Function('return ' + rate.slice(rate.indexOf('[')) + ']')(), nbsp = new Function('return ' + (appSrc.match(/\nconst nbsp = (t => [^\n]*?); \/\//) || [, 'null'])[1])();
+    const draw = (id, sec, lv, camMode, next) => { const el = { innerHTML: '' }, h = { id, sets: 1, sec };
+      appFn('function renderRate() {', { $: () => el, P: { lv, camMode: !!camMode, cres: null, rateHold: false, rateLeft: 8, i: 0, fresh: {} }, cur: () => h, curX: () => SC.exAt(id, lv), nextStep: () => next || null, RATE, SC, EX, VIEWS: SC.VIEWS, Coach: { REPS: [] }, planSec: SC.planSec, poseFig: () => '', xName: (i, l) => SC.exAt(i, l).name, nbsp, figScan() {} })();
+      return el.innerHTML; };
+    const second = html => RATE.map(x => (html.match(new RegExp(`<button data-rate="${x.d}"[^>]*><b>${x.name}</b><span>([^<]*)</span>`)) || [])[1]);
+    const live = Object.keys(EX).filter(id => !EX[id].retired), bad = []; let tops = 0, rest = 0;
+    for (const id of live) for (const lv of SC.LEVEL_KEYS) { const max = SC.maxSec(id, lv), st = SC.isStretch(id, lv);
+      for (const sec of [max, max - 5]) { const got = second(draw(id, sec, lv)), top = st && sec >= max, want = RATE.map(x => (x.d === -1 && top ? '스트레칭은 60초까지' : x.label)); if (top) tops++; else rest++;
+        if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${id}/${lv}/${sec}초: ${got[0]}`); } }
+    const hf = second(draw('hipFlexor', 60, 'normal')), br = second(draw('bridge', 75, 'normal')), pk = second(draw('plank', 75, 'normal'));
+    ok(SC.SEC_MAX.stretch === 60 && hf[0] === '스트레칭은 60초까지' && hf.slice(1).join() === '그대로,다음엔 조금 짧게,다음엔 더 짧게' && br[0] === '다음엔 조금 길게' && pk[0] === '다음엔 조금 길게' && tops > 0 && rest > tops && !bad.length,
+      `체감 화면의 '쉬움': 한쪽 60초에 닿은 정적 스트레칭은 "${hf[0]}", 그 밖에는 "${br[0]}" (모든 운동 × 난이도: 상한인 스트레칭 ${tops}가지만 바뀌고 나머지 ${rest}가지는 그대로${bad.length ? ' ✗ ' + bad.slice(0, 4).join(' | ') : ''})`);
+    const rf = appSrc.slice(appSrc.indexOf('function renderRate() {'), appSrc.indexOf('\n}', appSrc.indexOf('function renderRate() {'))); // 주석을 빼지 않은 글에서(운동 화면 뼈대의 'video/*' 뒤는 주석으로 읽혀 잘려 나간다)
+    ok(/const top = SC\.isStretch\(h\.id, P\.lv\) && h\.sec >= SC\.maxSec\(h\.id, P\.lv\);/.test(rf) && /<span>\$\{x\.d === -1 && top \? `스트레칭은 \$\{SC\.SEC_MAX\.stretch\}초까지` : x\.label\}<\/span>/.test(rf) && !/60/.test(rf),
+      "그 글의 숫자는 엔진의 상한(SC.SEC_MAX.stretch)에서 온다: 화면 쪽에 '60'을 적어 두지 않는다. 조건은 정적 스트레칭(SC.isStretch)이고 그 세트가 상한(SC.maxSec) 이상일 때"); }
 }
 // 43) 화면의 차례 (v7.2). 브라우저 없이 app.js의 글자만 본다: 무엇이 어느 화면의 어디에 있는가
 {
@@ -1989,6 +2052,68 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(inOrder(rr, ['오늘 운동 끝', '<div class="tiles', '운동 시간', '완료', '연속', '카메라 인정', 'class="golfcta" data-golf', '<p class="dim adj">', 'data-check>1분 체크', '${resultNote()}', 'id="home">홈으로', '<details class="resd"><summary>오늘 운동 자세히</summary>', '<div class="gw dark">', '<div class="bm dark">', 'class="dim lrnr"', '</details>']), '결과의 차례: 타일 → 바로 투어 → 한 문장 → 주간 체크 → 알림 자리 → 홈으로 → 접힌 자세히(목적 막대 · 몸 지도 · 익히기 문장)');
   ok(!/data-plan|다음 운동|class="rl"|∞|grow/.test(rr) && /\$\{checkDue\(\) \? `<div class="nextplan">/.test(rr) && /!S\.golf\.test/.test(rr), "결과에서 뺀 것: 다음 운동 줄 · 부위별 시간 목록 · 운동 점수 줄 · 테스트 모드의 '지금 공 ∞개'. 주간 체크는 할 때만");
   ok(/const upTxt = ups\.map\(u => `\$\{GOALS\[STAT_FROM\[u\.k\]\]\} → \$\{STAT_NAME\[u\.k\]\} \+\$\{u\.to - u\.from\}`\);/.test(rr), '바로 투어 둘째 줄: 어느 목적의 운동이 어느 능력치가 됐는지 (v6.1의 약속)');
+  // (v7.4) 카메라 없이 시작한 운동(P.camMode가 아님): 폰 위치 안내(#pView)를 감추고 '옆모습' 같은 말을 적지 않는다. '다음 운동' 칸의 분량은 두 모드 모두 루틴 시트와 같은 말(SC.qtyMain)
+  { const raw = name => { const i = appSrc.indexOf(name); return i < 0 ? '' : appSrc.slice(i, appSrc.indexOf('\n}', i)); }; // 주석을 빼지 않은 글에서(운동 화면 뼈대의 'video/*' 뒤는 주석으로 읽혀 잘려 나간다)
+    const up = raw('function updPlay() {'), VIEWS = SC.VIEWS, views = new RegExp(Object.values(VIEWS).join('|'));
+    ok(/\$\('#pView'\)\.hidden = !P\.camMode;\s+if \(P\.camMode\) \$\('#pView'\)\.innerHTML = `\$\{camGuide\(h\.id\)\}<span><b>\$\{VIEWS\[ex\.view\]\}<\/b><small>\$\{camText\(h\.id\)\}<\/small><\/span>`;/.test(up) && (up.match(/pView/g) || []).length === 2 && /\[hidden\]\{display:none!important\}/.test(require('fs').readFileSync(D + '/style.css', 'utf8')),
+      '운동 화면의 폰 위치 안내(#pView): 카메라로 시작한 운동에서만 채우고, 아니면 감춘다([hidden]은 꾸밈보다 세다)');
+    // updNext · renderRate를 그 글자 그대로 돌린다(가짜 화면): 모든 운동 × 난이도 × 세트 1 · 3
+    const nbsp = new Function('return ' + (appSrc.match(/\nconst nbsp = (t => [^\n]*?); \/\//) || [, 'null'])[1])(), RATE = new Function('return ' + (appSrc.match(/\nconst RATE = (\[[\s\S]*?\n\]);/) || [, '[]'])[1])();
+    const last = html => (html.match(/<span>([^<]*)<\/span><\/div>(<\/div>)?$/) || [])[1];
+    const nextTxt = (camMode, n, lv) => { const el = { innerHTML: '', classList: { toggle() {} } };
+      appFn('function updNext() {', { $: () => el, P: { camMode, phase: 'work', hinted: false, lv, fresh: {}, set: 1 }, nextStep: () => n, cur: () => ({ id: 'bridge', sets: 2, sec: 40 }), xName: (i, l) => SC.exAt(i, l).name, poseFig: () => '', VIEWS, EX, nbsp, SC, figScan() {} })(); return last(el.innerHTML); };
+    const rateTxt = (camMode, n, lv) => { const el = { innerHTML: '' }, h = { id: 'bridge', sets: 2, sec: 40 };
+      appFn('function renderRate() {', { $: () => el, P: { lv, camMode, cres: null, rateHold: false, rateLeft: 8, i: 0, fresh: {} }, cur: () => h, curX: () => SC.exAt(h.id, lv), nextStep: () => n, RATE, SC, EX, VIEWS, Coach: { REPS: [] }, planSec: SC.planSec, poseFig: () => '', xName: (i, l) => SC.exAt(i, l).name, nbsp, figScan() {} })(); return last(el.innerHTML); };
+    const live = Object.keys(EX).filter(id => !EX[id].retired), bad = []; let cnt = 0;
+    for (const id of live) for (const lv of SC.LEVEL_KEYS) for (const sets of [1, 3]) { const n = { id, sets, sec: 40 }, q = nbsp(SC.qtyMain(n, lv)), v = VIEWS[EX[id].view]; cnt++;
+      const a = nextTxt(false, n, lv), b = nextTxt(true, n, lv), c = rateTxt(false, n, lv), d = rateTxt(true, n, lv);
+      if (a !== q || c !== q || b !== `${v} · ${q}` || d !== `${v}으로 준비 · ${q}` || /×/.test(a + b + c + d) || views.test(a + c)) bad.push(`${id}/${lv}/${sets}: ${a} | ${b} | ${c} | ${d}`); }
+    const hf = { id: 'hipFlexor', sets: 1, sec: 60 }, br = { id: 'bridge', sets: 5, sec: 40 };
+    ok(nextTxt(false, hf, 'normal') === '좌우\u00a060초씩' && nextTxt(true, hf, 'normal') === '옆모습 · 좌우\u00a060초씩' && rateTxt(false, br, 'normal') === `5세트 · 한\u00a0세트\u00a0${SC.repsIn('bridge', 'normal', 40)}회` && rateTxt(true, br, 'normal') === `옆모습으로 준비 · 5세트 · 한\u00a0세트\u00a0${SC.repsIn('bridge', 'normal', 40)}회` && cnt > 100 && !bad.length,
+      `'다음 운동' 칸과 체감 화면의 다음 칸: 카메라 없이는 "${nextTxt(false, hf, 'normal')}" · "${rateTxt(false, br, 'normal')}", 카메라로는 "${nextTxt(true, hf, 'normal')}" · "${rateTxt(true, br, 'normal')}" (운동 × 난이도 × 세트 ${cnt}가지: 분량은 SC.qtyMain 그대로, '×' 없음, 카메라 없이는 방향 말 없음${bad.length ? ' ✗ ' + bad.slice(0, 3).join(' || ') : ''})`);
+    // 옆모습 표시(vTag)와 운동 안내의 폰 위치 칸: 카메라 코치를 켰을 때만. 운동 중의 단계별 보기는 그 운동을 카메라로 시작했는가로 정한다
+    const S = { cam: false }, vTag = new Function('env', 'with (env) { return (' + (appSrc.match(/\nconst vTag = ([^\n]*);\n/) || [, 'null'])[1] + '); }')({ S, VIEWS, EX });
+    const off = [vTag('bridge'), vTag('bridge', true)]; S.cam = true; const on = [vTag('bridge'), vTag('bridge', false)];
+    ok(off[0] === '' && off[1] === '<span class="vt">옆모습</span>' && on[0] === '<span class="vt">옆모습</span>' && on[1] === '' && /\$\{gTag\(h\.id\)\}\$\{vTag\(h\.id, P\.camMode\)\}/.test(fn('function playLearn(')) && /\$\{gTag\(id\)\}\$\{vTag\(id\)\}<span class="lrp">/.test(fn('function learnSheet(')) && /\$\{S\.cam \? `<div class="cgrow">\$\{camGuide\(id\)\}<p>\$\{camText\(id\)\}<\/p><\/div>` : ''\}/.test(fn('function exSheet(')) && (code.match(/class="cgrow"/g) || []).length === 1,
+      "'옆모습' 표시와 운동 안내의 폰 위치 칸은 카메라 코치를 켰을 때만(운동 중의 단계별 보기는 카메라로 시작한 운동일 때만)");
+    ok(!/stepInfo/.test(appSrc) && !/세트 × /.test(appSrc), "쓰이지 않게 된 stepInfo('5세트 × 40초')는 지웠다"); }
+  // (v7.4) 익히기 화면의 요령 줄과 '천천히': 꾸밈의 글자만 본다 (화면에서 잰 값은 docs)
+  { const css = require('fs').readFileSync(D + '/style.css', 'utf8');
+    ok(/\n\.lcues li\.lvc\{counter-increment:none\}\.lcues li\.lvc::before\{content:none\}/.test(css) && /\n\.lcues li\{counter-increment:lc;/.test(css) && /<li class="lvc"><span>\$\{lvTag\(ex\.lv\)\}\$\{x\}<\/span><\/li>/.test(fn('function lrnView(')),
+      '익히기 화면의 난이도 요령 줄: 번호를 세지도 붙이지도 않는다(단계 1~3 뒤에 4가 붙지 않게). 난이도 표시는 그대로 앞에');
+    ok(/\n\.sheet \.lrn \.pcap\.half \.rs\{display:none\}/.test(css) && /\n\.pcap\.half \.rs\{display:inline-grid\}/.test(css) && /\n\.play \.pcap \.rs\{display:inline-grid\}/.test(css) && /<em class="hs">천천히<\/em>/.test(code) && /<span>천천히<\/span><i class="sw"/.test(fn('function lrnView(')),
+      "익히기 화면(시트)의 템포 줄에는 '천천히'를 적지 않는다(바로 아래 스위치가 말한다). 운동 화면의 '천천히' 자리는 그대로"); }
+  // (v7.4) 처음 연 화면의 '예시 기록' 줄: 뼈대(index.html)와 꾸밈의 글자만 본다
+  { const css = require('fs').readFileSync(D + '/style.css', 'utf8'), html = require('fs').readFileSync(D + '/index.html', 'utf8');
+    const tap = (css.match(/\n\.top \.demo button::after\{content:"";position:absolute;inset:-(\d+)px -\d+px -(\d+)px\}/) || []).slice(1).map(Number), minH = +(css.match(/\n\.top \.demo button\{position:relative;min-height:(\d+)px\}/) || [])[1];
+    ok(/<header class="top">\s*<div class="brand">.*<\/div>\s*<div class="demo" id="demo" hidden>예시 기록 <button id="demoClear">내 기록으로 시작<\/button><\/div>\s*<\/header>\s*<div class="demo warn" id="warn" role="status" hidden><\/div>/.test(html) && (html.match(/id="demo"/g) || []).length === 1
+      && /\n\.top \.demo\{margin:0;padding:0;background:none;box-shadow:none;border-radius:0;flex-wrap:nowrap;gap:6px;white-space:nowrap\}/.test(css) && tap.length === 2 && minH + tap[0] + tap[1] >= 44 && /\$\('#demo'\)\.hidden = !S\.demo;/.test(code),
+      `처음 연 화면의 '예시 기록'은 맨 위 줄(.top) 안에 있다(제 줄을 차지하지 않는다: 시작 버튼이 첫 화면에). 알림 줄(#warn)은 그 아래 제 줄. '내 기록으로 시작'의 누르는 자리는 ${minH + (tap[0] || 0) + (tap[1] || 0)}px`); }
+  // (v7.4) 쓰이지 않던 꾸밈 규칙을 지웠다: 그 이름을 붙이는 곳이 화면 쪽 어디에도 없고(class= · classList), 꾸밈에도 남아 있지 않다.
+  //   지워도 화면이 그대로인지는 tests/e2e/css-diff.js로 본다(손 도구: 화면마다 계산된 꾸밈을 지우기 전의 파일과 견준다)
+  { const read = f => require('fs').readFileSync(D + '/' + f, 'utf8'), css = read('style.css'), src = ['app.js', 'golf.js', 'golf-art.js', 'pose-art.js', 'index.html'].map(read).join('\n').replace(/\$\{[^}]*\}/g, ' ');
+    const gone = ['sub', 'idx', 'gs', 'checkcta', 'rl', 'ups'], made = gone.filter(c => new RegExp('class(?:Name)?\\s*=\\s*\\\\?["\'`][^"\'`]*\\b' + c + '\\b').test(src) || new RegExp("classList\\.\\w+\\('" + c + "'").test(src)), left = gone.filter(c => new RegExp('\\.' + c + '(?![\\w-])').test(css));
+    ok(!made.length && !left.length && !/\.mix i span|\.gw small|\.steplist li>div|\.pcap span\.hint|\.bm \.lead small|\.demo\.warn\.bad button/.test(css) && (css.match(/\.sheet \.lname\{/g) || []).length === 1 && /class="sub3"/.test(read('app.js')) && require('fs').existsSync(D + '/tests/e2e/css-diff.js'),
+      `쓰이지 않는 꾸밈 규칙이 없다: ${gone.map(c => '.' + c).join(' · ')}와 걸리는 요소가 없는 여섯 규칙${made.length ? ' ✗ 아직 붙이는 곳: ' + made.join(', ') : ''}${left.length ? ' ✗ 꾸밈에 남은 것: ' + left.join(', ') : ''}`); }
+  // (v7.4) 뒤의 규칙에 덮여 한 번도 이기지 못하는 선언이 없다: 같은 선택자(글자 그대로) · 같은 @media 안에서 같은 속성을 두 번 적지 않는다(버전마다 덧쓰던 것을 한 자리로 모았다).
+  //   하나는 일부러 남긴다: .tabs의 background는 뒤의 값 color-mix(…)를 모르는 옛 사파리를 위한 대비책이다. 새로 덧쓸 일이 생기면 그 규칙의 값을 그 자리에서 고친다
+  { const css = require('fs').readFileSync(D + '/style.css', 'utf8'), clean = css.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')), norm = t => t.replace(/\s+/g, ' ').trim(), rules = [], stack = []; let at = 0;
+    for (let p = 0; p < clean.length; p++) { const ch = clean[p];
+      if (ch === '{') { stack.push({ pre: clean.slice(at, p).trim(), open: p }); at = p + 1; }
+      else if (ch === '}') { const top = stack.pop(); if (top && !/^@/.test(top.pre)) rules.push({ sel: norm(top.pre), media: norm(stack.map(x => x.pre).join(' ')), body: clean.slice(top.open + 1, p) }); at = p + 1; }
+      else if (ch === ';' && !stack.length) at = p + 1; }
+    for (const r of rules) r.decls = /keyframes/.test(r.media) ? null : r.body.split(';').map(d => d.trim()).filter(Boolean).map(d => { const k = d.indexOf(':'); return [d.slice(0, k).trim(), d.slice(k + 1).trim()]; });
+    const dead = [];
+    for (let i = 0; i < rules.length; i++) { const a = rules[i]; if (!a.decls) continue;
+      for (const [prop, val] of a.decls) { let by = null;
+        for (let j = i + 1; j < rules.length; j++) { const b = rules[j]; if (!b.decls || a.sel !== b.sel || a.media !== b.media) continue; const m = b.decls.find(([q, w]) => q === prop && (/!important/.test(w) || !/!important/.test(val))); if (m) by = m[1]; }
+        if (by != null) dead.push(`${a.sel}{${prop}:${val}} ← ${by}`); } }
+    ok(rules.length > 800 && dead.length === 1 && /^\.tabs\{background:var\(--bg\)\} ← color-mix\(/.test(dead[0]),
+      `꾸밈(style.css) 규칙 ${rules.length}개: 뒤의 같은 규칙에 덮이는 선언은 대비책 하나뿐(${dead.length}개${dead.length === 1 ? ': ' + dead[0] : dead.length ? ' ✗ ' + dead.slice(0, 4).join(' | ') : ''})`); }
+  // (v7.4) 카메라 모드의 큰 숫자 옆 목표(/N)의 크기: 꾸밈의 글자만 본다
+  { const css = require('fs').readFileSync(D + '/style.css', 'utf8');
+    ok(/\n#pBig b i\{font-style:normal;font-size:\.42em;/.test(css) && /\n@media \(min-width:390px\)\{#pBig b i\{font-size:\.48em\}\}/.test(css) && (css.match(/#pBig b i\{/g) || []).length === 2,
+      '카메라 모드의 큰 숫자 옆 목표(/N): 폭 390px부터 .48em, 그보다 좁으면 전처럼 .42em (더 키우면 두 자리 수에서 옆 글이 접혀 내 모습이 줄어든다)'); }
 }
 
 /* ---------- v7.2: 정적 스트레칭 60초 상한 · 쉬워지면 한 번 알리기 · 기록 탭 ---------- */
@@ -2032,16 +2157,18 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(SC.PROG_TOP === 1.6 && SC.nextProg(SC.PROG_TOP, -1) === SC.PROG_TOP && SC.nextProg(1.46, -1) === SC.PROG_TOP && SC.UP.span === 14 && SC.UP.days === 4 && SC.UP.wait === 28, "체감 배율의 상한 ×1.6 = nextProg가 자르는 값 ('쉬움' 다섯 번에 닿는다), 2주 · 4일 · 4주");
   const D0 = '2026-09-07'; // 월요일
   // 실제 엔진으로 하루씩: sched(d) 그날 운동하는가 / rate(h, i, k) 체감(-1 쉬움 · 0 적당 · 1 힘듦 · 2 못 끝냄 · 'skip') / 홈을 열 때마다 묻고 pick('yes' · 'no' · 없으면 두기)대로 답한다
-  const sim = ({ level = 'easy', mode = 'simple', minutes = 10, days = 84, sched = () => true, rate = () => -1, pick, at = {} }) => {
+  //   quit(k, d) 몇 가지만 하고 나가는가(0 = 끝까지. v7.4: 앱의 중간 종료처럼 SC.cutEntry로 적는다 — 일반은 끝낸 것까지만, 단순은 나머지를 건너뜀으로)
+  const sim = ({ level = 'easy', mode = 'simple', minutes = 10, days = 84, sched = () => true, rate = () => -1, pick, at = {}, quit = () => 0 }) => {
     const s = Object.assign(SC.fresh(), { level, mode }), ev = []; let k = 0, open = false;
-    const ask = (d, day) => { const o = SC.levelUp(s, day); if (!o) { open = false; return; } if (!open) ev.push([d + 1, s.level + '/' + s.mode, o.kind + ':' + o.to, o]); open = true; if (pick === 'yes') { SC.takeUp(s, o); open = false; } else if (pick === 'no') { SC.keepUp(s, day); open = false; } };
+    const ask = (d, day) => { const o = SC.levelUp(s, day); if (!o) { open = false; return; } if (!open) ev.push([d + 1, s.level + '/' + s.mode, o.kind + ':' + o.to, o]); open = true; if (pick === 'yes') { SC.takeUp(s, o, day); open = false; } else if (pick === 'no') { SC.keepUp(s, day); open = false; } };
     for (let d = 0; d < days; d++) {
       const day = SC.shift(D0, d); if (at[d]) at[d](s, day);
       ask(d, day);
       if (!sched(d)) continue;
       const r = SC.recommend(SC.recInput(s, minutes, day)), res = r.steps.map((h, i) => { const x = rate(h, i, k, d); return x === 'skip' ? { d: 2, form: null, reps: null, skip: true } : { d: x, form: null, reps: null }; });
-      res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d, x.skip); });
-      s.history.push(SC.makeEntry(day, r, res, r.est, Date.parse(day + 'T08:00:00') + r.est * 1000, false)); k++;
+      const q = quit(k, d), done = q > 0 && q < res.length ? res.slice(0, q) : res;
+      done.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d, x.skip); });
+      s.history.push(done === res ? SC.makeEntry(day, r, res, r.est, Date.parse(day + 'T08:00:00') + r.est * 1000, false) : SC.cutEntry(day, r, done, r.est / 2, Date.parse(day + 'T08:00:00') + r.est * 500, false)); k++;
       ask(d, day);
     }
     return { ev, s, days: ev.map(e => e[0]), asks: ev.map(e => e[2]) };
@@ -2054,11 +2181,11 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   const t0 = yes.ev[0][3];
   ok(t0.kind === 'level' && t0.to === 'normal' && t0.ids.length >= 3 && t0.ids.every(id => POOL.includes(id)), '권하는 것: { kind: level, to: normal, ids: 최근 2주에 한 동작 ' + t0.ids.length + '가지 }');
   // 올리기 · 그대로가 상태에 하는 일
-  { const s = Object.assign(SC.fresh(), { level: 'easy', prog: { bridge: 1.6, hipFlexor: 1.6, hipIR: 1.33, plank: 1.21 }, up: '2026-01-01' });
+  { const s = Object.assign(SC.fresh(), { level: 'easy', prog: { bridge: 1.6, hipFlexor: 1.6, hipIR: 1.33, plank: 1.21, deadbug: 0.81 }, up: '2026-01-01' });
     SC.takeUp(s, { kind: 'level', to: 'normal', ids: ['bridge', 'hipFlexor', 'hipIR'] });
-    ok(s.level === 'normal' && s.mode === 'simple' && JSON.stringify(s.prog) === '{"plank":1.21}' && s.up === '', '올리기: 난이도를 바꾸고 그 동작들의 시간 조절만 처음으로 (다른 동작은 그대로)');
-    SC.takeUp(s, { kind: 'mode', to: 'full', ids: ['plank'] });
-    ok(s.mode === 'full' && s.level === 'normal' && JSON.stringify(s.prog) === '{}', '넓히기: 동작 구성을 일반으로');
+    ok(s.level === 'normal' && s.mode === 'simple' && JSON.stringify(s.prog) === '{"deadbug":0.81}' && s.up === '', '올리기: 난이도를 바꾸고 쉬움으로 늘어난 시간을 모두 처음으로 — 그 사이에 하지 않은 동작(플랭크 ×1.21)도. 줄여 둔 동작(데드버그 ×0.81)은 그대로');
+    s.prog.sidePlank = 1.1; SC.takeUp(s, { kind: 'mode', to: 'full', ids: ['plank'] });
+    ok(s.mode === 'full' && s.level === 'normal' && JSON.stringify(s.prog) === '{"deadbug":0.81}' && !SC.takeUp({ level: 'easy', mode: 'simple' }, { kind: 'level', to: 'normal', ids: ['bridge'] }).prog, '넓히기: 동작 구성을 일반으로 (늘어난 시간은 마찬가지로 모두 처음으로 · 시간 조절이 없는 상태에도 멈추지 않음)');
     ok(SC.keepUp(s, '2026-12-13').up === '2026-12-13' && s.level === 'normal' && s.mode === 'full', '그대로: 그날만 적는다'); }
   // 구성 · 난이도마다: 처음 권하는 날과 권하는 것
   const first = (level, mode, minutes) => { const r = sim({ level, mode, minutes, pick: 'yes' }); return [r.days, r.asks]; };
@@ -2069,7 +2196,111 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(sim({ rate: (h, i) => (i === 1 ? 1 : -1) }).days.length === 0 && sim({ rate: (h, i) => (i === 2 ? 'skip' : -1) }).days.length === 0 && sim({ rate: (h, i, k) => (k % 10 === 9 && !i ? 2 : -1) }).days.length === 0, '한 동작을 늘 힘듦으로 고르거나, 늘 하나를 건너뛰거나, 열흘에 한 번 못 끝내면: 12주 동안 한 번도 권하지 않음');
   const once = sim({ rate: (h, i, k) => (k === 9 && i === 1 ? 1 : -1), pick: 'no' }), skip1 = sim({ rate: (h, i, k) => (k === 11 && i === 2 ? 'skip' : -1), pick: 'no' });
   ok(once.days[0] === 24 && skip1.days[0] === 26, `10일째에 한 번 힘듦 → ${once.days[0]}일째(그다음 운동부터 2주), 12일째에 한 번 건너뜀 → ${skip1.days[0]}일째`);
-  ok(sim({ rate: () => 0 }).days.length === 0, '모두 적당(쉬움 없음): 시간 조절이 그대로라 권하지 않음');
+  // (v7.4) 둘째 길 — 체감을 누르지 않아도 4주에 한 번은 묻는다 (session.js upTime). 이 자리의 시험은 전에 '모두 적당(쉬움 없음): 시간 조절이 그대로라 권하지 않음'이었다: 일부러 바꿨다.
+  //   체감 창은 8초 뒤에 '적당'으로 닫히므로 폰에서 떨어져 따라 하는 사람은 배율이 늘 1이라 첫째 길(절반이 상한)에 닿을 일이 없고, 12주째에도 첫 주와 같은 운동인데 한 번도 묻지 않았다.
+  //   ⑤ 센 운동의 첫날이 27일 전(4주째) ⑥ 마지막 날이 14일 전까지 ⑦ 마지막 날과 그 앞 27일 사이에 운동한 날 8일. 이지 · 보통에서 난이도만 묻고(why: 'time'), 첫째 길이 권할 때는 첫째 길이 먼저다
+  ok(SC.UP.tspan === 28 && SC.UP.tdays === 8 && SC.UP.tspan === SC.UP.wait, '둘째 길: 4주 · 운동한 날 8일 (그대로 뒤에 쉬는 4주와 같은 길이)');
+  const mid = () => 0, byTime = r => r.ev.length > 0 && r.ev.every(e => e[3].why === 'time' && e[3].kind === 'level'), J = x => JSON.stringify(x);
+  const m0 = sim({ rate: mid }), mNo = sim({ rate: mid, pick: 'no' }), mYes = sim({ rate: mid, pick: 'yes' });
+  ok(m0.days.join() === '28' && byTime(m0) && m0.asks[0] === 'level:normal' && (SC.levelUp(m0.s, SC.shift(D0, 84)) || {}).why === 'time' && m0.s.level === 'easy' && m0.s.mode === 'simple' && m0.s.up === '' && Object.values(m0.s.prog).every(v => v === 1),
+    '모두 적당(쉬움 없음), 두기: 28일째(4주째)에 처음 묻고 떠 있다 — 난이도와 시간 조절은 저절로 달라지지 않는다');
+  ok(mNo.days.join() === '28,56,84' && byTime(mNo) && mNo.asks.every(a => a === 'level:normal') && mNo.s.level === 'easy' && mNo.s.up === SC.shift(D0, 83), '모두 적당, 늘 그대로: ' + mNo.days.join(' · ') + '일째 (4주에 한 번), 난이도는 그대로');
+  ok(mYes.days.join() === '28,56' && byTime(mYes) && mYes.asks.join() === 'level:normal,level:hard' && mYes.s.level === 'hard' && mYes.s.mode === 'simple' && mYes.s.up === SC.shift(D0, 55) && SC.levelUp(mYes.s, SC.shift(D0, 84)) === null,
+    '모두 적당, 늘 올리기: ' + mYes.ev.map(e => `${e[0]}일째 ${e[2]}`).join(' → ') + ' → 하드 · 단순에서 끝 (이 길로는 일반 구성을 권하지 않는다)');
+  ok(J(mNo.s.history) === J(m0.s.history) && J(mYes.s.history.slice(0, 27)) === J(m0.s.history.slice(0, 27)) && mYes.s.history[27].lv === 'normal' && m0.s.history[27].lv === 'easy',
+    '묻는 것과 그대로는 루틴을 바꾸지 않는다: 두기 · 그대로의 84일 기록이 같고, 올리기도 누르기 전 27일은 같다(28일째 운동부터 보통)');
+  ok(no.ev.length === 3 && yes.ev.length === 3 && [...no.ev, ...yes.ev, ...idle.ev].every(e => e[3].why === undefined), '모두 쉬움인 사람은 전과 같다: 14 · 42 · 70일째(올리면 14 · 27 · 40일째) 모두 첫째 길(쉬워졌어요)로 묻는다');
+  // 주 3회 · 주 2회도 4주에 한 번(28일에 8일이 주 2회다), 주 1회는 묻지 않는다. 보통에서는 하드를 묻고, 하드에서는 이 길로 아무것도 묻지 않는다(일반 구성은 첫째 길만 권한다)
+  const mwf = sim({ rate: mid, sched: d => [0, 2, 4].includes(d % 7), pick: 'no' }), tw = sim({ rate: mid, sched: d => [0, 3].includes(d % 7), pick: 'no' }), wk = sim({ rate: mid, sched: d => d % 7 === 0 });
+  ok(mwf.days.join() === '28,56,84' && tw.days.join() === '28,56,84' && byTime(mwf) && byTime(tw) && wk.days.length === 0 && wk.s.history.length === 12, `누르지 않는 사람: 주 3회 ${mwf.days.join(' · ')}일째 · 주 2회(월 · 목) ${tw.days.join(' · ')}일째 · 주 1회는 묻지 않음`);
+  const nrm = sim({ rate: mid, level: 'normal', pick: 'yes' }), hs = sim({ rate: mid, level: 'hard' }), hf = sim({ rate: mid, level: 'hard', mode: 'full' }), ef = sim({ rate: mid, mode: 'full', pick: 'yes' });
+  ok(nrm.days.join() === '28' && nrm.asks[0] === 'level:hard' && byTime(nrm) && nrm.s.level === 'hard' && nrm.s.mode === 'simple' && hs.days.length === 0 && hf.days.length === 0 && ef.days.join() === '28,56' && byTime(ef) && ef.asks.join() === 'level:normal,level:hard' && ef.s.mode === 'full',
+    '보통 · 단순: 28일째 하드, 그 뒤로 없음 / 하드 · 단순과 하드 · 일반: 12주 동안 없음 / 이지 · 일반: 28 · 56일째(구성은 그대로)');
+  // 힘듦 · 못 끝냄을 고르면 그다음 운동부터 다시 4주. 건너뛰거나 중간에 끝낸 운동은 세지 않을 뿐, 다시 세게 하지는 않는다(첫째 길의 ③보다 느슨하다)
+  const h10 = sim({ rate: (h, i, k) => (k === 9 && i === 1 ? 1 : 0), pick: 'no' }), s12 = sim({ rate: (h, i, k) => (k === 11 && i === 2 ? 'skip' : 0), pick: 'no' });
+  const q12 = sim({ rate: mid, quit: k => (k === 11 ? 1 : 0), pick: 'no' }), p12 = sim({ rate: mid, mode: 'full', quit: k => (k === 11 ? 2 : 0), pick: 'no' });
+  ok(h10.days.join() === '38,66' && byTime(h10) && s12.days.join() === '28,56,84' && q12.days.join() === '28,56,84' && q12.s.history[11].cut === true && p12.days.join() === '28,56,84' && p12.s.history[11].partial === true,
+    `10일째에 한 번 힘듦 → ${h10.days[0]}일째(그다음 운동부터 4주) · 12일째에 한 번 건너뜀 → ${s12.days[0]}일째 · 12일째에 중간 종료(단순 · 일반) → ${q12.days[0]} · ${p12.days[0]}일째`);
+  ok(sim({ rate: (h, i, k) => (k % 10 === 9 && !i ? 1 : 0) }).days.length === 0 && sim({ rate: (h, i, k) => (k % 10 === 9 && !i ? 2 : 0) }).days.length === 0 && sim({ rate: (h, i) => (i === 2 ? 'skip' : 0) }).days.length === 0 && sim({ rate: mid, quit: () => 2 }).days.length === 0,
+    '열 번에 한 번 힘듦(또는 못 끝냄) · 늘 하나를 건너뜀 · 늘 두 가지만 하고 나감: 12주 동안 한 번도 묻지 않음');
+  // 경계: 모두 적당인 10분 운동을 날짜만 달리해서(offs = 오늘보다 며칠 전, 오래된 것부터)
+  { const t = SC.shift(D0, 60), mk = offs => { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }); for (const o of offs) { const day = SC.shift(t, -o), r = SC.recommend(SC.recInput(s, 10, day)); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, 1, false)); } return s; };
+    const up = (offs, day = t) => SC.levelUp(mk(offs), day), on = o => !!o && o.why === 'time' && o.kind === 'level' && o.to === 'normal' && o.ids.length >= 3;
+    const A8 = [27, 24, 21, 18, 15, 12, 9, 6], B8 = [26, 24, 21, 18, 15, 12, 9, 6];
+    ok(on(up(A8)) && up(B8) === null && on(up(B8, SC.shift(t, 1))), '⑤ 4주째: 첫 운동이 27일 전이면 묻고 26일 전이면 묻지 않는다(이튿날 묻는다)');
+    ok(on(up([35, 32, 29, 26, 23, 20, 17, 14])) && up([36, 33, 30, 27, 24, 21, 18, 15]) === null && Array.from({ length: 9 }, (_, i) => on(up(A8, SC.shift(t, i)))).every(Boolean) && up(A8, SC.shift(t, 9)) === null,
+      '⑥ 마지막 운동이 14일 전이면 묻고 15일 전이면 묻지 않는다 · 쉬는 날이 지나도 그때까지는 떠 있다');
+    ok(up([27, 24, 21, 18, 15, 12, 9]) === null && up([27, 27, 24, 21, 18, 15, 12, 9]) === null && on(up([41, 39, 30, 27, 24, 21, 18, 15, 12])) && up([41, 40, 30, 27, 24, 21, 18, 15, 12]) === null,
+      '⑦ 운동한 날 8일: 7일이면(하루에 두 번 해도 하루) 묻지 않는다 · 마지막 운동의 27일 전까지 세고 28일 전은 세지 않는다');
+    { const a = mk(A8), b = mk(A8); a.up = SC.shift(t, -27); b.up = SC.shift(t, -28);
+      ok(SC.levelUp(a, t) === null && on(SC.levelUp(b, t)) && SC.levelUp({ ...mk(A8), demo: true }, t) === null, "'그대로'를 고른 지 27일이면 묻지 않고 28일이면 다시 묻는다(첫째 길과 같은 4주) · 예시 기록에는 묻지 않는다"); }
+    // 끊는 것: 힘듦 · 못 끝냄을 '고른' 운동, 난이도나 구성이 다른 운동. 끊지 않고 세지만 않는 것: 건너뜀이 있는 운동 · 중간 종료 (건너뜀과 중간 종료가 채운 d: 2는 고른 것이 아니다)
+    const C9 = [27, 24, 21, 18, 15, 12, 9, 6, 3], ed = f => { const s = mk(C9); f(s.history); return SC.levelUp(s, t); };
+    ok(on(ed(() => {})) && ed(h => { h[1].holes[0].d = 1; }) === null && ed(h => { h[1].holes[0].d = 2; }) === null && ed(h => { h[1].lv = 'normal'; }) === null && ed(h => { h[1].partial = true; }) === null,
+      '24일 전 운동에서 힘듦 · 못 끝냄을 골랐거나 그 운동이 다른 난이도 · 다른 구성이면: 거기서 끊겨(센 첫날 21일 전) 묻지 않는다');
+    ok(on(ed(h => { Object.assign(h[1].holes[0], { d: 2, skip: true }); })) && on(ed(h => { h[1].cut = true; })) && on(ed(h => { h[8].cut = true; })) && ed(h => { h[0].cut = true; }) === null && ed(h => { h[1].cut = true; h[2].holes[0].skip = true; }) === null,
+      '건너뜀 · 중간 종료는 끊지 않고 세지만 않는다: 가운데나 맨 뒤 하나가 그래도 묻는다 · 첫 운동이 그러면 4주가 안 되고(센 첫날 24일 전), 둘이 그러면 8일이 안 돼 묻지 않는다');
+    // ⑥ ⑦의 '마지막 운동'은 세지 않는 운동(건너뜀 · 중간 종료)이어도 된다: 마지막으로 '센' 운동에서부터 세면, 어제 운동한 사람의 알림이 운동하지 않은 아침에 사라진다(센 운동이 15일 전이 되는 날)
+    { const cutAt = (offs, n) => { const s = mk(offs); s.history.slice(-n).forEach(e => { e.cut = true; }); return s; }, two = Array.from({ length: 14 }, (_, i) => 28 - i); // 28 ~ 15일 전에 날마다
+      const a = cutAt([...two, 10, 5, 1], 3), stay = Array.from({ length: 14 }, (_, i) => on(SC.levelUp(a, SC.shift(t, i))));
+      ok(on(SC.levelUp(a, t)) && stay.every(Boolean) && SC.levelUp(a, SC.shift(t, 14)) === null && SC.levelUp(mk(two), t) === null && on(SC.levelUp(mk(two), SC.shift(t, -1))),
+        '센 운동은 15일 전이 마지막이어도 그 뒤로 중간에 끝낸 운동이 있으면(어제) 알림은 그대로다: 마지막 운동 뒤 14일째까지 · 그런 운동이 없으면 15일째에 없다');
+      ok(on(SC.levelUp(cutAt([27, 26, 25, 24, 23, 22, 21, 20, 0], 1), t)) && SC.levelUp(cutAt([28, 27, 26, 25, 24, 23, 22, 21, 0], 1), t) === null,
+        '창은 세지 않는 운동을 해도 옮겨 간다: 오늘 중간에 끝낸 운동의 27일 전까지 센 날이 8일이면 묻고, 7일이면(하루가 28일 전) 그 운동 뒤로 묻지 않는다'); }
+  }
+  // 쉬움을 가끔만 고르는 사람(브릿지만 늘 쉬움 = 네 가지 가운데 하나만 상한): 첫째 길에는 닿지 않고 28일째에 둘째 길로 묻는다. 올리면 늘어난 시간은 이 길에서도 처음으로 돌아간다(올리기는 한 가지: takeUp)
+  //   그 사람의 알림은 그것을 말한다(o.reset → 첫째 길과 같은 둘째 줄). 늘어난 시간이 없는 사람(m0)에게는 말하지 않는다
+  { const one = sim({ rate: h => (h.id === 'bridge' ? -1 : 0), days: 28 }), t28 = SC.shift(D0, 28), o = SC.levelUp(one.s, t28), was = { ...one.s.prog }, txt = o ? SC.upText(o, 'simple') : {};
+    if (o) SC.takeUp(one.s, o, t28);
+    ok(one.days.join() === '28' && byTime(one) && !!o && o.why === 'time' && o.ids.length === 4 && was.bridge === 1.6 && Object.values(was).filter(v => v > 1).length === 1 && one.s.level === 'normal' && one.s.up === t28 && !('bridge' in one.s.prog) && Object.values(one.s.prog).every(v => v === 1),
+      '브릿지만 늘 쉬움(×1.6), 나머지는 적당: 28일째에 둘째 길로 묻고, 올리면 브릿지의 늘어난 시간은 처음으로');
+    const o0 = SC.levelUp(m0.s, SC.shift(D0, 84)), low = Object.assign(SC.fresh(), JSON.parse(J(m0.s))); low.prog.bridge = 0.81;
+    ok(o.reset === true && txt.head === '4주째 같은 난이도예요' && `${txt.ask} ${txt.more}.` === '보통으로 올려 볼까요? 쉬움으로 늘어난 시간은 처음으로 돌려요.' && !!o0 && o0.why === 'time' && !('reset' in o0) && SC.upText(o0, 'simple').more === '힘들면 홈에서 다시 내릴 수 있어요'
+      && !('reset' in SC.levelUp(low, SC.shift(D0, 84))) && !('reset' in SC.levelUp(sim({ days: 20 }).s, SC.shift(D0, 20))),
+      "둘째 길의 글은 올리면 달라지는 것을 말한다: 쉬움으로 늘어난 시간이 있으면 '쉬움으로 늘어난 시간은 처음으로 돌려요', 없으면(줄여 둔 동작뿐이어도) '힘들면 홈에서 다시 내릴 수 있어요' · 첫째 길의 값에는 reset이 없다"); }
+  // 둘째 길은 답하면(올리기 · 그대로) 4주 동안 다시 묻지 않는다. 올리고 나서 새 난이도로 한 번도 운동하지 않고 홈에서 도로 내려도 같은 물음이 곧바로 다시 뜨지 않는다
+  //   (올릴 때 그날을 적지 않으면 기록이 그대로라 내리자마자 다시 물었다). 첫째 길의 올리기는 그날을 적지 않는다(늘어난 시간이 처음으로 돌아가 2주가 다시 걸린다)
+  { const t = SC.shift(D0, 84), s = Object.assign(SC.fresh(), JSON.parse(J(m0.s))), o = SC.levelUp(s, t);
+    SC.takeUp(s, o, t); const upAt = s.up, lv1 = s.level; s.level = 'easy'; // 올리기 → 홈에서 도로 이지
+    const quiet = Array.from({ length: 28 }, (_, i) => SC.levelUp(s, SC.shift(t, i)) === null), bare = Object.assign(SC.fresh(), JSON.parse(J(m0.s)));
+    SC.takeUp(bare, o); bare.level = 'easy'; // today 없이 부르면(옛 부르는 꼴) 적지 않는다: 그러면 곧바로 다시 묻는다 — 앱이 today를 넘기는지는 아래 '올리기는 SC.takeUp' 시험이 본다
+    const e1 = sim({ days: 20 }).s, oe = SC.levelUp(e1, SC.shift(D0, 20)); SC.takeUp(e1, oe, SC.shift(D0, 20));
+    ok(!!o && o.why === 'time' && lv1 === 'normal' && upAt === t && quiet.slice(0, 14).every(Boolean) && bare.up === '' && (SC.levelUp(bare, t) || {}).why === 'time' && !!oe && oe.why === undefined && e1.up === '' && SC.takeUp({ level: 'easy', mode: 'simple', prog: {}, up: 'x' }, { kind: 'level', to: 'normal', ids: [], why: 'time' }, '2026-13-45').up === '',
+      '둘째 길로 올린 날을 적는다(S.up): 곧바로 도로 내려도 다시 묻지 않는다 · 첫째 길의 올리기와 날짜가 아닌 값은 적지 않는다'); }
+  // 둘째 길의 글: 쉬워졌다고 하지 않는다(체감을 고른 적이 없을 수 있다). 지난 기간과 되돌릴 길만 적는다. 앱은 '${ask} ${more}.'로 잇는다
+  { const a = SC.upText({ kind: 'level', to: 'normal', why: 'time' }, 'simple'), b = SC.upText({ kind: 'level', to: 'hard', why: 'time' }, 'full'), all = Object.values(a).concat(Object.values(b)).join(' ');
+    ok(a.head === '4주째 같은 난이도예요' && a.ask === '보통으로 올려 볼까요?' && a.more === '힘들면 홈에서 다시 내릴 수 있어요' && a.yes === '올리기' && a.no === '그대로' && b.head === a.head && b.more === a.more && b.yes === a.yes && b.no === a.no
+      && `${b.ask} ${b.more}.` === '하드로 올려 볼까요? 힘들면 홈에서 다시 내릴 수 있어요.' && !/[×%]|배율|쉬워|쉬움/.test(all) && SC.upText({ kind: 'level', to: 'hard' }, 'simple').head === '기본 동작이 쉬워졌어요',
+      "둘째 길의 글: '4주째 같은 난이도예요 / 하드로 올려 볼까요? 힘들면 홈에서 다시 내릴 수 있어요.' [올리기][그대로] — 쉬워졌다는 말이 없다 (첫째 길의 글은 그대로)"); }
+  // 쉬는 날에도 그대로(보통 · 주 3회 · 누르지 않음 · 두기, 12주 뒤로 3주 쉼): 28일째 아침에 처음 뜬 뒤로 아침 · 저녁 모두 떠 있고, 마지막 운동 뒤 14일째까지 · 15일째부터는 없다
+  { const s = Object.assign(SC.fresh(), { level: 'normal', mode: 'simple' }), seen = [], work = d => d < 84 && [0, 2, 4].includes(d % 7), lastW = 81;
+    for (let d = 0; d < 104; d++) { const day = SC.shift(D0, d), am = !!SC.levelUp(s, day);
+      if (work(d)) { const r = SC.recommend(SC.recInput(s, 10, day)); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(day + 'T08:00:00'), false)); }
+      seen.push([am, !!SC.levelUp(s, day)]); }
+    const first = seen.findIndex(x => x[0] || x[1]), on = seen.slice(first, lastW + 15), off = seen.slice(lastW + 15);
+    ok(s.history.length === 36 && s.history[35].date === SC.shift(D0, lastW) && first === 27 && seen[27][0] && on.length === 69 && on.every(x => x[0] && x[1]) && off.length === 8 && off.every(x => !x[0] && !x[1]) && s.level === 'normal',
+      `누르지 않는 주 3회, 두기: ${first + 1}일째 아침(쉬는 날)에 처음 뜨고, 그 뒤 ${on.length}일은 아침 · 저녁 모두 떠 있다. 마지막 운동 뒤 15일째부터는 없다 · 난이도는 끝까지 보통`); }
+  // 여러 사람 × 12주를 두기 · 그대로 · 올리기로 한 번씩 (매일 · 주 3회 · 주 1회 × 늘 쉬움 · 누르지 않음 · 섞어서(쉬움 · 힘듦 · 못 끝냄 · 건너뜀 · 중간 종료) × 이지 · 보통 · 하드 × 단순 · 일반 = 54명, 5 · 10 · 30분):
+  //   ⓐ 묻는 것은 상태를 바꾸지 않는다 ⓑ 올리기를 누르지 않으면 난이도 · 구성은 끝까지 그대로 ⓒ 두기와 그대로의 기록(날마다 한 루틴) · 시간 조절이 같고, 올리기도 처음 누른 날의 앞까지는 같다
+  //   ⓓ 그대로 뒤 27일은 어느 길로도 묻지 않는다 ⓔ 둘째 길은 이지 · 보통에서 난이도만 묻는다 ⓕ 누르지 않는 사람이 하드면 한 번도 묻지 않고, 올리기만 눌러도 일반 구성으로 가지 않는다
+  { const SCH = { 매일: () => true, '주 3회': d => [0, 2, 4].includes(d % 7), '주 1회': d => d % 7 === 0 }, hash = (u, k, i) => rng32(u * 7919 + k * 131 + i).rnd();
+    const TAP = { 쉬움: () => () => -1, 누르지않음: () => mid, 섞어서: u => (h, i, k) => { const q = hash(u, k, i); return q < 0.3 ? -1 : q < 0.33 ? 1 : q < 0.34 ? 2 : q < 0.38 ? 'skip' : 0; } };
+    let u = 0, dirty = 0, moved = 0, diff = 0, early = 0, loud = 0, bad = 0, hardAsk = 0, wide = 0, byT = 0, byE = 0, tPeople = 0;
+    for (const sc of Object.keys(SCH)) for (const tp of Object.keys(TAP)) for (const level of SC.LEVEL_KEYS) for (const mode of ['simple', 'full']) {
+      const me = ++u, base = { level, mode, minutes: [10, 5, 30][me % 3], sched: SCH[sc], rate: TAP[tp](me), quit: tp === '섞어서' ? k => (hash(me, k, 99) < 0.05 ? 1 : 0) : () => 0 };
+      const pure = new Proxy({}, { get: () => (s, day) => { const j = J(s); SC.levelUp(s, day); if (J(s) !== j) dirty++; } });
+      const a = sim({ ...base, at: pure }), b = sim({ ...base, pick: 'no' }), c = sim({ ...base, pick: 'yes' });
+      if (a.s.level !== level || a.s.mode !== mode || b.s.level !== level || b.s.mode !== mode) moved++;
+      if (J(a.s.history) !== J(b.s.history) || J(a.s.prog) !== J(b.s.prog)) diff++;
+      const d1 = c.ev.length ? SC.shift(D0, c.ev[0][0] - 1) : '9999', before = h => h.filter(e => e.date < d1);
+      if (J(before(c.s.history)) !== J(before(a.s.history))) early++;
+      if (b.days.some((d, i) => i && d - b.days[i - 1] < 28)) loud++;
+      for (const e of [...a.ev, ...b.ev, ...c.ev]) { if (e[3].why === 'time') { byT++; if (e[3].kind !== 'level' || /^hard/.test(e[1]) || !['normal', 'hard'].includes(e[3].to)) bad++; } else { byE++; if (e[3].why !== undefined) bad++; } }
+      if (b.ev.some(e => e[3].why === 'time')) tPeople++;
+      if (tp === '누르지않음') { if (level === 'hard') hardAsk += a.ev.length + b.ev.length + c.ev.length; if (c.asks.includes('mode:full') || c.s.mode !== mode) wide++; }
+    }
+    ok(u === 54 && dirty === 0 && moved === 0 && diff === 0 && early === 0 && loud === 0 && bad === 0 && hardAsk === 0 && wide === 0 && byT >= 30 && byE >= 30 && tPeople >= 10,
+      `54명 × 12주 × (두기 · 그대로 · 올리기): 묻다가 바뀐 상태 ${dirty} · 저절로 바뀐 난이도 · 구성 ${moved} · 두기와 그대로의 기록이 다른 사람 ${diff} · 올리기 전에 달라진 사람 ${early} · 그대로 뒤 4주 안에 다시 물은 사람 ${loud} · 둘째 길이 난이도 말고 다른 것을 물은 일 ${bad} (둘째 길 ${byT}번 · 첫째 길 ${byE}번, 둘째 길로 물은 사람 ${tPeople}명)`); }
   // 주 2회 · 주 1회
   const twice = sim({ minutes: 30, sched: d => [0, 3].includes(d % 7), pick: 'yes' }), weekly = sim({ minutes: 30, sched: d => d % 7 === 0 });
   ok(twice.days.join() === '15,32,50' && twice.asks.join() === 'level:normal,level:hard,mode:full' && weekly.days.length === 0, `주 2회(월 · 목) 30분: ${twice.days.join(' · ')}일째 (운동 5번에 상한) · 주 1회는 2주에 4일을 못 채워 권하지 않음`);
@@ -2096,10 +2327,44 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
       seen.push((am ? 'a' : '-') + (SC.levelUp(s, day) ? 'p' : '-')); }
     const first = seen.findIndex(x => x !== '--'), after = seen.slice(first + 1);
     ok(first === 15 && seen[first] === '-p' && after.length === 40 && after.every(x => x === 'ap'), `주 2회(화 · 금) 10분, 두기: ${first + 1}일째 운동을 마친 뒤 처음 뜨고, 그 뒤 ${after.length}일은 아침 · 저녁 모두 떠 있다 (운동하는 날 아침 포함: ${after.filter((x, i) => [1, 4].includes((first + 1 + i) % 7)).length}일)`); }
-  // 창의 끝: 넷째 운동일이 꼭 14일 전이면 센다, 15일 전이면 세지 않는다. 운동 다섯 번(배율은 상한)을 날짜만 달리해서
+  // 창의 끝(v7.4: 창은 오늘이 아니라 마지막 운동에서 끝난다): 넷째 운동일이 마지막 운동의 꼭 14일 전이면 센다, 15일 전이면 세지 않는다. 운동 다섯 번(배율은 상한)을 날짜만 달리해서
   { const mk = offs => { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), t = SC.shift(D0, 30); for (const o of offs) { const day = SC.shift(t, -o), r = SC.recommend(SC.recInput(s, 10, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, 1, false)); } return [s, t]; };
-    const [a, ta] = mk([17, 14, 10, 7, 3]), [b, tb] = mk([18, 15, 10, 7, 3]), [c, tc] = mk([14, 14, 13, 12, 11]); // c: 운동한 날은 나흘(하루에 두 번)
-    ok(SC.levelUp(a, ta) !== null && SC.levelUp(b, tb) === null && Object.values(c.prog).every(v => v === 1.6) && SC.levelUp(c, tc) !== null && SC.levelUp(c, SC.shift(tc, 1)) === null, '운동한 날 세기: 오늘과 그 앞 14일(넷째 운동일이 14일 전이면 권하고 15일 전이면 권하지 않는다)'); }
+    const [a, ta] = mk([20, 17, 10, 7, 3]), [b, tb] = mk([21, 18, 10, 7, 3]), [c, tc] = mk([14, 14, 13, 12, 11]); // c: 운동한 날은 나흘(하루에 두 번)
+    ok(SC.levelUp(a, ta) !== null && SC.levelUp(b, tb) === null && Object.values(c.prog).every(v => v === 1.6) && SC.levelUp(c, tc) !== null, '운동한 날 세기: 마지막 운동과 그 앞 14일(넷째 운동일이 마지막 운동의 14일 전이면 권하고 15일 전이면 권하지 않는다)');
+    // 운동하지 않은 날이 지나도 그대로다: 마지막 운동 뒤 14일째까지 떠 있고 15일째부터는 권하지 않는다 (a의 마지막 운동은 사흘 전, c는 11일 전)
+    const stays = (s, t, n) => Array.from({ length: n }, (_, i) => SC.levelUp(s, SC.shift(t, i)) !== null);
+    ok(stays(a, ta, 12).every(Boolean) && SC.levelUp(a, SC.shift(ta, 12)) === null && stays(c, tc, 4).every(Boolean) && SC.levelUp(c, SC.shift(tc, 4)) === null && SC.levelUp(b, SC.shift(tb, 5)) === null,
+      '쉬는 날이 지나도 알림은 그대로: 마지막 운동 뒤 14일째까지 · 15일째부터는 권하지 않는다 (고치기 전에는 오늘부터 세어서 c는 이튿날 사라졌다)'); }
+  // (v7.4) 요일이 주마다 다른 주 2회(8주, 10분, 모두 쉬움)를 답하지 않고 두기: 한 번 뜬 뒤로는 운동하지 않은 날에도, 운동하는 날 아침에도 떠 있다.
+  //   마지막 운동(53일째) 뒤 14일째까지 떠 있다가 15일째에 사라진다 (고치기 전에는 운동하는 날 아침마다, 또 쉰 지 아흐레째에 사라졌다)
+  { const cal = [[0, 3], [1, 5], [2, 4], [0, 6], [3, 5], [1, 2], [4, 6], [0, 3]], work = new Set(cal.flatMap((w, i) => w.map(o => 7 * i + o))), lastW = Math.max(...work);
+    const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), seen = [];
+    for (let d = 0; d < lastW + 20; d++) { const day = SC.shift(D0, d), am = !!SC.levelUp(s, day);
+      if (work.has(d)) { const r = SC.recommend(SC.recInput(s, 10, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, Date.parse(day + 'T08:00:00'), false)); }
+      seen.push([am, !!SC.levelUp(s, day)]); }
+    const first = seen.findIndex(x => x[1]), on = seen.slice(first + 1, lastW + 15), off = seen.slice(lastW + 15);
+    ok(work.size === 16 && lastW === 52 && first === 16 && !seen[first][0] && on.length === 50 && on.every(x => x[0] && x[1]) && off.length === 5 && off.every(x => !x[0] && !x[1]),
+      `요일이 주마다 다른 주 2회, 두기: ${first + 1}일째 운동을 마친 뒤 처음 뜨고, 그 뒤 ${on.length}일은 아침 · 저녁 모두 떠 있다(운동하는 날 아침 ${[...work].filter(d => d > first).length}번 · 쉬는 날 ${on.length - [...work].filter(d => d > first).length}일). 마지막 운동 뒤 15일째부터는 없다`); }
+  // (v7.4) 주 1회는 요일이 어떻게 바뀌어도 권하지 않는다: 서로 다른 네 주의 운동은 가장 붙어도 일요일 → 3주 뒤 월요일 = 15일 사이(창은 14일 앞까지)
+  { const cal = [0, 2, 4, 1, 6, 0, 0, 0, 6, 0, 0, 0], work = new Set(cal.map((o, i) => 7 * i + o)), s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }); let shown = 0, tight = 0;
+    for (let d = 0; d < 84; d++) { const day = SC.shift(D0, d); if (SC.levelUp(s, day)) shown++;
+      if (work.has(d)) { const r = SC.recommend(SC.recInput(s, 10, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, Date.parse(day + 'T08:00:00'), false));
+        if (s.history.length >= 4 && SC.shift(day, -15) === s.history[s.history.length - 4].date) tight++; }
+      if (SC.levelUp(s, day)) shown++; }
+    ok(shown === 0 && tight === 2 && s.history.length === 12 && Object.values(s.prog).filter(v => v === 1.6).length >= 3, `요일이 바뀌는 주 1회 12주: 한 번도 권하지 않음 (넷째 운동이 꼭 15일 전인 날 ${tight}번 포함)`); }
+  // (v7.4) 주 2회를 아무 요일에나 하는 40명 × 12주(쉬움 · 적당): 운동하지 않은 사이에(쉬는 날, 운동하는 날 아침) 답하지 않은 알림이 사라지는 일은 없다.
+  //   운동을 마친 바로 뒤에는 사라질 수 있다(새 창에 운동한 날이 4일이 안 되거나, 창에 새로 들어온 동작이 아직 상한에 닿지 않았을 때): 고치지 않은 것 — 수만 적어 둔다
+  { const R = rng32(7402); let idle = 0, after = 0, ever = 0;
+    for (let u = 0; u < 40; u++) { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }); let on = false, any = false, days2 = [];
+      for (let d = 0; d < 84; d++) { const day = SC.shift(D0, d); if (d % 7 === 0) days2 = [R.int(7), R.int(7)];
+        const am = !!SC.levelUp(s, day), rest = s.history.length ? Math.round((Date.parse(day) - Date.parse(s.history[s.history.length - 1].date)) / 864e5) : 0;
+        if (on && !am && rest <= SC.UP.span) idle++; on = am;
+        if (days2.includes(d % 7)) { const r = SC.recommend(SC.recInput(s, 10, day)), res = r.steps.map(() => ({ d: R.int(10) < 7 ? -1 : 0, form: null, reps: null }));
+          res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d); }); s.history.push(SC.makeEntry(day, r, res, r.est, Date.parse(day + 'T08:00:00'), false));
+          const pm = !!SC.levelUp(s, day); if (on && !pm) after++; on = pm; }
+        any = any || on; }
+      if (any) ever++; }
+    ok(idle === 0 && ever >= 30 && after > 0, `아무 요일에나 주 2회 하는 40명 × 12주: 알림을 본 사람 ${ever}명, 운동하지 않은 사이에 사라진 것 ${idle}번 (운동을 마친 바로 뒤에 사라진 것 ${after}번은 남아 있다)`); }
   // 절반: 최근에 한 동작의 꼭 절반이 상한이면 권한다(5분 = 두 가지 가운데 하나). 그보다 적으면 권하지 않는다
   { const s5 = sim({ minutes: 5, days: 20 }).s, t5 = SC.shift(D0, 20), ids = SC.levelUp(s5, t5).ids, half = JSON.parse(JSON.stringify(s5)), none = JSON.parse(JSON.stringify(s5));
     half.prog[ids[0]] = 1.46; none.prog[ids[0]] = 1.46; none.prog[ids[1]] = 1.46;
@@ -2108,7 +2373,17 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), t = SC.shift(D0, 20);
     for (let d = 0; d < 20; d++) { const day = SC.shift(D0, d), r = SC.recommend(SC.recInput(s, d ? 5 : 30, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, 1, false)); }
     const o = SC.levelUp(s, t), low = Object.keys(s.prog).filter(id => s.prog[id] < 1.6);
-    ok(!!o && o.ids.length === 2 && low.length === 3 && o.ids.every(id => s.prog[id] === 1.6) && !o.ids.some(id => low.includes(id)), '그 사이에 한 동작(두 가지)만 본다: 20일 전에 한 번 한 세 가지(×1.1)는 견주지도, 돌려놓지도 않는다'); }
+    ok(!!o && o.ids.length === 2 && low.length === 3 && low.every(id => s.prog[id] === 1.1) && o.ids.every(id => s.prog[id] === 1.6) && !o.ids.some(id => low.includes(id)), '그 사이에 한 동작(두 가지)만 견준다: 20일 전에 한 번 한 세 가지(×1.1)는 견주지 않는다');
+    SC.takeUp(s, o);
+    ok(s.level === 'normal' && JSON.stringify(s.prog) === '{}', '올리면 그 세 가지(20일 전에 쉬움으로 늘려 둔 ×1.1)도 처음으로 돌아간다 (v7.4: 전에는 ×1.1인 채 남았다)'); }
+  // (v7.4) 일반 구성: 3주 전에 60분을 한 번 하고(모두 쉬움) 그 뒤로 날마다 10분만 한 사람. 22일째에 올리면 — 첫날 늘려 두고 그 뒤로 나오지 않은 동작도 처음으로 돌아간다
+  //   (고치기 전에는 최근 2주에 한 동작만 돌려서 브릿지 · 데드버그 들이 ×1.1인 채 남았다: 다시 나오면 늘어난 시간 + 더 센 난이도. 알림은 '쉬움으로 늘어난 시간은 처음으로 돌려요'라고 한다)
+  { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'full' }), t = SC.shift(D0, 21);
+    for (let d = 0; d <= 21; d++) { const day = SC.shift(D0, d), r = SC.recommend(SC.recInput(s, d ? 10 : 60, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, 1, false)); }
+    const o = SC.levelUp(s, t), lastOf = id => s.history.filter(e => e.holes.some(h => h.id === id)).slice(-1)[0].date, old = Object.keys(s.prog).filter(id => s.prog[id] > 1 && !o.ids.includes(id));
+    const was = { ...s.prog }; SC.takeUp(s, o);
+    ok(!!o && o.kind === 'level' && o.to === 'normal' && s.level === 'normal' && s.mode === 'full' && old.length >= 3 && old.includes('bridge') && lastOf('bridge') === D0 && old.every(id => was[id] === 1.1 && lastOf(id) <= SC.shift(t, -20)) && Object.keys(s.prog).length === 0,
+      `일반 구성, 3주 전에 쉬움으로 늘려 두고 그 뒤로 하지 않은 동작 ${old.length}가지(${old.join(' · ')})도 올리면 처음으로: 남은 시간 조절 ${JSON.stringify(s.prog)}`); }
   // 올리기는 쉬움으로 늘어난 시간만 처음으로 돌린다. 힘듦으로 줄여 둔 동작은 그대로 (재검토: 알림은 '쉬움으로 늘어난 시간은 처음으로 돌려요'라고만 하는데 줄여 둔 동작까지 기본 길이로 되돌렸다)
   { const s = sim({ days: 20 }).s, t = SC.shift(D0, 20), o0 = SC.levelUp(s, t); s.prog[o0.ids[1]] = 0.81; s.prog.plank = 0.9;
     const o = SC.levelUp(s, t), was = { ...s.prog }; SC.takeUp(s, o);
@@ -2131,11 +2406,11 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(/let stOpen = \{\};/.test(code) && /const stFold = \(k, force\) => `data-st="\$\{k\}"\$\{stOpen\[k\] \|\| force \? ' open' : ''\}`;/.test(code) && /if \(v\.dataset\.r !== r\) stOpen = \{\};/.test(fn('function route(')) && /if \(d && d\.dataset && d\.dataset\.st\) stOpen\[d\.dataset\.st\] = d\.open;/.test(code), '접힌 줄은 details/summary: 탭을 새로 열면 접혀 있고, 같은 탭에서 다시 그릴 때는 펼친 그대로');
   // 홈의 알림 자리: 한 번에 하나 (동작 구성 알림이 먼저), 올리기 · 그대로
   ok(/const homeNote = \(\) => tipNote\(\) \|\| upNote\(\);/.test(code) && /const o = SC\.levelUp\(S, today\(\)\); if \(!o\) return '';/.test(fn('const upNote = ', '\n')) && /id="upYes">\$\{t\.yes\}<\/button><button class="btn ghost" id="upNo">\$\{t\.no\}<\/button>/.test(code), '홈의 알림 자리: 동작 구성 알림이 없을 때 쉬워졌어요 알림 (SC.levelUp · SC.upText)');
-  ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp, 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
+  ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o, today\(\)\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp(오늘 날짜와 함께: 둘째 길은 그날을 적는다), 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
   // 백업: 공유 시트 → 내려받기 링크, 둘 다 하지는 않는다. 결과 화면의 한 줄
   const sf = fn('async function sendFile('), xb = fn('async function exportBackup(');
   ok(/navigator\.canShare && navigator\.share && navigator\.canShare\(\{ files: \[file\] \}\)/.test(sf) && /try \{ await navigator\.share\(\{ files: \[file\] \}\); return 'shared'; \}/.test(sf) && /if \(e && e\.name === 'AbortError'\) return 'cancel';/.test(sf) && /return \(await saveFile\(name, text, type\)\) \? 'saved' : 'fail';/.test(sf), '내보내기: 공유할 수 있으면 공유 시트(닫으면 cancel), 아니면 내려받기 링크');
-  ok(/if \(S\.demo\) return 'none';/.test(xb) && /data: \{ \.\.\.S, bk: now \}/.test(xb) && /if \(how === 'shared' \|\| how === 'saved'\) \{ S\.bk = now; save\(\); \}/.test(xb) && /case 'backupOut': case 'bkNow': \{/.test(code), '백업을 내보냈을 때만 그때를 적는다(파일에도 같은 값). 설정의 버튼과 결과의 한 줄이 같은 길');
+  ok(/if \(S\.demo\) return 'none';/.test(xb) && /data: \{ \.\.\.S, bk: now \}/.test(xb) && /if \(how === 'shared' \|\| how === 'saved'\) \{ S\.bk = Math\.max\(SC\.bkAt\(S, Date\.now\(\)\), now\); save\(\); \}/.test(xb) && /case 'backupOut': case 'bkNow': \{/.test(code), '백업을 내보냈을 때만 그때를 적는다(파일에도 같은 값). 설정의 버튼과 결과의 한 줄이 같은 길');
   ok(/const b = SC\.backupDue\(S, Date\.now\(\), didWork\); return b \? `<button class="bkn" id="bkNow">\$\{SC\.backupText\(b\)\} · <u>내보내기<\/u><\/button>` : '';/.test(fn('const resultNote = ', '\n')), '결과 화면의 한 줄: SC.backupDue가 알릴 때만, 줄 전체가 내보내기 버튼');
   ok(/m\.bk = Date\.now\(\);/.test(fn('async function importBackup(')) && /const marks = SC\.laterMarks\(S, E, Date\.now\(\)\);/.test(fn('function mergeExt(')) && /Object\.assign\(S, marks\);/.test(fn('function mergeExt(')), '백업을 불러온 날 = 백업한 날, 두 탭을 합칠 때는 나중 것(SC.laterMarks)');
   const css = require('fs').readFileSync(D + '/style.css', 'utf8');
@@ -2354,10 +2629,21 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const dom = fail => ({ document: { createElement: () => ({ click: () => { if (fail) throw new Error('no'); }, remove: () => {} }), body: { appendChild: () => {} } }, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, Blob: function () {}, setTimeout: () => 0 });
     ok(await appFn('async function saveFile(', dom(false))('n', 't', 'a') === true && await appFn('async function saveFile(', dom(true))('n', 't', 'a') === false, '내려받기 링크를 누르지 못하면 saveFile은 false');
     // 백업한 때는 보냈을 때만 적는다. 파일에도 같은 값
-    const xb = async (how, demo) => { const env = { S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
+    const xb = async (how, demo) => { const env = { SC, S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
     const x1 = await xb('shared'), x2 = await xb('saved'), x3 = await xb('cancel'), x4 = await xb('fail'), x5 = await xb('shared', true);
     ok(x1.got === 'shared' && x1.env.S.bk > 5 && x1.env.file.data.bk === x1.env.S.bk && x1.env.file.app === 'baro' && x1.env.saved === 1 && x2.env.S.bk > 5 && x2.env.saved === 1 && x3.env.S.bk === 5 && x3.env.saved === 0 && x4.env.S.bk === 5 && x4.env.saved === 0 && x5.got === 'none' && x5.env.file === null,
       '백업한 때: 공유했거나 내려받았을 때만 적고 저장(파일의 값과 같다). 시트를 닫았거나 실패했으면 그대로, 예시 기록은 내보내지 않음');
+    // (v7.4) 백업한 때는 뒤로 가지 않는다: 첫 공유가 답이 없어 61초 뒤에 다시 눌러 내려받았고(그때를 적음), 그 뒤에야 첫 공유가 '보냄'으로 끝난 경우.
+    //   전에는 먼저 누른 때로 되돌아가서, 가장 새 파일에 적힌 때보다 61초 앞이 됐다. 파일에 적는 값은 저마다 누른 때 그대로다
+    const mk2 = bk => { const env = { SC, S: { demo: false, history: [], bk }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', now: 1e12, Date: Object.assign(function (t) { return new Date(t); }, { now: () => env.now }), files: [], answers: [],
+      sendFile: (n, t) => { env.files.push(JSON.parse(t)); return new Promise(res => env.answers.push(res)); } }; env.run = appFn('async function exportBackup(', env); return env; };
+    const L = mk2(5), p1 = L.run(); L.now += 61000; const p2 = L.run(); L.answers[1]('saved'); const r2 = await p2, mid = L.S.bk; L.now += 3000; L.answers[0]('shared'); const r1 = await p1;
+    ok(r1 === 'shared' && r2 === 'saved' && mid === 1e12 + 61000 && L.S.bk === mid && L.saved === 2 && L.files[0].data.bk === 1e12 && L.files[1].data.bk === mid && L.files[1].exported === new Date(mid).toISOString(),
+      `먼저 연 공유가 나중 내려받기보다 늦게 끝나도 백업한 때는 나중 것 그대로 (뒤로 간 시간 ${(mid - L.S.bk) / 1000}초 · 파일의 값은 저마다 누른 때)`);
+    // 한 번만 내보내면 그때 · 차례대로 두 번이면 나중 것 · 앞날로 적혀 있던 값(시계를 되돌린 기기)은 지금으로 바로잡힌다
+    const M = mk2(5), m1 = M.run(); M.answers[0]('shared'); await m1; const one = M.S.bk; M.now += 5000; const m2 = M.run(); M.answers[1]('saved'); await m2;
+    const F2 = mk2(1e12 + 864e5), f1 = F2.run(); F2.answers[0]('shared'); await f1;
+    ok(one === 1e12 && M.S.bk === 1e12 + 5000 && M.saved === 2 && F2.S.bk === 1e12 && F2.files[0].data.bk === 1e12, '한 번 내보내면 그때를, 이어서 또 내보내면 나중 때를 적는다 · 앞날로 적혀 있던 값은 지금으로');
   });
   // 다른 탭이 저장해서 다시 그릴 때는 저장하지 않는다(app.js의 storage 처리 · save · pullExt를 그 글자 그대로 돌린다).
   //   (재검토: 옛 버전 탭과 새 버전 탭이 둘 다 기록 탭이면 — 기록 탭은 그리면서 투어를 맞추고 저장한다 — 옛 탭은 bk · up을 빼고 쓰고 새 탭은 넣어 쓰며 끝없이 서로 다시 썼다)
@@ -2398,7 +2684,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   }
   // (재검토) 좁은 화면 · 움직임 줄이기 · 밝은 화면의 회색 글자
   {
-    ok(/(^|\n)\.set>\.btn,\.set \.acts \.btn\{flex:none;white-space:nowrap\}/.test(css) && /@media \(max-width:349px\)\{\.set>\.btn\[data-sure\],\.set \.acts \.btn\[data-sure\]\{flex:0 1 auto;white-space:normal;word-break:keep-all\}\}/.test(css) && /case 'tourReset':\s+if \(t\.dataset\.sure\) \{[^}]*\}\s+else \{ t\.dataset\.sure = '1'; t\.textContent = '한 번 더 누르면 초기화'; \}/.test(code),
+    ok(/(^|\n)\.set>\.btn,\.set \.acts \.btn\{flex:none;white-space:nowrap\}/.test(css) && /@media \(max-width:349px\)\{\.set>\.btn\[data-sure\],\.set \.acts \.btn\[data-sure\]\{flex:0 1 auto;white-space:normal;word-break:keep-all\}\}/.test(css) && /case 'tourReset':\s+if \(sure\(t, '한 번 더 누르면 초기화'\)\) \{[^}]*\}\s+break;/.test(code) && /const k = t\.dataset\.sure = String\(now\); t\.textContent = ask;/.test(fn('function sure(')),
       "설정 줄의 버튼은 한 줄로. 한 번 더 묻는 동안(data-sure)의 긴 글만 폭 350px 아래에서 띄어쓰기에서 줄을 바꾼다 (320px에서 '한 번 더 누르면 초기화'가 왼쪽 글을 낱말 가운데서 갈랐다)");
     ok(/@media \(prefers-reduced-motion:reduce\)\{[^{}]*\.libd summary::after\{transition:none\}\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.resd summary::after,\.whyd summary::after\{transition:none\}\}/.test(css), "움직임 줄이기: 접힌 줄의 화살표가 돌지 않는다('자세한 기록' · 도감 포함)");
     // 대비: 작은 회색 글자(--soft)가 카드색(--card) · 바탕 · 흰 면 위에서 4.5:1 이상 (밝은 화면 · 어두운 화면)
@@ -2439,6 +2725,19 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     for (let k = 0; k < 40; k++) { const prog = { hipFlexor: R2.one([0.6, 0.72, 0.81, 0.85]) }; for (let j = R2.int(3); j > 0; j--) prog[R2.one(['ppt', 'bridge', 'catCow', 'wallSit'])] = R2.one([0.72, 0.9, 1.1, 1.33, 1.6]);
       const X = at(prog); n++; if (sg3(X) !== sg3(at75(prog))) diff++; if (over(X[2]).length) up++; }
     ok(diff === 0 && up >= 10, `굴곡근 스트레치가 60초에 닿지 않는 40가지: 60초 상한이 있든 없든 같은 루틴 (다른 것 ${diff}, 하드가 세트 상한을 넘는 ${up}가지 포함)`); }
+  // ⓐ (v7.4) 60초 상한이 닿을 수는 있어도 아무것도 바꾸지 않은 묶음. 굴곡근 스트레치 ×0.9: 하드의 기본 시간 55초 + 10초 = 65초라 '닿을 수 있다'.
+  //   그런데 상한을 풀어도 세 난이도는 똑같이 세트 상한 + 1 단계까지 간다(하드의 스트레칭은 4세트 · 55초: 60초를 넘지 않는다) → 상한 때문에 넘어간 것이 아니므로 v7.0과 같아야 한다.
+  //   (고치기 전에는 '닿을 수 있는가'만 봐서 이지 · 보통이 '세트 상한 안의 결과'를 받았다: ppt:4x75 bridge:6x60 catCow:4x75 — 닿지 않는 ×0.89의 5x45 · 6x40 · 5x60과 한 단계 사이에 갈렸다)
+  { const X = at({ hipFlexor: 0.9 }), L = at75({ hipFlexor: 0.9 });
+    ok(sig(X[0]) === 'ppt:5x45 bridge:6x40 catCow:5x60 wallSit:5x40 hipFlexor:4x50' && sig(X[1]) === 'ppt:5x55 bridge:5x50 catCow:5x60 wallSit:4x50 hipFlexor:4x55' && sig(X[2]) === 'ppt:5x55 bridge:5x55 catCow:5x65 wallSit:4x50 hipFlexor:4x55' && sg3(X) === sg3(L)
+      && sg3(X) === sg3(at({ hipFlexor: 0.89 })) && L.every(r => r.steps.every(h => !(SC.isStretch(h.id, r.level) && h.sec > 60))) && SC.SEC_MAX.stretch === 60 && dens(X[0]) < dens(X[1]) && dens(X[1]) < dens(X[2]),
+      '60초 상한이 닿을 수는 있어도 넘어간 까닭이 아닌 묶음(굴곡근 스트레치 ×0.9)은 세 난이도 모두 상한이 없을 때와 같은 결과(= ×0.89의 결과): 이지 ' + sig(X[0]) + ' (고치기 전에는 ppt:4x75 bridge:6x60 catCow:4x75 wallSit:4x50 hipFlexor:3x50)'); }
+  { const R4 = rng32(7451); let n = 0, both = 0, low = 0, top = 0, mixed = 0; // 굴곡근 스트레치 ×0.9~1.1(닿을 수 있다)에 다른 동작의 배율을 섞은 60가지
+    for (let k = 0; k < 60; k++) { const prog = { hipFlexor: R4.one([0.9, 0.97, 0.99, 1.1]) }; for (let j = R4.int(3); j > 0; j--) prog[R4.one(['ppt', 'bridge', 'catCow', 'wallSit'])] = R4.one([0.72, 0.81, 0.9, 1.1, 1.33, 1.6]);
+      const X = at(prog), L = at75(prog), free = L.every(r => r.steps.every(h => !(SC.isStretch(h.id, r.level) && h.sec > 60))); n++;
+      if (L.some(r => over(r).length) && free) { both++; if (sig(X[0]) !== sig(L[0]) || sig(X[1]) !== sig(L[1])) low++; if (sig(X[2]) !== sig(L[2])) top++; } // 상한을 풀어도 세트 상한을 넘기는 묶음(푼 결과에 60초 넘는 스트레칭은 없다)
+      if (!over(X[0]).length && over(X[2]).length) mixed++; }
+    ok(n === 60 && both === 22 && low === 0 && top === 1 && mixed === 17 && SC.SEC_MAX.stretch === 60, `굴곡근 스트레치가 60초에 닿을 수 있는 60가지: 상한이 없어도 세트 상한을 넘기는 ${both}가지의 이지 · 보통은 상한이 없을 때와 같은 루틴(다른 것 ${low}. 고치기 전에는 11) · 상한 때문에 하드만 넘기는 ${mixed}가지는 이지를 상한 안에 둔다`); }
   // ⓑ 브릿지를 못 끝냄으로 줄여 둔 사람(×0.8): 상한 안의 결과는 반복 동작을 75초까지 늘리는 단계의 것이라 브릿지가 6세트 · 55초가 된다 → 쓰지 않는다(함께 넘어간 결과: 6세트 · 30초)
   { const X = at({ bridge: 0.8 }), b = X.map(r => r.steps.find(h => h.id === 'bridge'));
     ok(sig(X[0]) === 'ppt:5x50 bridge:6x30 catCow:5x60 wallSit:5x40 hipFlexor:4x55' && sig(X[1]) === 'ppt:5x50 bridge:5x40 catCow:5x65 wallSit:4x55 hipFlexor:4x60' && b.every(h => h.sec <= 40) && dens(X[0]) < dens(X[1]) && dens(X[1]) < dens(X[2]),
@@ -2549,6 +2848,150 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   // 9) 영상 밖으로 나간 관절(0~1을 벗어난 값)은 영상 가장자리까지만 · 상태를 고치지 않는다(돌려준 것이 새 상태)
   { const z0 = SC.zoomTrack(null, [-0.2, 0.3, 1.3, 0.9], 0), keep = JSON.stringify(z0), z1 = SC.zoomTrack(z0, [0.1, 0.3, 0.9, 0.9], 100);
     ok(z0.e.join() === '0,0.3,1,0.9' && JSON.stringify(z0) === keep && z1 !== z0, '영상 밖의 관절은 가장자리까지만 · 앞의 상태는 그대로 둔다'); }
+}
+/* ---------- v7.4 쓰는 사람들의 말(앱 리뷰 종합)로 다시 본 화면: 작은 덧붙임과 바로잡음 ---------- */
+// 52) 한 번 더 묻고 지우는 버튼(app.js의 sure): 두 번 톡톡 두드린 것으로는 지워지지 않는다 — 첫 누름 뒤 1초가 지나서 누른 것만 받아들이고, 5초 동안 없으면 처음 글로 돌아간다
+//     app.js의 그 함수를 글자 그대로 돌린다(가짜 시계 · 가짜 버튼)
+{
+  const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const SURE = new Function('return ' + (appSrc.match(/\nconst SURE = (\{[^\n]*\});\n/) || [, 'null'])[1])();
+  let now = 1e6, timers = [];
+  const sure = appFn('function sure(t, ask) {', { SURE, Date: { now: () => now }, setTimeout: (f, ms) => { timers.push({ f, at: now + ms }); } });
+  const adv = ms => { now += ms; const due = timers.filter(x => x.at <= now); timers = timers.filter(x => x.at > now); due.forEach(x => x.f()); }; // 시계를 돌린다(때가 된 타이머가 돈다)
+  const btn = () => ({ dataset: {}, textContent: '지우기' }), ASK = '한 번 더 누르면 삭제', armed = b => b.textContent === ASK && 'sure' in b.dataset;
+  ok(!!SURE && SURE.MIN === 1000 && SURE.MAX === 5000, '한 번 더 묻는 버튼: 받아들이는 누름은 첫 누름 뒤 1초부터, 5초 뒤에는 처음으로');
+  { const b = btn(), a0 = sure(b, ASK), s0 = armed(b); adv(150); const a1 = sure(b, ASK), s1 = armed(b); adv(849); const a2 = sure(b, ASK); adv(1); const a3 = sure(b, ASK);
+    ok(a0 === false && s0 && a1 === false && s1 && a2 === false && a3 === true, `두 번 톡톡(150ms 뒤 한 번 더)은 지우지 않고 글도 그대로('${b.textContent}'), 0.999초 뒤도 아니고, 1초가 된 누름부터 받아들인다`); }
+  { const b = btn(); sure(b, ASK); const l = []; for (const ms of [300, 300, 300]) { adv(ms); l.push(sure(b, ASK)); } adv(100); const late = sure(b, ASK);
+    ok(l.join() === 'false,false,false' && late === true, '그 사이의 누름이 1초를 다시 세게 하지 않는다: 0.3 · 0.6 · 0.9초의 누름은 버리고 1초의 누름은 받는다 (첫 누름부터 잰다)'); }
+  { const b = btn(); sure(b, ASK); adv(4999); const still = armed(b), a = sure(b, ASK);
+    const c = btn(); sure(c, ASK); adv(5000); const back = c.textContent === '지우기' && !('sure' in c.dataset), a1 = sure(c, ASK), again = armed(c); adv(999); const a2 = sure(c, ASK); adv(1); const a3 = sure(c, ASK);
+    ok(still && a === true && back && a1 === false && again && a2 === false && a3 === true, "5초가 되기 전까지는 묻는 글 그대로(4.999초의 누름은 받는다). 5초가 되면 처음 글('지우기')로 돌아가고, 그 뒤의 누름은 다시 첫 누름이다(지우지 않고 묻기만)"); }
+  { // 타이머가 제때 돌지 못했어도(화면이 가려져 있던 동안) 5초가 지난 누름은 받아들이지 않는다: 다시 묻고, 늦게 돈 옛 타이머가 그 물음을 거두지 않는다. 다시 5초 뒤에는 처음 글로
+    const b = btn(); sure(b, ASK); const held = timers; timers = []; now += 7000; const a = sure(b, ASK), s = armed(b); held.forEach(x => x.f()); const s2 = armed(b); adv(1000); const a2 = sure(b, ASK);
+    const c = btn(); sure(c, ASK); const held2 = timers; timers = []; now += 5000; sure(c, ASK); held2.forEach(x => x.f()); adv(5000);
+    ok(a === false && s && s2 && a2 === true && c.textContent === '지우기' && !('sure' in c.dataset), '타이머가 늦어도 5초가 지난 누름은 첫 누름으로 친다(지우지 않는다) · 늦게 돈 옛 타이머는 새 물음을 거두지 않는다 · 처음 글을 잊지 않는다'); }
+  { const b = { dataset: {}, textContent: '초기화' }; sure(b, '한 번 더 누르면 초기화'); const t1 = b.textContent; adv(5000);
+    const sw = (code.match(/switch \(t\.id\) \{[\s\S]*?\n  \}\n\}\);/) || [''])[0], cases = [['wipe', '한 번 더 누르면 삭제'], ['tourReset', '한 번 더 누르면 초기화'], ['wipeAll', '한 번 더 누르면 삭제'], ['lostDel', '한 번 더']];
+    ok(t1 === '한 번 더 누르면 초기화' && b.textContent === '초기화' && sw.length > 1000 && cases.every(([id, ask]) => new RegExp(`case '${id}':\\s+if \\(sure\\(t, '${ask}'\\)\\) \\{[^\\n]*\\}\\s+break;`).test(sw)) && !/dataset\.sure/.test(sw) && (code.match(/\bsure\(t, /g) || []).length === 5,
+      "지우는 버튼 넷(운동 기록 지우기 · 바로 투어 처음부터 · 처음부터 시작 · 읽지 못한 기록 지우기)이 모두 그 길로 간다: 묻는 글은 전과 같고('한 번 더 누르면 삭제' · '한 번 더 누르면 초기화' · '한 번 더'), 받아들였을 때만 지운다"); }
+}
+// 53) 정렬 지수가 처음 체크와 같을 때: 오른 것처럼 보이는 초록색 '+0'이 아니라 '처음과 같아요'(홈의 한 줄 · 기록 탭의 '최근 체크' 줄). 오르거나 내린 날의 글과 색은 그대로
+//     홈의 한 줄(levelRow)과 기록 탭의 그 조각을 app.js의 글자 그대로 돌린다
+{
+  const css = require('fs').readFileSync(D + '/style.css', 'utf8');
+  const row = (a, b) => { const checks = [Object.assign({ date: '2026-11-16' }, a)].concat(b ? [Object.assign({ date: '2026-12-11' }, b)] : []); return appFn('function levelRow() {', { S: { checks }, SC, lastCheck: () => checks[checks.length - 1], checkDue: () => false, level: () => '' })(); };
+  const chip = h => (h.match(/<i class="([^"]*)">([^<]*)<\/i>/) || ['', '', '']).slice(1).join('|');
+  const mid = { wall: 2, rot: 2, core: 2 }, low = { wall: 3, rot: 3, core: 3 }, one = { wall: 1, rot: 2, core: 2 };
+  ok(chip(row(mid, mid)) === 'same|처음과 같아요' && chip(row({ wall: 1, rot: 2, core: 3 }, { wall: 3, rot: 2, core: 1 })) === 'same|처음과 같아요' && !/\+0|처음보다/.test(row(mid, mid)),
+    "홈의 한 줄: 지수가 처음과 같으면(65 · 65, 답은 달라도 지수가 같은 63 · 63) 칩은 '처음과 같아요'(class same) — '+0'도 '처음보다'도 없다");
+  ok(chip(row(low, mid)) === 'up|처음보다 +30' && chip(row(mid, one)) === 'up|처음보다 +8' && chip(row(one, mid)) === 'down|처음보다 -8' && chip(row(mid)) === '|' && chip(row({})) === '|',
+    "홈의 한 줄: 올랐으면 '처음보다 +30'(up), 내렸으면 '처음보다 -8'(down) 그대로. 체크가 한 번뿐이거나 없으면 칩이 없다");
+  const expr = (appSrc.match(/<h3 class="sub3">최근 체크 \$\{md\(c\.date\)\}(\$\{d0 != null \? `[^\n]*?` : ''\})<\/h3>/) || [])[1] || "${'없음'}";
+  const sub = (idx, d0) => new Function('env', 'with (env) { return `' + expr + '`; }')({ idx, d0, first: { date: '2026-11-16' }, md: t => t.slice(5).replace('-', '/') });
+  ok(sub(65, 65) === '<small>처음(11/16)과 같아요</small>' && sub(65, 35) === '<small>처음(11/16)보다 +30</small>' && sub(65, 73) === '<small>처음(11/16)보다 -8</small>' && sub(65, null) === '',
+    `기록 탭의 '최근 체크' 줄: 같으면 '${sub(65, 65).replace(/<[^>]+>/g, '')}', 다르면 전처럼 '${sub(65, 35).replace(/<[^>]+>/g, '')}' · '${sub(65, 73).replace(/<[^>]+>/g, '')}'`);
+  ok(/\.lvn i\{[^}]*color:#cdf24a;/.test(css) && /\n\.lvn i\.down\{color:#ff9d8c\}\n\.lvn i\.same\{color:#ffffffb3\}/.test(css), '같은 지수의 칩은 라임(올랐다)도 빨강(내렸다)도 아닌 옅은 흰색');
+  // 접힌 설명의 덧붙인 두 문장: 숫자는 엔진의 것 — 세 가지를 모두 답한 체크에서 하나가 한 단계 오르면 지수는 8~10 오른다(27가지 × 오를 수 있는 칸)
+  //   하나나 둘만 답한 체크는 답한 것만 평균 내므로 한 단계가 더 크다(12~30) → 글은 '세 가지를 모두 골랐을 때'라고 적는다 (독립 확인의 지적: '세 가지 가운데'는 그 경우에 맞지 않았다)
+  const steps = []; for (const w of [1, 2, 3]) for (const r of [1, 2, 3]) for (const c of [1, 2, 3]) { const a = { wall: w, rot: r, core: c }; for (const k of ['wall', 'rot', 'core']) if (a[k] > 1) steps.push(SC.alignIndex(Object.assign({}, a, { [k]: a[k] - 1 })) - SC.alignIndex(a)); }
+  ok(steps.length === 54 && Math.min(...steps) === 8 && Math.max(...steps) === 10 && /자가 체크라 대략적인 추세로 봐 주세요\. 세 가지를 모두 골랐을 때 하나가 한 단계 오르면 지수가 8~10쯤 올라요\. 단계 안에서 좋아진 것은 지수에 안 보여요\.<\/p><\/details>/.test(appSrc),
+    `'정렬 지수는 어떻게 계산하나요?'의 끝에 한 단계의 크기를 적는다: 세 가지를 모두 골랐을 때 하나가 한 단계 오르면 ${Math.min(...steps)}~${Math.max(...steps)} (엔진의 값 ${steps.length}가지)`);
+  const part = []; for (const ks of [['wall'], ['rot'], ['core'], ['wall', 'rot'], ['wall', 'core'], ['rot', 'core']]) for (const v of [1, 2, 3]) for (const u of [1, 2, 3]) { const a = {}; ks.forEach((k, i) => { a[k] = i ? u : v; }); if (ks.length === 1 && u > 1) continue; for (const k of ks) if (a[k] > 1) part.push(SC.alignIndex(Object.assign({}, a, { [k]: a[k] - 1 })) - SC.alignIndex(a)); }
+  ok(part.length === 42 && Math.min(...part) === 12 && Math.max(...part) === 30 && !/세 가지 가운데 하나가 한 단계/.test(appSrc),
+    `하나나 둘만 고른 체크는 한 단계가 더 크다(${Math.min(...part)}~${Math.max(...part)}, ${part.length}가지): 그래서 글이 '세 가지를 모두 골랐을 때'라고 말한다`);
+}
+// 54) 연속 일수는 이틀부터 보여 준다(app.js의 streakOr): 그 아래면 그 자리에 이번 주 목표(이번 주에 운동한 날 / 목표). 홈의 주간 카드 · 기록 탭의 첫 숫자 · 결과의 셋째 칸
+//     쉬는 날을 둔 일정으로 하는 사람은 운동하는 날 아침마다 '0일 연속'을 봤다. 그 조각들을 app.js의 글자 그대로 돌린다
+{
+  const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const src = (appSrc.match(/\nconst streakOr = (\(\) => \{[^\n]*\});\n/) || [])[1] || '() => []';
+  const or = (n, wk, goal) => new Function('env', 'with (env) { return (' + src + '); }')({ streak: () => n, weekRounds: () => wk, weekGoal: () => goal });
+  const tpl = (re, env) => { const m = appSrc.match(re); return m ? new Function('env', 'with (env) { return `' + m[0] + '`; }')(env) : '없음'; };
+  ok(or(0, 0, 3)().join() === '0/3일,false' && or(1, 1, 3)().join() === '1/3일,false' && or(1, 4, 7)().join() === '4/7일,false' && or(2, 2, 3)().join() === '2일,true' && or(57, 7, 3)().join() === '57일,true',
+    "연속 0일 · 1일이면 이번 주 목표('0/3일' · '1/3일' · '4/7일'), 이틀부터 연속 일수('2일' · '57일')");
+  // 홈의 주간 카드: 작은 줄
+  const card = (n, wk, min) => { const f = or(n, wk, 3); return appFn('function weekCard() {', { weekRounds: () => wk, weekGoal: () => 3, workDays: () => new Set(), ymd: () => '', dayOff: () => new Date(), weekMin: () => min, streakOr: f })(); };
+  const small = h => (h.match(/<div class="wtxt">.*<span>([^<]*)<\/span><\/div>/) || [])[1];
+  ok(small(card(0, 0, 0)) === '0분' && small(card(1, 1, 21)) === '21분' && small(card(2, 2, 21)) === '2일 연속 · 21분' && small(card(56, 0, 0)) === '56일 연속 · 0분' && /<b>1<small>\/3<\/small><\/b>/.test(card(1, 1, 21)),
+    `홈의 주간 카드: 연속이 이틀 미만이면 '연속' 없이 '${small(card(1, 1, 21))}', 이틀부터 '${small(card(2, 2, 21))}' (링의 1/3은 그대로)`);
+  // 기록 탭의 첫 숫자 · 결과의 셋째 칸: 그 조각을 돌린다
+  const num = (sv, row) => tpl(/<div><b>\$\{sv\}<\/b><span>\$\{row \? '연속 운동' : '이번 주 목표'\}<\/span><\/div>/, { sv, row }), tile = (sv, row) => tpl(/<div><b>\$\{sv\}<\/b>\$\{row \? '연속' : '이번 주'\}<\/div>/, { sv, row });
+  const fnOf = name => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf('\n}', i)); }, used = n => /const \[sv, row\] = streakOr\(\);/.test(fnOf(n)) || /, \[sv, row\] = streakOr\(\);/.test(fnOf(n));
+  ok(num('0/3일', false) === '<div><b>0/3일</b><span>이번 주 목표</span></div>' && num('56일', true) === '<div><b>56일</b><span>연속 운동</span></div>' && tile('1/3일', false) === '<div><b>1/3일</b>이번 주</div>' && tile('57일', true) === '<div><b>57일</b>연속</div>',
+    "기록 탭의 첫 숫자는 '0/3일 / 이번 주 목표' 또는 '56일 / 연속 운동', 결과의 셋째 칸은 '1/3일 / 이번 주' 또는 '57일 / 연속'");
+  ok(used('function weekCard(') && used('function statsView(') && used('function renderResult(') && (code.match(/\bstreak\(\)/g) || []).length === 2 && /<div><b>\$\{sv\}<\/b>\$\{row \? '연속' : '이번 주'\}<\/div>/.test(fnOf('function renderResult(')) && /\$\{row \? '연속 운동' : '이번 주 목표'\}/.test(fnOf('function statsView(')),
+    '세 자리가 모두 같은 값(streakOr)을 쓴다: 연속 일수를 따로 적는 곳이 없다');
+}
+// 55) 백업을 불러오면 위쪽 알림 줄에 무엇이 들어왔는지 한 번 알린다: '백업을 불러왔어요 · 운동 56회 · 주간 체크 4회'. 읽을 수 없어 뺀 기록이 있으면 전처럼 그 글
+//     app.js의 importBackup을 그 글자 그대로 돌린다(가짜 파일 · 가짜 화면): 알림은 바꾸고 저장하고 다시 그린 뒤에 나오고, 실패하면(바로 백업이 아님 · 바꾸지 않겠다고 답함) 나오지 않는다
+later.push(async () => {
+  const day = k => SC.shift('2026-10-19', k), entry = k => { const r = SC.recommend(SC.recInput(Object.assign(SC.fresh(), { demo: false }), 10, day(k))); return SC.makeEntry(day(k), r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(day(k) + 'T08:00:00+09:00'), false); };
+  const data = (n, c) => Object.assign(SC.fresh(), { demo: false, history: Array.from({ length: n }, (x, k) => entry(k)), checks: Array.from({ length: c }, (x, k) => ({ date: day(k * 7), wall: 2, rot: 2, core: 2 })) });
+  const run = async (text, prev, yes = true) => { const log = [], lab = { textContent: '불러오기 ' };
+    const env = { S: prev, SC, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => '', save: () => { log.push('저장'); }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
+    await appFn('async function importBackup(file, input) {', env)({ text: async () => text }, { parentElement: { isConnected: true, firstChild: lab }, value: 'x' });
+    return { notice: env.notice, log: log.join(' → '), S: env.S, lab: lab.textContent.trim(), asked: env.asked || '' }; };
+  const wrap = d => JSON.stringify({ app: 'baro', exported: '2026-12-14', data: d }), empty = () => Object.assign(SC.fresh(), { demo: false });
+  const a = await run(wrap(data(8, 4)), empty()), bare = await run(JSON.stringify(data(3, 0)), Object.assign(SC.fresh(), { demo: true }));
+  ok(a.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.log === '그려 봄 → 저장 → 그림 → 알림 줄:백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.S.history.length === 8 && a.S.checks.length === 4 && bare.notice === '백업을 불러왔어요 · 운동 3회 · 주간 체크 0회',
+    `백업 불러오기가 끝나면 위쪽 알림 줄에 한 번: '${a.notice}' (들어온 운동 · 주간 체크 기록의 수. 저장하고 다시 그린 뒤에 띄운다: ${a.log})`);
+  const had = Object.assign(empty(), { history: [entry(0), entry(1)] }), over = await run(wrap(data(8, 1)), had), no = await run(wrap(data(8, 1)), had, false);
+  ok(over.asked === '지금 기록(2회)을 백업 기록(8회)으로 바꿀까요?' && over.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 1회' && no.notice === '' && no.S === had && !/알림 줄|저장/.test(no.log),
+    '기록이 있으면 전처럼 먼저 묻고, 바꾸면 알린다. 바꾸지 않겠다고 답하면 기록도 알림 줄도 그대로');
+  const d9 = data(8, 2); d9.history[3] = { date: '엉터리' }; const drop = await run(wrap(d9), empty()), bad = await run('{"hello":1}', had), junk = await run('바로 아님', had);
+  ok(drop.notice === '백업에서 읽을 수 없는 기록 1개는 빼고 불러왔어요' && drop.S.history.length === 7 && bad.notice === '' && bad.lab === '바로 백업 파일이 아니에요' && bad.S === had && junk.notice === '' && junk.lab === '바로 백업 파일이 아니에요' && !/알림 줄/.test(bad.log + junk.log),
+    "읽을 수 없어 뺀 기록이 있으면 그 글 그대로('백업에서 읽을 수 없는 기록 1개는 빼고 불러왔어요'). 바로 백업이 아닌 파일은 버튼의 글로만 알리고 알림 줄은 띄우지 않는다");
+});
+// 56) '알림 받기' 스위치는 알림을 보낼 수 있을 때만 켜진다(알림 기능이 있고 허용돼 있을 때). 켤 수 없으면 꺼진 채로 두고 까닭을 옆에 적는다. 켜졌을 때의 글에는 한계를: 앱이 열려 있을 때만 알린다
+//     app.js의 permText · canNotify · 일정 시트 · 스위치를 누른 때의 줄들을 그 글자 그대로 돌린다(가짜 알림 기능)
+later.push(async () => {
+  const canSrc = (appSrc.match(/\nconst canNotify = (\(\) => [^\n]*);\n/) || [])[1] || '() => true', body = (appSrc.match(/\n    case 'swNotify': \{[^\n]*\n([\s\S]*?)\n      break;\n    \}/) || [])[1] || '';
+  // perm = 지금의 권한('없음'이면 알림 기능이 없는 환경) · answer = 허용을 물으면 돌아오는 답(없으면 묻지 못하는 것으로: 던진다)
+  const world = (perm, stored, answer) => { const N = perm === '없음' ? null : { permission: perm, asked: 0, requestPermission: async () => { N.asked++; if (!answer) throw new Error('물을 수 없음'); N.permission = answer; return answer; } };
+    const env = { window: N ? { Notification: N } : {}, S: { plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: stored }, notified: 'x' }, saves: 0, save: () => { env.saves++; }, pt: { textContent: '' }, t: { on: null, setAttribute: (k, v) => { env.t.on = String(v); } }, sheet: '', said: [], announce: x => { env.said.push(x); } };
+    if (N) env.Notification = N;
+    env.$ = q => (q === '#permTxt' ? env.pt : null); env.canNotify = new Function('env', 'with (env) { return (' + canSrc + '); }')(env); env.permText = appFn('function permText() {', env);
+    env.tap = async () => { await new Function('env', 'with (env) { return (async () => {\n' + body + '\n}); }')(env)(); return `${env.t.on}|${env.S.plan.notify}|${env.pt.textContent}`; };
+    env.drawn = () => { let h = ''; appFn('function planSheet() {', Object.assign({ openSheet: x => { h = x; }, DAYS: ['일', '월', '화', '수', '목', '금', '토'], timeSeg: () => '' }, env))(); env.sheet = h; return (h.match(/id="swNotify" aria-checked="([^"]*)"/) || [])[1] + '|' + (h.match(/id="permTxt">([^<]*)</) || [])[1]; };
+    env.asked = () => (N ? N.asked : 0); return env; };
+  const NO = '차단됨 · 브라우저 설정에서 허용', YES = '허용됨 · 앱이 열려 있을 때만 알려요', ASK = '처음 켤 때 허용을 물어봐요', NONE = '이 환경은 알림 미지원';
+  { const a = world('denied', false), d0 = a.drawn(), t1 = await a.tap(), t2 = await a.tap(), b = world('없음', false), e0 = b.drawn(), u1 = await b.tap();
+    ok(!!body && d0 === 'false|' + NO && t1 === 'false|false|' + NO && t2 === t1 && a.asked() === 0 && a.saves === 2 && a.S.notified === '' && e0 === 'false|' + NONE && u1 === 'false|false|' + NONE,
+      `알림이 차단돼 있거나 알림 기능이 없으면 눌러도 켜지지 않는다: 꺼진 채 '${NO}' · '${NONE}' (저장되는 값도 꺼짐. 전에는 켜진 것으로 보이고 그렇게 저장됐다)`); }
+  { const a = world('granted', false), d0 = a.drawn(), t1 = await a.tap(), d1 = a.drawn(), t2 = await a.tap();
+    ok(d0 === 'false|' + YES && t1 === 'true|true|' + YES && d1 === 'true|' + YES && t2 === 'false|false|' + YES && a.asked() === 0, `허용돼 있으면 전처럼 켜지고 꺼진다. 옆의 글은 '${YES}'`); }
+  { const a = world('default', false, 'granted'), d0 = a.drawn(), t1 = await a.tap(), n1 = a.asked(), t2 = await a.tap(), b = world('default', false, 'denied'), u1 = await b.tap(), c = world('default', false, 'default'), v1 = await c.tap(), e = world('default', false), w1 = await e.tap();
+    ok(d0 === 'false|' + ASK && t1 === 'true|true|' + YES && n1 === 1 && t2 === 'false|false|' + YES && a.asked() === 1 && u1 === 'false|false|' + NO && b.asked() === 1 && v1 === 'false|false|' + ASK && w1 === 'false|false|' + ASK,
+      '아직 묻지 않았으면 켜려 할 때 한 번 허용을 묻는다: 허용하면 켜지고, 거절하면 꺼진 채 까닭이 바뀌고, 답하지 않았거나 물을 수 없으면 꺼진 채 그대로 (끌 때는 묻지 않는다)'); }
+  { const a = world('denied', true), d0 = a.drawn(), t1 = await a.tap(), b = world('granted', true), e0 = b.drawn(), u1 = await b.tap(), c = world('없음', true), f0 = c.drawn(), q = world('default', true, 'granted'), g0 = q.drawn(), w1 = await q.tap();
+    ok(d0 === 'false|' + NO && t1 === 'false|false|' + NO && e0 === 'true|' + YES && u1 === 'false|false|' + YES && b.asked() === 0 && f0 === 'false|' + NONE && g0 === 'false|' + ASK && w1 === 'true|true|' + YES && q.asked() === 1,
+      '저장된 값이 켜짐이어도 허용돼 있지 않으면 꺼진 것으로 그린다(누르면 꺼짐으로 저장 · 아직 묻지 않은 상태면 그 누름이 켜는 누름이라 허용을 묻는다). 허용돼 있으면 켜진 채이고 누르면 꺼진다'); }
+  // 화면 읽기 프로그램: 스위치는 옆의 글(#permTxt)을 설명으로 달고, 켜려 했는데 꺼진 채면 그 까닭을 읽어 준다(전에는 눌러도 달라진 것이 없어 조용했다). 켜지거나 끌 때는 읽지 않는다(스위치의 상태가 읽힌다)
+  { const a = world('denied', false); a.drawn(); const tied = /<small class="st" id="permTxt">[^<]*<\/small><\/span><button class="sw" role="switch" id="swNotify" aria-checked="false" aria-label="알림 받기" aria-describedby="permTxt"><\/button>/.test(a.sheet);
+    await a.tap(); await a.tap(); const b = world('없음', false); await b.tap(); const g = world('granted', false); await g.tap(); await g.tap(); const y = world('default', false, 'granted'); await y.tap(); await y.tap();
+    const n = world('default', false, 'denied'); await n.tap(); const q = world('default', false); await q.tap(); const on = world('granted', true); await on.tap();
+    ok(tied && a.said.join('/') === NO + '/' + NO && b.said.join('/') === NONE && g.said.length === 0 && y.said.length === 0 && n.said.join('/') === NO && q.said.join('/') === ASK && on.said.length === 0,
+      `'알림 받기' 스위치는 옆의 글을 설명으로 달고(aria-describedby), 켜려 했는데 꺼진 채면 그 까닭을 읽어 준다: '${NO}' · '${NONE}' · '${ASK}'. 켜지거나 끌 때는 읽지 않는다`); }
+});
+// 57) 위쪽 알림 줄의 확인은 보이는 줄만 닫는다(app.js의 case 'warnOk'를 그 글자 그대로 돌린다): '저장된 기록을 읽지 못했어요'가 떠 있는 동안 백업을 불러왔으면
+//     그 줄을 닫은 다음에 '백업을 불러왔어요 …'가 보이고, 한 번 더 눌러야 닫힌다. 전에는 첫 확인에 둘이 함께 지워져서, 깨진 기록 뒤에 백업을 되살린 사람만 그 줄을 보지 못했다
+{
+  const line = (appSrc.match(/\n    case 'warnOk': ([^\n]*?) break;/) || [])[1] || '', IMP = '백업을 불러왔어요 · 운동 56회 · 주간 체크 0회';
+  const top = env => (env.lost && !env.lostSeen ? '읽지 못함' : env.notice ? env.notice : '');
+  const tap = env => { new Function('env', 'with (env) { ' + line + ' }')(env); return top(env); };
+  const a = { lost: true, lostSeen: false, notice: IMP, drawn: 0, renderTop: () => { a.drawn++; } }, a0 = top(a), a1 = tap(a), a2 = tap(a);
+  const b = { lost: false, lostSeen: false, notice: IMP, renderTop: () => {} }, b1 = tap(b);
+  const c = { lost: true, lostSeen: false, notice: '', renderTop: () => {} }, c1 = tap(c);
+  const d = { lost: true, lostSeen: true, notice: IMP, renderTop: () => {} }, d1 = tap(d);
+  ok(!!line && a0 === '읽지 못함' && a1 === IMP && a2 === '' && a.drawn === 2 && a.lostSeen === true && b1 === '' && b.lostSeen === false && c1 === '' && c.lostSeen === true && d1 === '',
+    `'읽지 못했어요'가 떠 있을 때 백업을 불러오면: 확인 → '${a1}' → 확인 → 없음 (보이는 줄만 닫는다). 그 줄이 없을 때의 확인은 전과 같다`);
+  // 줄의 차례는 app.js의 renderTop을 그 글자 그대로 돌려서 본다: 더 새 버전 > 저장 실패 > 읽지 못함 > 새 버전 > 한 번 보는 알림. 확인은 이 차례에 기대어 '보이는 줄'을 닫는다
+  const shown = f => { const w = { dataset: {}, innerHTML: '', hidden: true, classList: { toggle: () => {} } }, env = Object.assign({ newer: false, saveBad: false, lost: false, lostSeen: false, update: false, notice: '', S: { demo: false }, $: q => (q === '#warn' ? w : { hidden: false }) }, f); appFn('function renderTop() {', env)(); return w.hidden ? '' : w.innerHTML.replace(/<[^>]+>/g, '|').split('|').filter(Boolean)[0] || ''; };
+  const all = { newer: true, saveBad: true, lost: true, update: true, notice: IMP };
+  const order = [shown(all), shown({ ...all, newer: false }), shown({ ...all, newer: false, saveBad: false }), shown({ ...all, newer: false, saveBad: false, lostSeen: true }), shown({ ...all, newer: false, saveBad: false, lost: false, update: false }), shown({})];
+  ok(/^더 새 버전/.test(order[0]) && /^저장하지 못했어요/.test(order[1]) && /^저장된 기록을 읽지 못했어요/.test(order[2]) && order[3] === '새 버전이 준비됐어요' && order[4] === IMP && order[5] === '',
+    `위쪽 알림 줄의 차례(renderTop): 더 새 버전 > 저장 실패 > 읽지 못함 > 새 버전 > 한 번 보는 알림 (지금: ${order.map(x => x.slice(0, 12)).join(' > ')})`);
 }
 // 기다리는 시험이 끝나지 않으면(답이 오지 않는 약속을 기다리게 되면) node는 할 일이 없어 0으로 끝난다 → 끝까지 갔는지 확인하고, 아니면 실패로 끝낸다
 let finished = false;

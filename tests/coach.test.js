@@ -861,6 +861,20 @@ const sitAt = th => {
       ok(!bad.length && Object.keys(EXC3).every(k => used.has(k)), `그림과 다르게 생긴 몸 ${ANAT.length}가지(어깨가 높은 네발 자세 12도 · 16도, 가슴이 들리는 엎드려 Y, 바닥에서 떠 있는 관절, 발끝을 세운 락백 7cm · 12cm) × 겹친 조건 ${WITH.length}가지(발끝을 세운 락백은 덜 돌아오는 것 ${BACK.length}가지 더): ${cells}칸에서 바르게 하면 세트가 제때 끝난다` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
     }
 
+    /* 가려진 손(v7.4): 락백은 바닥에 댄 무릎에서 그 무릎 쪽 손으로 이은 선을 바닥으로 삼아 허벅지가 선 각도를 잰다. 그 손이 안 보이면 반대쪽 손을 쓰고, 흐리게(보임 0.4 아래) 잡힌 손의 자리는 믿지 않는다(coach.js RULES.rockback).
+     *   그 손이 앞의 다리에 가린 사람: 관절 인식은 가려진 관절을 낮은 보임 값으로, 때로는 엉뚱한 자리에 내놓는다. 그림을 조건대로 따라 하는 사람(sweep의 그 사람)의 관절에서 그 손 하나만 바꾼다 — 안 보임(보임 0.05) · 흐리게 엉뚱한 자리에(보임 0.25 · 화면 한가운데).
+     *   반대쪽 손을 쓰지 않고 화면의 수평에서 재면 폰이 10도 기운 화면에서 75%까지 가는 반복을 한 번도 세지 못하고, 흐린 손의 자리를 믿으면 폰이 반듯해도 한 번도 세지 못한다 */
+    { const HIDE = [['안 보임', q => ({ ...q, visibility: 0.05 })], ['흐리게 엉뚱한 자리에 잡힘', () => ({ x: 0.5, y: 0.5, visibility: 0.25 })]], WITH = [['', {}], [' × 깊이 75% × 기울기 +10도', { depth: 0.75, roll: 10 }], [' × 깊이 75% × 기울기 -10도', { depth: 0.75, roll: -10 }]];
+      // 바닥에 댄 무릎 = 화면에서 더 낮은 무릎(관절 25 왼무릎 · 26 오른무릎), 그쪽 손 = 15 왼손 · 16 오른손
+      const hidden = (lv, c, hide) => { const cam = camera('rockback', lv, c), tp = SC.figTp('rockback', lv), rnd = rng(hash('rockback' + lv + '가려진 손')), d = c.depth == null ? 1 : c.depth;
+        return ms => { const l = cam.frame(ms <= 0 ? 0 : d * cyc(ms, tp), rnd, false, ms), w = l[25].y >= l[26].y ? 15 : 16; l[w] = hide(l[w]); return l; }; };
+      const bad = []; let cells = 0;
+      for (const [hn, hide] of HIDE) for (const [w, c] of WITH) { const cellsOf = LV.map(lv => good('rockback', lv, '손 ' + hn + w, c, { who: hidden(lv, c, hide) })); cells += 3;
+        cellsOf.forEach((g, i) => { if (!g.ok) bad.push(`${LV[i]} ${hn}${w}: ${g.why}`); });
+        if (SHOW) console.log('     ' + 'rockback'.padEnd(10) + ('바닥에 댄 무릎 쪽 손이 ' + hn + w).padEnd(60) + cellsOf.map(g => (g.ok ? 'ok' : '✗ ' + g.why).padEnd(6)).join(' | ')); }
+      ok(!bad.length, `락백에서 바닥에 댄 무릎 쪽 손이 가려진 사람(${HIDE.map(q => q[0]).join(' · ')}) × (그대로 · 깊이 75% × 기울기 ±10도) × 난이도 3: ${cells}칸에서 반대쪽 손으로 재어 세트가 제때 끝난다` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : ''));
+    }
+
     /* 떨림이 움직임만큼 큰 화면에서 움직임을 보는 운동(캣카우 · 오픈북 · 와이퍼 · 네발 회전 · 골반 말고 한 발 떼기)
      *   '움직였다'는 가만히 있는 관절들이 떨린 폭의 두 배를 넘어야 한다(반쪽 2: 가만히 있는 사람의 세트가 떨림만으로 끝나지 않게). 그래서 작게 찍힌 세로 화면에서 관절이 천천히 크게 일렁이면
      *   머리 · 무릎만 조금 움직이는 캣카우 · 와이퍼는 바르게 따라 해도 '동작을 시작해요'에 설 수 있다: 가만히 있는 사람과 가를 수 없는 칸이다. 어느 칸이 그런지 여기 적어 두고, 그때 듣는 말이 '동작을 시작해요'인지 본다 */
@@ -958,16 +972,41 @@ const sitAt = th => {
     // 끝에서 쉬지 않고 이어 하는 사람(v7.1 재확인): 가는 시간 · 오는 시간은 안내 그대로인데 양 끝에서 0.15초만 머문다(이지: 한 번에 4.4초가 아니라 2.4초쯤). 깊이 80% · 20%까지 돌아옴.
     //   이지는 한 번 가는 데 1초쯤이라, 읽은 값을 0.6초에 걸쳐 고르면 오간 폭이 실제보다 줄어(1.4~1.5배. 기준 1.7배) 바르게 한 반복이 '끝까지 움직여요'에 걸리고 세트가 끝나지 않았다.
     //   고르는 시간을 그 난이도의 가는 · 오는 시간에 맞춘 뒤(coach.js Q_K)에는 모두 세고, 세트가 목표 횟수 + 한 번 안에 끝난다
-    { const bad = []; let cells = 0;
+    //   (v7.4) 깊이 75% · 20%까지 돌아옴도 본다: 바르게 하는 사람 가운데 오간 폭이 가장 작다(어드레스 회전이 1.8~1.9배). 오간 폭의 기준(TRAVEL 1.7)을 1.9로 올리거나 고르는 시간의 배수(Q_K 0.3)를 0.45로 늘리면 이 칸에서 걸린다
+    { const bad = [], PAIRS = [['75% · 20%', 0.75, 0.2], ['80% · 20%', 0.8, 0.2], ['85% · 15%', 0.85, 0.15]]; let cells = 0;
       for (const id of B2) { if (X(id, 'easy').per === 2) continue; // 좌우로 넘기는 동작(90/90 전환)은 오간 폭을 보지 않는다
         const tp = SC.figTp(id, 'easy'), fast = [tp[0], 0.15, tp[2], 0.15], T2 = fast[0] + fast[1] + fast[2] + fast[3];
-        for (const [name, d, lo] of [['80% · 20%', 0.8, 0.2], ['85% · 15%', 0.85, 0.15]]) {
+        for (const [name, d, lo] of PAIRS) {
           const r = sweep(id, 'easy', { sec: 20, max: 60, who: ms => (ms <= 0 ? 0 : lo + (d - lo) * cyc(ms, fast)), name: '쉬지 않고 ' + name }); cells++;
           const need = (r.target + 1) * T2 + 2;
           if (r.took == null || r.took > need) bad.push(`${id} ${name}: ${r.took == null ? '끝나지 않음' : r.took + '초'}(${r.reps}/${r.target}회 · 기준 ${need.toFixed(1)}초 · "${r.top || ''}")`);
           if (SHOW) console.log('     ' + id.padEnd(14) + ('쉬지 않고 ' + name).padEnd(24) + (r.took == null ? '✗ 끝나지 않음' : r.took + '초') + ` (${r.reps}/${r.target}회)`);
         } }
-      ok(!bad.length, `끝에서 쉬지 않고 이어 하는 사람(이지, 깊이 80 · 85%): 반복 운동 ${cells / 2}가지 × 2칸에서 바른 반복을 모두 세고 세트가 제때 끝난다` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : '')); }
+      ok(!bad.length, `끝에서 쉬지 않고 이어 하는 사람(이지, 깊이 75 · 80 · 85%): 반복 운동 ${cells / PAIRS.length}가지 × ${PAIRS.length}칸에서 바른 반복을 모두 세고 세트가 제때 끝난다` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : '')); }
+    // 안내의 두 배 빠르기로 하는 사람(v7.4): 가는 시간 · 멈춤 · 오는 시간이 모두 절반이고, 깊이 80% · 20%까지 돌아온다. '너무 빨라요'는 움직이는 시간이 안내의 30%에 못 미칠 때다(coach.js FAST): 절반은 바른 반복이다.
+    //   읽은 값을 고르는 시간은 가는 시간 · 오는 시간 가운데 짧은 쪽에 맞춘다(coach.js Q_K). 긴 쪽에 맞추면 두 시간이 다른 이지 동작(리버스 크런치: 가는 데 1초 · 오는 데 2.7초, 스플릿 스쿼트: 3초 · 1.5초)의 빠른 반복이 깎여 세어지지 않는다
+    { const bad = [], name = '두 배 빠르게 × 깊이 80% × 20%까지만'; let cells = 0;
+      for (const id of B2) { if (X(id, 'easy').per === 2) continue; // 좌우로 넘기는 동작(90/90 전환)은 오간 폭을 보지 않는다
+        const cellsOf = LV.map(lv => good(id, lv, name, { k: 0.5, depth: 0.8, lo: 0.2 })); cells += 3;
+        cellsOf.forEach((g, i) => { if (!g.ok) bad.push(`${id}/${LV[i]}: ${g.why}`); });
+        if (SHOW) console.log('     ' + id.padEnd(14) + name.padEnd(30) + cellsOf.map(g => (g.ok ? 'ok' : '✗ ' + g.why).padEnd(6)).join(' | ')); }
+      ok(!bad.length, `안내의 두 배 빠르기로 하는 사람(깊이 80% · 20%까지 돌아옴): 반복 운동 ${cells / 3}가지 × 난이도 3에서 바른 반복을 세고 세트가 제때 끝난다` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : '')); }
+    /* 세트 사이에 판정이 새지 않는다(v7.4): 오간 폭은 그 세트에서 읽은 값으로만 잰다(세트가 시작되면 고르게 한 값과 적어 둔 값을 비운다: coach.js의 t.qs · t.qh).
+     *   1세트가 끝 위치에서 끝나고(그림대로 두 번 하고 세 번째의 끝 자세에서), 쉬는 4초 동안 시작 자세로 돌아와 기다린 사람의 2세트는 처음 하는 세트와 똑같이 판정된다. 2세트에서는 세 번 한다: 작게(깊이 65% · 30%까지 돌아옴) 또는 바르게(75% · 20%).
+     *   비우지 않으면 1세트의 끝 위치에서 읽은 값이 2세트의 첫 반복에 섞인다: 작게 돌린 어드레스 회전의 첫 반복이 세어지고, 이지 리버스 크런치는 한 번이 빠진다.
+     *   세트 둘을 추적기 하나로 이어 돌려야 해서 sweep을 쓰지 않는다: 같은 몸 · 같은 카메라로 인정된 횟수와 거부된 횟수만 견준다 */
+    { const set2 = (id, lv, d, lo, after) => { const x = X(id, lv), cam = camera(id, lv, {}), t = C.tracker(id, EX[id].view, { tp: x.tp, per: x.per, key: SC.moveKey(id, lv) }), tp = SC.figTp(id, lv), T = tp[0] + tp[1] + tp[2] + tp[3], rnd = rng(1);
+        let now = 0; const go = (p, active, ms) => { t.active = active; for (const end = now + ms; now < end;) { now += 1000 / 15; frames19++; t.step(cam.frame(typeof p === 'function' ? p(now) : p, rnd, false, now), cam.asp, now); } };
+        go(0, false, 2000); // 준비 2초
+        if (after) { const t1 = now; go(n => cyc(n - t1, tp), true, (2 * T + tp[3] * 0.75 + tp[0] + tp[1] / 2) * 1000); const t2 = now; go(n => 1 - Math.max(0, Math.min(1, (n - t2 - 500) / 1500)), false, 4000); } // 1세트 → 쉬는 동안 끝 자세에 0.5초, 1.5초에 걸쳐 시작 자세로, 2초 기다림
+        const r0 = t.reps, j0 = t.rej, t3 = now; go(n => lo + (d - lo) * cyc(n - t3, tp), true, 3 * T * 1000 + 500);
+        return `${t.reps - r0}회 · 거부 ${t.rej - j0}`; };
+      const bad = [], MOVES = [['65% · 30%', 0.65, 0.3], ['75% · 20%', 0.75, 0.2]]; let cells = 0;
+      for (const id of B2) { if (X(id, 'easy').per === 2) continue;
+        for (const lv of LV) for (const [name, d, lo] of MOVES) { const alone = set2(id, lv, d, lo, false), after = set2(id, lv, d, lo, true); cells++;
+          if (alone !== after) bad.push(`${id}/${lv} ${name}: 처음 하는 세트 ${alone} ≠ 끝 위치에서 끝난 세트 다음 ${after}`);
+          if (SHOW) console.log('     ' + id.padEnd(14) + ('2세트 ' + name + '/' + lv).padEnd(24) + `처음 하는 세트 ${alone} · 끝 위치에서 끝난 세트 다음 ${after}`); } }
+      ok(!bad.length, `세트 사이에 판정이 새지 않는다: 끝 위치에서 끝난 세트 다음의 세트(깊이 65% · 30% / 75% · 20%로 세 번)는 처음 하는 세트와 똑같이 세고 거부한다 — 반복 운동 ${cells / 6}가지 × 난이도 3 × 2칸` + (bad.length ? ' ✗ ' + bad.slice(0, 8).join(' | ') : '')); }
     // 움직임을 보는 운동에서 한 번 움직이고 멈춘 사람: 그 한 번(한 템포)과 기다려 주는 시간만 인정되고 세트는 선다.
     // 기다려 주는 시간 = 그 템포의 가장 긴 멈춤 + 3.5초(+ 이어 주는 1초). 좌우를 번갈아 하는 와이퍼 · 한 발 떼기는 가려진 쪽 차례를 기다려 한 템포 + 3초
     { const bad = [], seenMv = [];
@@ -994,7 +1033,14 @@ const sitAt = th => {
       ], bad = [];
       for (const [id, name, o, want] of FORM) for (const lv of LV) { const r = sweep(id, lv, { sec: 30, max: 45, name, ...o }), said = r.rep && r.rej ? r.why : r.top; if (leak(r) || said !== want) bad.push(`${id}/${lv} ${name}: ${r.rep ? r.reps + '회' : r.cs + '초'} "${said}"`);
         if (SHOW) console.log('     ' + id.padEnd(14) + (name + '/' + lv).padEnd(34) + `${r.rep ? r.reps + '회 · 거부 ' + r.rej : r.cs + '초'} "${said}"`); }
-      ok(!bad.length, `운동하지 않는 사람 — 틀린 자세 ${FORM.length}가지 × 난이도 3: 세트가 가지 않고 그 오류를 말한다 (${FORM.map(q => q[1]).join(' · ')})` + (bad.length ? ' ✗ ' + bad.slice(0, 6).join(' | ') : '')); }
+      ok(!bad.length, `운동하지 않는 사람 — 틀린 자세 ${FORM.length}가지 × 난이도 3: 세트가 가지 않고 그 오류를 말한다 (${FORM.map(q => q[1]).join(' · ')})` + (bad.length ? ' ✗ ' + bad.slice(0, 6).join(' | ') : ''));
+      // (v7.4) 틀린 자세로 두 기준 사이에 멈춰 있는 사람: 관절 떨림(2%)이 만든 '반복'은 세지 않되, 까닭을 말해 준다 — 자세 오류를 오간 폭보다 먼저 본다(coach.js judge의 차례).
+      //   차례가 바뀌면 떨림으로 보고 말없이 넘어간다: 등이 굽은 채 반쯤 숙이고 서 있는 사람이 아무 말도 듣지 못한다. 등이 굽은 힙힌지를 그림의 46% · 50%에 세워 90초 동안 본다
+      { const round = FORM.find(q => q[1] === '등이 굽은 힙힌지')[2].c.bad, bad2 = []; let least = Infinity;
+        for (const lv of LV) for (const p of [0.46, 0.5]) { const r = sweep('hinge', lv, { sec: 30, max: 90, who: () => p, c: { jit: 0.02, bad: round }, name: '등이 굽은 채 멈춤 ' + p }); least = Math.min(least, r.rej);
+          if (leak(r) || r.rej < 1 || r.why !== C.E.round) bad2.push(`${lv} ${p * 100}%: ${r.reps}회 · 거부 ${r.rej} "${r.rej ? r.why : ''}"`);
+          if (SHOW) console.log('     ' + 'hinge'.padEnd(14) + (`등이 굽은 채 ${p * 100}%에 멈춤/` + lv).padEnd(34) + `${r.reps}회 · 거부 ${r.rej} "${r.why}"`); }
+        ok(!bad2.length, `운동하지 않는 사람 — 등이 굽은 채 두 기준 사이(그림의 46% · 50%)에 멈춘 힙힌지 × 난이도 3, 떨림 2%: 한 번도 세지 않고, 떨림이 만든 반복을 "${C.E.round}"로 거부한다(적어도 ${least}번)` + (bad2.length ? ' ✗ ' + bad2.join(' | ') : '')); } }
     // 같은 시작 자세에서 다른 운동을 하는 사람: 규칙이 가를 수 있는 짝은 막고, 가를 수 없는 짝은 여기에 적어 둔다(CANT: '차례인 운동' → 그 차례에 해도 통과하는 다른 운동들).
     //   통과 = 세트가 끝난다. 버티는 운동을 하려고 자세에 들어가는 한 번의 움직임으로 몇 초 인정됐다가 서는 것(오픈북 차례의 사이드 플랭크)은 막은 것으로 친다
     //   관절이 0.5% 떨리는 화면으로, 세트 시간의 두 배 동안 지켜본다(앱은 스스로 넘어가지 않는다: 문턱에 걸친 짝이 떨림 속에서 늦게라도 끝나는지 본다)

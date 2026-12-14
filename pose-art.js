@@ -9,7 +9,7 @@ window.PoseArt = (() => {
   const lerp = (a, b, t) => a + (b - a) * t;
   const dbg = e => { if (window.__pdebug) console.error(e); }; // 시험할 때만 오류를 보여 줌
   const RAD = Math.PI / 180, TAU = 6.2832, FLOOR = 120, CX = 100;
-  // 옛 iOS 사파리(16 미만)에는 roundRect가 없음 (golf-art.js를 먼저 불렀다면 이미 채워져 있다)
+  // 옛 iOS 사파리(16 미만)에는 roundRect가 없음 (그림 파일 둘 가운데 먼저 실린 쪽이 채운다: 앱에서는 이 파일이 먼저다)
   if (window.CanvasRenderingContext2D && !window.CanvasRenderingContext2D.prototype.roundRect) {
     window.CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
       r = Math.max(0, Math.min(+(Array.isArray(r) ? r[2] : r) || 0, Math.abs(w) / 2, Math.abs(h) / 2));
@@ -18,7 +18,7 @@ window.PoseArt = (() => {
   }
   const K = 0.6; // 골퍼 그림의 1cm = 자세 틀의 0.6 (골퍼 키 170cm → 틀에서 102)
   /* ================================================================
-     색과 몸 (golf-art.js의 LOOK·BODY와 같은 값. 그 파일은 고치지 않으므로 여기에 옮겨 적는다)
+     색과 몸 (색 LOOK은 golf-art.js와 같은 값이어야 한다: tests/platform.test.js가 견준다. 몸 치수 BODY는 이 파일의 것이다)
      색: [기본, 그늘, 하이라이트]
      ================================================================ */
   const INK = '#4a2d22', INK2 = '#2c1a15', LIME = '#cdf24a';

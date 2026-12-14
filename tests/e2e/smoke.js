@@ -2,9 +2,11 @@
 //   배포 묶음을 pages.yml의 복사 목록 그대로 임시 폴더에 만들고, GitHub Pages처럼 하위 경로(/baro/) 아래에 올려 실제 브라우저(헤드리스 크롬)로 열어 본다.
 //   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 기록 탭의 설정에 있는 '목소리' 줄 · 도감 전체 → 바로 투어의 장면과 스윙 한 번
 //   B. 서비스 워커를 켠 앱: 앱 파일과 자세 인식 파일이 저장되고, 인터넷을 끊고 다시 열어도 홈이 뜬다
-//   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 투어(치던 라운드)
-//   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다. 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
-//   보지 않는 것: 아이폰 사파리, 카메라와 자세 인식, 음성(소리가 나는지 · 어떤 목소리인지: 헤드리스 크롬에는 목소리가 없다), 알림, 백업 내보내기 · 불러오기
+//   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 기록 백업을 내보내고 그 파일을 다시 불러오기(불러왔다는 알림 줄을 '확인'으로 닫는다) → 투어(치던 라운드)
+//   D. 말하기 기능을 말없는 가짜로 바꿔 끼운 앱: 설정의 '들어 보기' → 기본 목소리가 신호를 주지 않으면 목록의 첫 목소리로 넘어가 다시 읽고 설명 줄이 바뀐다 → 목소리를 고르면 · 자동으로 되돌리면 그 줄과 저장된 선택
+//   E. 크롬의 가짜 카메라를 준 앱(실제 시간): '카메라 코치'를 켜고 시작 → 인식 표시가 뜰 때까지(자세 인식 파일을 읽어 영상 한 장을 분석한다) → '카메라 끄기' → 나가기
+//   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다(E에서 자세 인식 묶음이 남긴 콘솔 오류만은 적기만 한다). 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
+//   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 음성(소리가 나는지 · 어떤 목소리인지 · 세는 말: 헤드리스 크롬에는 목소리가 없다. D의 가짜는 앱의 규칙이 도는지만 보여 준다), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
 // 환경 변수
 //   SMOKE_SRC     확인할 소스 폴더 (기본: 이 저장소). 그 폴더는 읽기만 한다
 //   SMOKE_CHROME  쓸 브라우저 실행 파일(주면 그것만 쓴다). 없으면 CHROME_BIN, 그것이 안 열리면 설치된 크롬(channel: 'chrome'). 브라우저를 내려받지 않는다
@@ -67,6 +69,8 @@ const browserLog = e => {
   const l = (i < 0 ? '' : m.slice(i + 13, j < i ? undefined : j)).split('\n').map(x => x.trim()).filter(x => x && !/\]\s+#\d+ 0x|\b\w{2,3}: [0-9a-f]{16}\b|end of stack trace/.test(x));
   return l.slice(0, 30).map(x => x.slice(0, 300)).concat(l.length > 30 ? [`(… ${l.length - 30}줄 더)`] : []);
 };
+// 가짜 카메라(v7.4, 흐름 E): 크롬이 스스로 만들어 내는 움직이는 그림을 카메라로 내주고, 카메라를 써도 되는지 묻는 창은 띄우지 않고 허락한다. 진짜 카메라는 쓰지 않는다. 카메라를 켜지 않는 다른 흐름에는 아무 일도 하지 않는다
+const FAKE_CAM = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
 async function launch() {
   let chromium;
   try { ({ chromium } = require('playwright-core')); } catch (e) { ok(false, 'playwright-core가 없어요 — tests/e2e에서 pnpm install --frozen-lockfile 을 먼저 돌려 주세요'); return null; }
@@ -75,7 +79,7 @@ async function launch() {
   for (const [how, opt] of ways) {
     STEP = '브라우저 열기 · ' + how;
     try {
-      const b = await chromium.launch(Object.assign({ headless: true, timeout: 30000 }, opt));
+      const b = await chromium.launch(Object.assign({ headless: true, timeout: 30000, args: FAKE_CAM }, opt));
       ok(true, `브라우저를 엶: ${how} · ${b.version()}`);
       for (const [h, e] of no) console.log(`       먼저 해 본 ${h} 는 열리지 않았어요: ${first(e)}`);
       return b;
@@ -88,10 +92,11 @@ async function launch() {
 }
 
 /* ---------- 화면에서 일어난 문제 모으기: 스크립트 오류 · 콘솔 오류 · 실패한 같은 출처 요청 ---------- */
-function watch(ctx, base, bad) {
+// soft를 주면: 자세 인식 묶음(vendor/mediapipe)이 남긴 콘솔 오류는 거기에 따로 모은다(적기만 하고 실패로 치지 않는다: 흐름 E)
+function watch(ctx, base, bad, soft) {
   const site = new URL(base).origin + '/', same = u => u.startsWith(site), rel = u => (u.startsWith(base) ? u.slice(base.length) || './' : u.slice(site.length - 1)); // 사이트 경로 밖으로 나간 요청은 '/'부터 적는다
   ctx.on('weberror', e => bad.push('스크립트 오류: ' + first(e.error())));
-  ctx.on('console', m => { if (m.type() === 'error') bad.push('콘솔 오류: ' + first(m.text()).slice(0, 300)); });
+  ctx.on('console', m => { if (m.type() === 'error') (soft && String((m.location() || {}).url || '').startsWith(base + 'vendor/mediapipe/') ? soft : bad).push('콘솔 오류: ' + first(m.text()).slice(0, 300)); });
   ctx.on('requestfailed', r => { if (same(r.url())) bad.push(`요청 실패: ${rel(r.url())} (${(r.failure() || {}).errorText || '?'})`); });
   ctx.on('response', r => { if (same(r.url()) && r.status() >= 400) bad.push(`요청 실패: ${rel(r.url())} (HTTP ${r.status()})`); });
 }
@@ -178,6 +183,7 @@ async function shot(page, name) {
 
 const VIEW = { viewport: { width: 390, height: 763 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' }; // 홈 화면에 설치한 앱의 크기
 const WAIT = 15000; // 한 걸음을 기다리는 가장 긴 시간(ms). 평소에는 바로 지나간다
+const CAM_WAIT = 30000; // E에서 카메라가 켜져 인식 표시가 뜨기를 기다리는 가장 긴 시간(ms). 자세 인식 파일(약 15MB)을 읽고 첫 장을 분석하는 데 개발 환경(GPU 없음)에서 6~9초 걸렸다
 const KEY = 'baro.v1';
 const NOW = new Date('2026-12-16T10:00:00+09:00'); // A에서 쓰는 가짜 시계의 지금: 수요일 오전 (주말 대회가 열리지 않는 날)
 const SAT = new Date('2026-12-19T10:00:00+09:00'); // C에서 쓰는 가짜 시계의 지금: 토요일 오전 (주말 대회가 열리는 날, 견본의 마지막 운동 한 주 뒤)
@@ -447,13 +453,48 @@ async function flowC(browser, base) {
     const s2 = await stored(page);
     ok(kept(s2) && on(s2), `다시 열어도 기록과 바꾼 일정이 그대로 (${told(s2)}${on(s2) ? '' : ' ✗ 켠 요일이 사라짐'})`);
 
+    // 기록 백업(v7.4): 접힌 '기록 관리'를 펴고 '내보내기'를 눌러 내려받은 파일을 읽는다. 헤드리스 크롬에는 공유 시트가 없어 앱은 내려받기 링크로 보낸다(아이폰이 가는 길인 공유 시트는 여기서 열 수 없다)
+    step('백업 내보내기');
+    try { // 여기서 멈춰도 뒤의 투어는 본다
+      const day8 = SAT.toLocaleDateString('sv-SE', { timeZone: VIEW.timezoneId }), want = `baro-backup-${day8}.json`, line = '마지막 백업 ' + day8.slice(5).replace('-', '/'); // 가짜 시계의 오늘: 2026-12-19
+      await page.locator('#view details.mng > summary').click();
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('#view #backupOut').click()]);
+      let text = '', bk = null;
+      try { text = fs.readFileSync(await dl.path(), 'utf8'); bk = JSON.parse(text); } catch (e) {}
+      await page.locator('#view #backupOut:text-is("내보냈어요")').waitFor();
+      const d = bk && bk.data && typeof bk.data === 'object' ? bk.data : null, s3 = await stored(page), shown = (await page.locator('#view #bkD').textContent()).trim();
+      ok(dl.suggestedFilename() === want && !!bk && bk.app === 'baro' && kept(d) && on(d) && d.bk > 0 && kept(s3) && s3.bk === d.bk && shown === line,
+        `백업 내보내기: 내려받은 ${dl.suggestedFilename()} 에 기록과 바꾼 일정이 그대로 들어 있고(${told(d)}), 백업한 때가 파일과 저장된 기록에 같이 적히며 버튼은 '내보냈어요' · 그 줄은 '${shown}'${shown === line ? '' : ` ✗ '${line}'이어야 함`}${d && s3 && s3.bk === d.bk && d.bk > 0 ? '' : ' ✗ 백업한 때가 없거나 서로 다름'}`);
+      // 1분 뒤 그 파일을 그대로 다시 불러온다: 기록이 있으므로 바꿀지 묻고, 확인하면 같은 기록이 다시 들어온다(화면을 다시 그려 버튼이 '내보내기'로 돌아온다).
+      // 불러온 때가 백업한 때로 새로 적힌다 → 저장된 값이 파일의 값보다 뒤여야 한다(불러온 것이 정말 저장됐다는 표시)
+      step('백업 불러오기');
+      if (!kept(d)) ok(false, '그 파일을 다시 불러오기: 내보낸 파일이 맞지 않아 해 보지 않음');
+      else {
+        await ctx.clock.runFor(60000);
+        let asked = '';
+        page.once('dialog', q => { asked = q.message(); q.accept().catch(() => {}); });
+        await page.locator('#view #backupIn').setInputFiles({ name: want, mimeType: 'application/json', buffer: Buffer.from(text, 'utf8') });
+        await page.locator('#view #backupOut:text-is("내보내기")').waitFor({ state: 'attached' });
+        const s4 = await stored(page), n = old.history.length;
+        ok(asked === `지금 기록(${n}회)을 백업 기록(${n}회)으로 바꿀까요?` && kept(s4) && on(s4) && s4.bk > d.bk,
+          `그 파일을 다시 불러오기: '${asked}'에 확인을 누르면 기록과 바꾼 일정이 그대로이고 백업한 때는 불러온 때로 (${told(s4)}${on(s4) ? '' : ' ✗ 켠 요일이 사라짐'}${s4 && s4.bk > d.bk ? '' : ' ✗ 불러온 것이 저장되지 않음'})`);
+        // 불러오면 위쪽 알림 줄(#warn)이 무엇이 들어왔는지 한 번 알린다(v7.4): 그 글을 보고 '확인'으로 닫는다. 닫지 않으면 바로 아래의 '앱의 알림 줄 없음'에서 걸린다
+        const line = `백업을 불러왔어요 · 운동 ${n}회 · 주간 체크 ${old.checks.length}회`, top = () => page.evaluate(() => { const w = document.querySelector('#warn'), q = s => (w && w.querySelector(s) ? w.querySelector(s).textContent.trim() : ''); return { shown: !!w && !w.hidden, text: q('span'), btn: q('button') }; });
+        const w1 = await top();
+        if (w1.shown && w1.btn === '확인') await page.locator('#warn #warnOk').click();
+        const w2 = await top();
+        ok(w1.shown && w1.text === line && w1.btn === '확인' && !w2.shown, `불러온 뒤 위쪽 알림 줄이 들어온 것을 알림: ${w1.shown ? `'${w1.text}'` : '안 뜸'}${w1.text === line ? '' : ` ✗ '${line}'이어야 함`} — '확인'을 누르면 사라짐${w2.shown ? ' ✗ 그대로 떠 있음' : ''}`);
+      }
+    } catch (e) { ok(false, `${at}: ${first(e)}`); }
+    await clean(bad, '백업 내보내기 · 불러오기', page);
+
     step('바로 투어');
     await page.locator('#view [data-golf]').click();
     await page.locator('#golf [data-g]').first().waitFor();
     // 캐릭터를 이미 고른 기록이라 바로 투어 홈이 뜨고, 치던 라운드가 남아 있다(이어하기). 토요일이라 주말 대회 쪽 화면도 함께 그려진다(그 줄이 있는지는 따지지 않는다: 오류만 본다)
     const tour = await page.evaluate(() => ({ pick: !!document.querySelector('#golf [data-g="gender"]'), resume: !!document.querySelector('#golf [data-g="resume"]') }));
-    const s3 = await stored(page);
-    ok(!tour.pick && tour.resume && kept(s3), `투어가 쓰던 그대로 열림: 고른 캐릭터와 치던 라운드(이어하기)가 남아 있음 (${told(s3)}${tour.pick ? ' ✗ 캐릭터를 다시 고르라고 함' : ''}${tour.resume ? '' : ' ✗ 치던 라운드가 없음'})`);
+    const s5 = await stored(page);
+    ok(!tour.pick && tour.resume && kept(s5), `투어가 쓰던 그대로 열림: 고른 캐릭터와 치던 라운드(이어하기)가 남아 있음 (${told(s5)}${tour.pick ? ' ✗ 캐릭터를 다시 고르라고 함' : ''}${tour.resume ? '' : ' ✗ 치던 라운드가 없음'})`);
     ok(await covers(page, '#golf'), '쓰던 기록의 투어가 화면 전체를 덮음');
     await fits(page, '쓰던 기록의 투어', ['#golf']);
     await clean(bad, '쓰던 기록의 투어', page);
@@ -462,6 +503,174 @@ async function flowC(browser, base) {
     await clean(bad, at);
     await shot(page, '실패-' + at);
   } finally { await ctx.close(); }
+}
+
+/* ---------- D. 말없는 가짜 말하기: 목소리 안전장치와 설정의 설명 줄 (v7.4) ---------- */
+// 헤드리스 크롬에는 목소리가 없어 A는 '목소리' 줄의 모양만 본다. 여기서는 앱이 뜨기 전에 말하기 기능을 가짜로 바꿔 끼운다(소리는 없다):
+//   한국어 목소리 둘(아이폰의 기계음 이름)을 내주고, 부른 말을 모두 적고(window.__said), 목소리를 정한 말에만 시작 · 끝 신호를 준다. 언어만 준 말에는 소리도 신호도 없다
+//   = 앱이 말하는 '기본 목소리가 응답하지 않는 기기'. 앱은 4초(SC.VOX.FIRST) 뒤 목록의 첫 목소리로 넘어가 읽던 말을 다시 읽고, 설정의 설명 줄을 고쳐야 한다
+// 진짜 SpeechSynthesisUtterance는 가짜 목소리 객체를 받지 않으므로 그것도 보통 클래스로 바꾼다. 신호를 주는 타이머는 앱과 같은 시계(여기서는 가짜 시계)로 돈다
+// 보는 것은 앱의 규칙이 브라우저 안에서 도는가뿐이다. 실제 목소리가 어떤지, 아이폰이 정말 이렇게 답하는지는 말해 주지 않는다. SC.VOX의 숫자를 바꾸면 여기의 4.8초도 함께 고친다
+const VOICES = ['Eddy', 'Flo'], vkey = n => 'com.apple.eloquence.ko-KR.' + n;
+function fakeSpeech(names) {
+  const said = window.__said = [], voices = names.map(n => ({ name: n, lang: 'ko-KR', voiceURI: 'com.apple.eloquence.ko-KR.' + n, localService: true, default: false }));
+  let timers = [];
+  const later = (f, ms) => timers.push(setTimeout(f, ms));
+  class Utterance { constructor(t) { this.text = t === undefined ? '' : String(t); this.lang = ''; this.voice = null; this.rate = this.pitch = this.volume = 1; this.onstart = this.onend = this.onerror = null; } }
+  const synth = { speaking: false, pending: false, paused: false, onvoiceschanged: null, getVoices: () => voices.slice(), addEventListener() {}, removeEventListener() {}, pause() {}, resume() {},
+    cancel() { timers.forEach(clearTimeout); timers = []; },
+    speak(u) {
+      said.push({ text: u.text, lang: u.lang, voice: u.voice ? u.voice.name : '' });
+      if (!u.voice) return; // 언어만 준 말: 소리도 신호도 없다
+      later(() => u.onstart && u.onstart({}), 20); later(() => u.onend && u.onend({}), 2000);
+    } };
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: Utterance, configurable: true, writable: true });
+}
+async function flowD(browser, base) {
+  const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, VIEW));
+  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  const run = ms => ctx.clock.runFor(ms);
+  let page = null, at = '';
+  const step = s => { at = s; STEP = 'D · ' + s; };
+  const AUTO = /^자동은 기기의 기본 한국어 목소리예요/, FORCED = '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요';
+  const view = () => page.evaluate(() => { const sel = document.querySelector('#voxSel'); return { help: document.querySelector('#voxD').textContent.trim(), vals: [...sel.options].map(o => o.value), names: [...sel.options].slice(1).map(o => o.textContent.trim()), val: sel.value, said: window.__said.slice() }; });
+  const told = l => l.map(x => `"${x.text}" · ${x.lang || '언어 없음'} · ${x.voice || '목소리는 정하지 않음'}`).join(' → ') || '없음';
+  try {
+    step('가짜 말하기로 열기');
+    await ctx.clock.install({ time: NOW });
+    await ctx.clock.pauseAt(NOW);
+    await ctx.addInitScript(fakeSpeech, VOICES);
+    page = await ctx.newPage();
+    await page.goto(base);
+    await page.locator('#view [data-start]').waitFor();
+    await page.locator('#tabs a[data-r="stats"]').click();
+    await page.locator('#view #voxSel').waitFor();
+    const v0 = await view();
+    ok(v0.vals.join('|') === ['', ...VOICES.map(vkey)].join('|') && v0.val === '' && AUTO.test(v0.help) && !v0.said.length,
+      `가짜 말하기로 연 설정의 '목소리' 줄: 자동이 골라져 있고 목록에 한국어 목소리 ${v0.names.length}가지(${v0.names.join(', ')}), 설명 줄은 '${v0.help.split(' · ')[0]} …'`);
+
+    // 그 화면에서 처음 하는 말이라 누른 그 자리에서 말한다. 자동이고 목록에는 기계음뿐이다 → 목소리를 정하지 않고 언어만 준다
+    step('들어 보기');
+    await page.locator('#view #voxTry').click();
+    await run(300);
+    const v1 = await view(), a = v1.said[0] || {};
+    ok(v1.said.length === 1 && !!a.text && a.lang === 'ko-KR' && !a.voice && AUTO.test(v1.help), `'들어 보기': 말하기를 한 번 부름, 언어만 주고 목소리는 정하지 않음 (${told(v1.said)})`);
+    // 그 말에 아무 신호가 없다 → 누른 뒤 4초(SC.VOX.FIRST)가 지나면 목록의 첫 목소리로 넘어가 같은 말을 다시 읽고(0.25초 쉬고), 설명 줄이 바뀐다. 누른 뒤 4.8초에 본다
+    step('안전장치');
+    await run(4500);
+    const v2 = await view(), b = v2.said[1] || {};
+    ok(v2.said.length === 2 && b.text === a.text && b.lang === 'ko-KR' && b.voice === VOICES[0] && v2.help === FORCED,
+      `신호가 없으면 4.8초 안에 목록의 첫 목소리(${VOICES[0]})로 같은 말을 다시 읽고 설명 줄이 '${FORCED}'로 바뀜 (말하기 ${v2.said.length}번: ${told(v2.said)}${v2.help === FORCED ? '' : ` ✗ 설명 줄 '${v2.help}'`})`);
+
+    // 목소리를 직접 고르면 그 줄은 다시 보통 설명으로(넘어간 것은 자동일 때의 이야기다), 자동으로 되돌리면 다시 넘어간 설명으로. 고른 것은 바로 저장된다
+    step('목소리 고르기');
+    await page.locator('#view #voxSel').selectOption(vkey(VOICES[1]));
+    await run(100);
+    const v3 = await view(), s3 = await stored(page);
+    ok(v3.val === vkey(VOICES[1]) && AUTO.test(v3.help) && !!s3 && s3.vox === vkey(VOICES[1]), `목소리(${VOICES[1]})를 고르면 설명 줄이 보통 설명으로 돌아오고 고른 것이 저장됨 (저장된 선택 '${s3 ? s3.vox : '?'}'${AUTO.test(v3.help) ? '' : ` ✗ 설명 줄 '${v3.help}'`})`);
+    await page.locator('#view #voxSel').selectOption('');
+    await run(100);
+    const v4 = await view(), s4 = await stored(page);
+    ok(v4.val === '' && v4.help === FORCED && !!s4 && s4.vox === '', `자동으로 되돌리면 설명 줄이 다시 넘어간 설명으로, 저장된 선택은 자동('${s4 ? s4.vox : '?'}')${v4.help === FORCED ? '' : ` ✗ 설명 줄 '${v4.help}'`}`);
+    await fits(page, '목소리 줄');
+    await clean(bad, '목소리 안전장치', page);
+  } catch (e) {
+    ok(false, `${at}: ${first(e)}`);
+    await clean(bad, at);
+    await shot(page, '실패-' + at);
+  } finally { await ctx.close(); }
+}
+
+/* ---------- E. 크롬의 가짜 카메라로 카메라 모드를 한 번 켰다 끈다 (v7.4) ---------- */
+// 다른 흐름은 모두 카메라 스위치를 끄고 돈다: 카메라를 켜는 순간에 나는 스크립트 오류는 거기서 보이지 않는다. 여기서는 실제 시간으로 돈다(가짜 시계 없음: 자세 인식 파일을 읽고 영상이 들어오는 데 실제 시간이 든다)
+//   처음 연 앱 → 가장 짧은 시간 → '카메라 코치'를 켬 → '카메라로 시작' → '바로 시작'(익히는 시간에는 인식 표시를 띄우지 않으므로 세트로 넘어간다) → 인식 표시가 뜰 때까지 → '카메라 끄기' → 나가기
+// '켜졌다'는 인식 표시(#pSig)가 뜬 것으로 본다: 영상의 한 장이 자세 인식을 거쳐 화면까지 온 것이다. 내 모습 칸과 '카메라 끄기' 버튼은 준비 중에도 떠 있어 그것만으로는 알 수 없다
+// 가짜 그림에는 사람이 없다 → 앱은 '몸이 안 보여요'라고 한다. 켜지고 꺼지는 길에 오류가 없는지만 본다: 몸을 알아보는지 · 판정이 맞는지 · 실제 카메라와 아이폰은 보지 못한다
+// 브라우저가 카메라나 WebGL을 내주지 않으면(이 스크립트가 직접 물어본다) 켜질 수 없다: 그때는 앱이 제 글로 알리는지(카메라를 쓸 수 없어요 · 자세 인식을 시작하지 못했어요 · 카메라가 멈췄어요)만 보고 지나간다.
+// 둘 다 내주는 브라우저에서 켜지지 않으면 실패다. 어느 길로 갔는지는 그 줄에 적는다
+// 자세 인식 묶음(vendor/mediapipe)이 남기는 콘솔 오류는 적기만 한다: 그래픽 쪽 준비가 안 되면 묶음이 오류를 적고 앱은 CPU로 다시 해 본다(coach.js의 load). 앱의 파일에서 난 콘솔 오류는 실패다
+async function flowE(browser, base) {
+  const bad = [], soft = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block', permissions: ['camera'] }, VIEW));
+  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad, soft);
+  let page = null, at = '';
+  const step = s => { at = s; STEP = 'E · ' + s; };
+  const NOTE = /카메라를 쓸 수 없어요|자세 인식을 시작하지 못했어요|카메라가 멈췄어요/;
+  // 운동 화면의 카메라 쪽 모습 (화면 안에서 돈다)
+  const look = () => page.evaluate(() => {
+    const q = s => document.querySelector(s), v = q('#cv'), box = q('#camBox'), r = box.getBoundingClientRect(), txt = el => (el && !el.hidden ? el.textContent.trim() : '');
+    return { camon: q('#pStage').classList.contains('camon'), box: !box.hidden && r.width > 0 && r.height > 0, w: v.videoWidth, h: v.videoHeight, live: !!v.srcObject, play: !v.paused && v.readyState >= 2 && v.currentTime > 0, bones: q('#cc').width,
+      btn: txt(q('#camBtn')), sig: txt(q('#pSig')), fb: txt(q('#pFb')), big: q('#pTimer').classList.contains('bigon'), ring: getComputedStyle(q('#ring')).display !== 'none' };
+  });
+  try {
+    step('처음 열기');
+    page = await ctx.newPage();
+    await page.goto(base);
+    await page.locator('#view [data-start]').waitFor();
+    // 이 브라우저가 내주는 것 (앱과 상관없이 직접 물어본다): 카메라를 한 번 열었다 닫는다 · WebGL
+    const cap = await page.evaluate(async () => {
+      let gl = false, cam = '';
+      try { const c = document.createElement('canvas'); gl = !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) {}
+      try { const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); s.getTracks().forEach(t => t.stop()); } catch (e) { cam = (e && e.name) || '오류'; }
+      return { gl, cam };
+    }), able = cap.gl && !cap.cam, has = `카메라 ${cap.cam ? '없음(' + cap.cam + ')' : '있음'} · WebGL ${cap.gl ? '있음' : '없음'}`;
+
+    step('카메라로 시작');
+    const min = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#view [data-min]')].map(b => +b.dataset.min)));
+    await page.locator(`#view [data-min="${min}"]`).click();
+    await page.locator(`#view [data-min="${min}"][aria-checked="true"]`).waitFor();
+    const sw = page.locator('#view #camQuick[aria-checked="false"]');
+    if (await sw.count()) await sw.click();
+    await page.locator('#view #camQuick[aria-checked="true"]').waitFor();
+    const st0 = await stored(page), label = (await page.locator('#view [data-start]').textContent()).trim();
+    await page.locator('#view [data-start]').click();
+    await page.locator('#play #camBtn').waitFor();
+    ok(label === '카메라로 시작' && await covers(page, '#play'), `'카메라 코치'를 켜면 시작 버튼이 '${label}', 누르면 운동 화면에 카메라 버튼이 있음 (이 브라우저: ${has})`);
+    await page.locator('#play #next').click(); // 바로 시작
+
+    // 인식 표시가 뜨거나(켜짐), 앱이 못 켠다고 알릴 때까지 0.1초마다 본다(그 알림은 6초 뒤 사라진다). 그 사이에 스크립트 오류가 나면 더 기다리지 않는다
+    step('카메라 켜짐');
+    const end = Date.now() + CAM_WAIT, broke = () => bad.some(x => x.startsWith('스크립트 오류'));
+    let got = null, s1 = null;
+    for (;;) {
+      s1 = await look();
+      got = s1.sig ? 'on' : NOTE.test(s1.fb) ? 'note' : null;
+      if (got || Date.now() >= end || broke()) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    if (!got) ok(false, `${broke() ? '스크립트 오류가 나서 더 기다리지 않음' : CAM_WAIT / 1000 + '초 안에 카메라가 켜지지도, 앱이 못 켠다고 알리지도 않음'} (버튼 '${s1.btn}' · 안내 줄 '${s1.fb}' · 영상 ${s1.w}×${s1.h} · 이 브라우저: ${has})`);
+    else if (got === 'on') {
+      ok(s1.camon && s1.box && s1.w > 0 && s1.h > 0 && s1.play && s1.bones === s1.w && s1.btn === '카메라 끄기' && s1.big && !s1.ring,
+        `카메라가 켜짐: 내 모습 칸에 가짜 카메라의 영상 ${s1.w}×${s1.h}이 흐르고, 인식 표시 '${s1.sig}', 버튼은 '${s1.btn}', 남은 시간 원 자리에 큰 숫자${s1.play ? '' : ' ✗ 영상이 흐르지 않음'}${s1.big && !s1.ring ? '' : ' ✗ 큰 숫자가 없음'}`);
+      await fits(page, '카메라 화면', ['#play']);
+      // 끄기는 눌림 이벤트를 바로 보낸다: GPU 없는 브라우저의 자세 인식이 영상 한 장마다 화면 쪽 일을 0.2초씩 붙들어, 진짜로 누르면(버튼이 가만히 있는지 여러 번 물어본다) 한 번에 3초가 걸린다
+      step('카메라 끄기');
+      await page.locator('#play #camBtn').dispatchEvent('click');
+      await page.locator('#play #camBtn:text-is("카메라 다시 켜기")').waitFor();
+      const s2 = await look();
+      ok(!s2.camon && !s2.box && !s2.live && !s2.sig && !s2.big && s2.ring, `'카메라 끄기'를 누르면 내 모습 칸과 인식 표시가 사라지고 카메라를 놓으며, 남은 시간 원이 돌아오고 버튼은 '${s2.btn}'`);
+    } else {
+      // 켜질 수 없는 브라우저에서만 지나간다
+      ok(!able, `카메라가 켜지지 않음 → 앱이 '${s1.fb}'(으)로 알림 (이 브라우저: ${has})${able ? ' ✗ 카메라와 WebGL이 있는 브라우저인데 켜지지 않았어요' : ' — 켜질 수 없는 브라우저라 여기까지만 본다'}`);
+      await fits(page, '카메라를 못 켠 화면', ['#play']);
+    }
+
+    step('나가기');
+    await page.locator('#play #quit').click();
+    await page.locator('#play #quit').click(); // '정말 나갈까요?'
+    await page.locator('#play').waitFor({ state: 'hidden' });
+    await page.locator('#view [data-start]').waitFor();
+    const st = await stored(page), n = s => (s && Array.isArray(s.history) ? s.history.length : -1);
+    ok(!!st && st.cam === true && st.demo === true && !st.draft && n(st) === n(st0), `나가면 홈으로 돌아옴: 켠 '카메라 코치'는 저장돼 있고, 끝내지 않은 운동은 기록에 남지 않음(예시 기록 그대로 ${n(st)}개)`);
+    await clean(bad, '카메라 모드', page);
+  } catch (e) {
+    ok(false, `${at}: ${first(e)}`);
+    await clean(bad, at);
+    await shot(page, '실패-' + at);
+  } finally {
+    if (soft.length) { const l = [...new Set(soft)]; console.log(`       (실패로 치지 않음) 자세 인식 묶음(vendor/mediapipe)이 남긴 콘솔 오류 ${l.length}건:`); for (const x of l.slice(0, 6)) console.log('         ' + x.slice(0, 200)); }
+    await ctx.close();
+  }
 }
 
 (async () => {
@@ -478,6 +687,8 @@ async function flowC(browser, base) {
         await flowA(browser, web.base, dir);
         await flowB(browser, web.base, dir, web.log);
         await flowC(browser, web.base);
+        await flowD(browser, web.base);
+        await flowE(browser, web.base);
         // 서버가 '없음'으로 답한 요청: 화면 쪽에서 놓쳤더라도(서비스 워커가 한 요청, 사이트 경로 밖으로 나간 요청 등) 여기서 걸린다
         STEP = '마무리';
         const nf = [...new Set(web.log.filter(x => x[0] >= 400).map(x => `${x[1]} (HTTP ${x[0]})`))];
