@@ -828,7 +828,7 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
 // 열쇠 = 운동 id(변형 동작은 id@난이도), 값 = 그 설명 첫 세 줄의 지문
 {
   const print = (id, lv) => require('crypto').createHash('sha256').update(SC.exAt(id, lv).cues.slice(0, 3).join('\n')).digest('hex').slice(0, 6);
-  const CUES = { ppt: '630168', 'ppt@hard': 'fc0159', breath9090: 'b27eb9', hipFlexor: 'bb2a56', bridge: '003162', 'bridge@hard': 'ff2cd0', reverseCrunch: '668a70', deadbug: '5c29ac', birdDog: '61617a', bear: 'dd7abf', 'bear@hard': '36fe3d',
+  const CUES = { ppt: '630168', 'ppt@hard': 'fc0159', breath9090: 'b27eb9', hipFlexor: 'bb2a56', bridge: '003162', 'bridge@hard': 'ff2cd0', reverseCrunch: '668a70', deadbug: '5c29ac', birdDog: '61617a', bear: '9ea363', 'bear@hard': 'a5ffb7',
     plank: '8d6ba1', 'plank@hard': '7eeab9', sidePlank: 'cb26a4', 'sidePlank@hard': '099912', pallof: '3ce6cf', 'pallof@hard': '0c5ace', catCow: '1dc083', singleLeg: '523408', 'singleLeg@hard': '187cb9', splitSquat: 'fda880', proneY: 'f0e4d5',
     openBook: '3a7567', hip9090: '89c59e', 'hip9090@hard': 'b87735', wgs: 'a4e7cc', hinge: '6c4a38', 'hinge@hard': '3f38b5', address: '928d2c', wrist: '55dcd1', sideAbd: 'fe84fc', wallSit: 'ce54fe', sldl: 'a204c0', rockback: '19d8ad',
     hipIR: '007043', tRot: 'a44272', child: 'a64697' };

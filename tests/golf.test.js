@@ -23,6 +23,18 @@ ok(Gf.ballsFor(entry(today, 60, 18)) === 60, '1시간 = 60개');
   ok(Gf.ballsFor(some) === 23 && near(Gf.xpFor(some), 23), `9개 중 2개를 건너뛰거나 못 끝냄 = 30 × 7/9 → ${Gf.ballsFor(some)}개 ('힘듦'은 끝낸 것)`);
   const sp = entry(today, 30, 6, { partial: true }); sp.holes[5].d = 2; ok(Gf.ballsFor(sp) === 16, '중간 종료 + 건너뜀: 30 × 5/9 → 16개');
   ok(Gf.ballsFor(entry(today, 30, 9, { dur: 300 })) === 6 && Gf.ballsFor(entry(today, 30, 9, { dur: 1500 })) === 30 && Gf.ballsFor(entry(today, 30, 9, { dur: 0 })) === 30, '넘기기만 해서 5분 만에 끝낸 30분 루틴은 쓴 시간만큼(6개), 25분이면 그대로, 시간 기록이 없는 옛 기록도 그대로');
+  {
+    // 실제로 한 운동의 기록(SC.makeEntry · cutEntry · draftEntry)은 운동 시간을 1초 이상으로 적는다: 0은 위의 '시간 기록이 없는 옛 기록'으로 읽혀 상한이 걸리지 않는다
+    // (검토: v7.1에서 '바로 시작 · 완료'를 누를 때마다 1초 눈금을 다시 맞추게 되자, 1초보다 빨리 눌러 끝낸 10분 루틴이 0:00으로 적히고 공 10개 · 능력치 · 주간 10분을 다 받았다)
+    const r10 = SC.recommend({ history: [], minutes: 10, today, level: 'normal' }), done = r10.steps.map(() => ({ d: 0, form: null, reps: null }));
+    const zero = SC.makeEntry(today, r10, done, 0, 1234, false), camZero = SC.makeEntry(today, r10, done.map(x => ({ ...x, v: 0 })), 0, 1235, true), half = SC.makeEntry(today, r10, done, 0.4, 1236, false);
+    const cut = SC.cutEntry(today, r10, done.slice(0, 3), 0, 1237, false), dr = SC.draftEntry({ t0: 1238, date: today, cam: false, dur: 0, r: { min: r10.min, level: 'normal', steps: r10.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: done.slice(0, 2) });
+    const wk = Gf.weekStats([zero], Gf.weekOf(today)), g0 = { balls: 0, paid: [], started: false }, paid = Gf.pay(g0, { history: [zero] }, today);
+    ok(zero.dur === 1 && half.dur === 1 && camZero.dur === 1 && cut.dur === 1 && dr.dur === 1 && SC.makeEntry(today, r10, done, 594.6, 1, false).dur === 595, `운동 시간이 0초로 잰 기록도 1초로 적는다(끝까지 · 중간 종료 · 끊긴 운동 되살리기 모두). 594.6초는 그대로 595초`);
+    ok(Gf.ballsFor(zero) === 0 && Gf.xpFor(zero) === 0 && Gf.coinsFor(camZero) === 0 && Gf.ballsFor(cut) === 0 && Gf.ballsFor(dr) === 0 && wk.min === 0 && wk.xp === 0 && wk.days === 0 && paid.balls === 0 && sum3(g0.xp) === 0,
+      '누르기만 해서 1초도 흐르지 않은 10분 루틴 = 공 0 · 성장 점수 0 · 코인 0 · 주간 운동 0분 · 운동한 날 0 (검토: 0:00인데 공 10개 · 능력치 +3 · 주간 10분)');
+    ok(Gf.ballsFor(SC.makeEntry(today, r10, done, 594, 2, false)) === 10 && Gf.ballsFor(SC.makeEntry(today, r10, done, 300, 3, false)) === 6, '제대로 한 10분 루틴(594초)은 10개, 5분 만에 넘긴 것은 쓴 시간만큼 6개 — 전과 같다');
+  }
   const gs = { balls: 0, paid: [], started: false }, rs = Gf.pay(gs, { history: [skipAll] }, today);
   ok(rs.balls === 0 && rs.coins === 0 && sum3(gs.xp) === 0 && !rs.ups.length && sum3(Gf.statsOf(gs.xp)) === 0, '전부 건너뛴 운동으로는 능력치가 오르지 않음');
 }

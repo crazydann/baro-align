@@ -473,7 +473,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/const r = SC\.recommend\(SC\.recInput\(S, m, today\(\)\)\);/.test(fn('function rec(')) && /JSON\.stringify\(S\.profile\)/.test(fn('function rec(')), '추천: SC.recInput(S, 분, 오늘)을 그대로 넘긴다 (동작 구성·난이도·출생 연도가 빠지지 않는다)');
   ok(/const keepPrefs = \(\) => SC\.prefsOf\(S\);/.test(code) && /Object\.assign\(demo\(\), SC\.prefsOf\(r\.state\)\)/.test(fn('function parse(')) && (code.match(/Object\.assign\(fresh\(\), keepPrefs\(\)\)/g) || []).length === 2, "이어 가는 설정은 SC.prefsOf 한 목록: 내 기록으로 시작 · 운동 기록 지우기 · 저장된 예시 기록 다시 만들기");
   const mg = fn('function mergeExt(');
-  ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
+  ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
   ok(/const learning = \(\) => !!P && SC\.isLearning\(P\.phase, P\.left\);/.test(code) && /const waiting = \(\) => SC\.isWaiting\(\{ gate: camGate\(\), stalled: camGate\(\) && camStalled\(\), phase: P\.phase, ready: P\.ready, left: P\.left \}\);/.test(code), '카메라 인식을 기다릴지·익히는 시간인지는 SC.isWaiting · SC.isLearning');
   ok((code.match(/P\.left = P\.total = prepNow\(\)/g) || []).length === 2 && /const prepNow = \(\) => SC\.prepSec\(P\.fresh\[cur\(\)\.id\] \|\| 0\);/.test(code) && /fresh: pl\.kinds/.test(fn('function startSession(')) && /P\.left = P\.total = prepNow\(\)/.test(fn('function rate(')), '긴 준비는 첫 운동(startSession)과 다음 운동(rate) 모두에서: 준비 시간은 SC.prepSec(새 동작의 단계)');
   ok(/const e = SC\.cutEntry\(/.test(fn('function savePartial(')) && /const e = SC\.draftEntry\(S\.draft\)/.test(fn('async function recoverDraft(')), '중간에 끝난 운동은 SC.cutEntry의 모양으로 (단순 구성의 공·성장 점수가 맞게)');
@@ -503,11 +503,19 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // 카메라 모드(.fold.cm)는 그림 아래에 카메라 버튼 줄이 더 있다: 카메라 화면이 없을 때(익히는 시간 · 카메라 끔)는 그만큼(58px) 높은 화면부터 가둔다
   const lowCm = (css.match(/@media \(max-height:605px\),\(max-width:374px\) and \(max-height:617px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
   ok(/\.fold\.cm\{max-height:none\}/.test(lowCm) && /\.fold\.cm>\.stage\{flex:none\}/.test(lowCm) && /\.fold\.cm>\.stage:not\(\.camon\) \.figb\{flex:none;/.test(lowCm) && /<div class="fold\$\{P\.camMode \? ' cm' : ''\}">/.test(app), '카메라 모드의 낮은 화면(606px 아래 · 좁은 폰은 618px 아래): 카메라 버튼 줄이 남은 시간 위로 겹치지 않게 쌓아 스크롤');
-  ok(/@media \(max-height:559px\)\{\s*\.cam\{max-height:250px\}\s*#pBig b\{font-size:56px\}\s*\}/.test(css), '낮은 화면의 카메라 화면은 250px까지 (그 위에 얹는 것들이 서로 겹치지 않는 높이)');
-  // 카메라를 켠 작은 배치(그림이 카메라 구석에): 첫 화면 안에서 줄어들 것이 없으므로 높이에 가두지 않는다 (가두면 높이 560~630px쯤에서 카메라 화면·버튼이 남은 시간 위로 겹쳤다)
-  const inset = (css.match(/@media \(max-height:764px\),\(min-width:381px\) and \(max-height:779px\),\(min-width:400px\) and \(max-height:806px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
-  ok(/\.stage\.camon #pPose\{display:block;position:absolute;/.test(inset) && /\.fold\.oncam\{max-height:none\}\.fold\.oncam>\.stage\{flex:none\}/.test(inset), '카메라를 켠 작은 배치에서는 첫 화면에 가두지 않음 (모자라면 차례로 쌓아 스크롤)');
-  ok(/@media \(max-width:374px\),\(max-height:568px\)\{\.camz #pBig\{padding:2px 12px\}\}/.test(css) && /\.cbtn\{position:relative\}\.cbtn::after\{content:"";position:absolute;inset:-2px 0\}/.test(css) && /\.cbtn\{[^}]*min-height:40px/.test(css), '낮은 카메라 화면: 큰 숫자 칸이 안내 줄에 닿지 않게 여백을 줄임 · 카메라 버튼(40px)의 누를 자리는 44px');
+  // 카메라가 켜져 있을 때(v7.1): 내 모습은 늘 화면에 있고 그 위에는 아무것도 얹지 않는다 — 인식 표시 · 템포 칩은 위 한 줄(.cst), 안내 줄은 아래 칸(.fbz), 큰 숫자는 남은 시간 줄(원의 자리)
+  const rawFn = name => { const i = app.indexOf(name); return i < 0 ? '' : app.slice(i, app.indexOf('\n}', i)); }; // 주석을 빼지 않은 글에서 그 함수만 (운동 화면의 뼈대에 든 'video/*'가 주석의 시작으로 읽혀 그 뒤가 잘려 나가므로)
+  ok(/\$\('#camBox'\)\.hidden = !on;/.test(rawFn('function renderCam(')) && /\$\('#pStage'\)\.classList\.toggle\('camon', on\);/.test(rawFn('function renderCam(')) && /\$\('#pStage'\)\.classList\.toggle\('lrn', lrn\);/.test(rawFn('function renderCam(')) && /lrn = on && learning\(\), show = on && !lrn/.test(rawFn('function renderCam(')), '카메라가 켜져 있으면 내 모습은 늘 보인다: 새 동작을 익히는 동안에도(.lrn: 큰 그림 아래에 함께)');
+  ok(/<div class="cst"><div class="sig" id="pSig" hidden><\/div><div class="tempo" id="pTempo" aria-hidden="true" hidden><\/div><\/div>\s*<div class="fbz"><div class="fb" id="pFb"/.test(app) && /<div class="timer" id="pTimer"><div class="ring" id="ring">[\s\S]*?<\/div><div class="bignum" id="pBig" hidden><\/div>/.test(app) && !/<div class="camz">[\s\S]*?id="pBig"[\s\S]*?<div id="pPose">/.test(app), '운동 화면의 뼈대: 인식 표시 · 템포 칩은 .cst, 안내 줄은 .fbz, 큰 숫자는 남은 시간 줄에 (내 모습 칸 안에는 영상과 뼈대뿐)');
+  ok(/\n#pBig\{background:#ffffff14;[^}]*\}/.test(css) && !/#pBig\{[^}]*position:absolute/.test(css) && /\.cst \.sig,\.cst \.tempo\{position:static;transform:none\}/.test(css) && /\.stage\.camon \.fbz \.fb\{position:static;/.test(css) && !/\.camz \.tempo\{position:absolute/.test(css), '내 모습 위에 얹던 것들(인식 표시 · 템포 칩 · 큰 숫자 · 안내 줄)은 이제 제자리에 놓인다(겹쳐 띄우지 않는다)');
+  ok(/\.stage\.camon \.cam\{flex:0 1 auto;width:100%;height:var\(--camh\);min-height:130px\}/.test(css) && /\.stage\.camon:not\(\.lrn\) \.camz\{order:0;flex:0 1 auto;min-height:0;display:flex;flex-direction:column\}/.test(css) && /\.stage\.camon:not\(\.lrn\) \.fbz\{flex:none;display:flex;align-items:center;min-height:60px;/.test(css), '첫 화면 안에서 줄어드는 것은 내 모습뿐 · 안내 줄 칸은 높이를 잡아 둔다(글이 바뀔 때 내 모습이 들썩이지 않게)');
+  ok(/\.stage\.lrn \.camz\{display:contents\}/.test(css) && /\.stage\.lrn \.cam\{order:2;height:calc\(var\(--pw\)\/var\(--ar,1\.54\)\);min-height:96px;/.test(css) && /\.stage\.inwork~\.timer \.chipv,\.stage\.camon:not\(\.lrn\)~\.timer \.chipv,/.test(css) && /\.stage\.camon:not\(\.lrn\) \.pmeta,\.stage\.camon:not\(\.lrn\) \.pcue\{display:none\}/.test(css) && /\$\('#pStage'\)\.style\.setProperty\('--ar', /.test(rawFn('function updPlay(')), '익히는 동안: 큰 그림(단계 칸 · 설명 한 줄 · 폰 위치 안내)은 그대로, 그 아래에 내 모습이 같은 높이로(같은 비율로 줄어든다)');
+  const side = (css.match(/@media \(max-height:724px\)\{([\s\S]*?)\n\}/) || [])[1] || '';
+  const lowest = (css.match(/@media \(max-height:547px\),\(max-width:374px\) and \(max-height:559px\)\{\s*\.fold\.cm\.oncam\{([\s\S]*?)\n\}/) || [])[0] || '';
+  ok(/\.fold\.cm\.oncam\{--top:44px;max-height:calc\(100vh - var\(--top\)\)\}\s*\.fold\.cm\.oncam>\.stage\{flex:0 1 auto\}/.test(lowCm) && /\.fold\.cm\.oncam\{max-height:none\}\s*\.fold\.cm\.oncam>\.stage\{flex:none\}\s*\.fold\.cm \.stage\.camon:not\(\.lrn\) \.cam\{flex:none;height:min\(calc\(var\(--pw\)\*\.75 - 60px\),190px\)\}/.test(lowest) && css.indexOf(lowest) > css.indexOf(lowCm) && /\.fold>\.stage\.lrn\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);grid-template-rows:minmax\(96px,min\(calc\(var\(--pw\)\*1\.2\),40vh,calc\(\(var\(--pw\)\*2 \+ 8px\)\/var\(--ar,1\.54\)\)\)\) auto auto auto;/.test(side) && /\.fold>\.stage\.lrn \.figb\{grid-area:1\/1;/.test(side) && /\.fold>\.stage\.lrn \.cam\{grid-area:1\/2;/.test(side), '낮은 화면: 익히는 동안에는 그림과 내 모습을 나란히(높이 724px 아래) · 카메라가 인식하는 동안에는 606px 아래에서도 가둔다(내 모습이 줄어든다) · 아주 낮은 화면(548px 아래)만 쌓아 스크롤');
+  ok(/@media \(max-width:374px\),\(max-height:700px\)\{\s*#pBig\{padding:2px 12px\}#pBig b\{font-size:56px\}/.test(css) && /\n#pBig b\{display:block;font-size:clamp\(56px,16vw,96px\);/.test(css) && /\.cbtn\{position:relative\}\.cbtn::after\{content:"";position:absolute;inset:-2px 0\}/.test(css) && /\.cbtn\{[^}]*min-height:40px/.test(css), '큰 숫자의 글자는 어느 화면에서도 56px 이상(숫자 높이 40px쯤: 2~3m에서 읽힌다) · 카메라 버튼(40px)의 누를 자리는 44px');
+  ok(/\.cam video,\.cam canvas\{[^}]*object-fit:contain;transition:transform \.25s linear\}/.test(css) && /\.cam\.snap video,\.cam\.snap canvas\{transition:none\}/.test(css) && /onFrame: \(fb, v\) => \{[^\n]*camZoom\(fb, v\); renderFb\(\); \}/.test(app) && /if \(!v \|\| \(P\.zAt && now - P\.zAt < SC\.ZOOM\.TICK/.test(rawFn('function camZoom(')) && /for \(const e of els\) \{ e\.style\.transformOrigin = '0 0'; e\.style\.transform = c\.css; \}/.test(rawFn('function zoomApply(')) && /if \(P\.cam && P\.cam\.setZoom\) P\.cam\.setZoom\(c\.k \* Math\.min\(sz\[0\] \/ vv\[0\], sz\[1\] \/ vv\[1\]\) \/ Math\.min\(pw \/ vv\[0\], pw \* 0\.75 \/ vv\[1\]\)\);/.test(rawFn('function zoomApply(')) && /camRO = new ResizeObserver\(/.test(rawFn('function camWatch(')), '내 모습 확대: 영상과 뼈대 캔버스에 같은 transform 하나 · 0.1초에 한 번 · 칸의 크기는 바뀔 때만 잰다 · 뼈대의 선 굵기는 배율을 알려 그대로');
+  ok(/const x = curX\(\), body = fb\.view === 'none' \|\| fb\.sig === 0 \? null : v\.box;/.test(rawFn('function camZoom(')) && /resetSeen\(\); zoomOff\(\);\s*\}/.test(rawFn('function camStop(')), "몸이 안 보이면('몸이 안 보여요'와 같은 기준) 상자를 넘기지 않는다 → 1초 뒤 영상 전체 · 카메라를 끄면 확대도 푼다");
   ok(/\.pcap\.tp span>u,\.pcap\.half span>i\{visibility:hidden\}/.test(css) && /<i>\$\{n\} <b>\$\{v\}초<\/b><\/i><u aria-hidden="true">\$\{n\}<\/u>/.test(app) && !/\.pcap\.half span b\{display:none\}/.test(css), '템포 칸: 절반 속도로 초를 감춰도 칸의 폭이 그대로 (준비 → 운동에서 줄이 바뀌지 않음)');
   // 흐름을 막거나 그림을 틀리게 만드는 줄들 (재확인에서 하나씩 망가뜨려도 시험이 모르고 지나간 것)
   ok(/renderTop\(\); syncInert\(\); figScan\(\);/.test(fn('function route(')), '화면을 다시 그릴 때마다 syncInert (시트를 닫은 뒤 밑의 앱이 꺼진 채로 남지 않음)');
@@ -545,7 +553,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   { const B = 7000, f = SC.figSync;
     ok([0, -50, -500, -950, -1000, -1499, 500, 999, 1500].every(d => f(B + d, B) === B + d), "그림의 시계: '바로 시작'·이어 가기로 1초까지 늦거나 한 눈금 앞선 것은 그대로 (그림이 건너뛰지 않음)");
     ok(f(B - 1501, B) === B + 500 && f(B + 1501, B) === B + 500 && f(0, 20000) === 20500 && f(30000, 5000) === 5500, '그림의 시계: 1.5초 넘게 어긋나면(화면이 꺼졌다 켜짐 · 화면 밖 시간 돌려줌) 남은 시간에 맞춤');
-    ok(/P\.at = SC\.figSync\(\(P\.at \|\| 0\) \+ dt, \(P\.total - P\.left\) \* 1000\);/.test(an) && !/P\.at < base/.test(an), '화면: 운동 중 그림의 시계는 SC.figSync로 맞춤'); }
+    // v7.1: 화면은 세트 시계를 SC.setClock으로 돌린다. 카메라가 이끌지 않을 때(kind null)는 SC.figSync 그대로다 (카메라 없는 운동은 달라지지 않는다)
+    ok(/P\.at = SC\.setClock\(P\.at \|\| 0, dt, P\.gk, P\.hold, \(P\.total - P\.left\) \* 1000\);/.test(an) && !/P\.at < base/.test(an), '화면: 운동 중 그림의 시계는 SC.setClock으로 (남은 시간에 맞추기는 그 안의 SC.figSync)');
+    ok([[0, 16, 0], [6000, 16, 7000], [6990, 500, 7000], [3000, 16, 7000], [9000, 16, 7000], [7000, 1000, 7000]].every(([at, dt, base]) => [false, true].every(hold => SC.setClock(at, dt, null, hold, base) === f(at + dt, base) && SC.setClock(at, dt, undefined, hold, base) === f(at + dt, base))), '세트 시계: 카메라가 이끌지 않으면 언제나 지금까지와 같은 값 (SC.figSync)'); }
   // 난이도 설명 줄의 휴식은 지금 루틴의 값
   ok(/const restText = r => \{ const v = r\.steps\.filter\(h => h\.sets > 1\)\.map\(h => SC\.restIn\(h, r\.level\)\)/.test(code) && /LEVELS\[lv\]\.desc\.replace\(\/휴식 \\d\+초\/, rt\)/.test(code) && LV3.every(lv => /휴식 \d+초/.test(SC.LEVELS[lv].desc)), "난이도 설명 줄의 '휴식 N초'는 추천된 루틴의 세트 사이 휴식으로 바꿔 적음");
 }
@@ -757,6 +767,680 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     ok(!lies.length, `${min}분 ${lv}: '시간을 줄였어요·늘렸어요'는 실제로 달라진 동작에만 (어긋난 것 ${lies.length}: ${lies[0] || ''})`);
   }
   ok(simple({ minutes: 30, prog: { bridge: 0.6 } }).rest === 15 && simple({ minutes: 30, level: 'normal', prog: { bridge: 0.6, hipIR: 0.6, ppt: 0.6, wallSit: 0.6, hipFlexor: 0.9 } }).rest > 10, '한두 동작만 힘들면 그 동작의 몫만 줄이고 쉬는 시간은 그대로, 묶음의 평균 배율이 0.85 이하일 때만 더 쉰다');
+}
+// 31) v7.1 카메라 모드: 바른 동작일 때만 진행 (SC.gate · SC.gateStep · SC.stallCue · SC.setCredit · SC.setClock)
+{
+  const G = SC.GATE, on = { cam: true, state: 'on', file: false, age: 30, phase: 'work' };
+  const fbOk = { ok: true, good: true, errs: [], idle: null, msg: '좋아요! 그대로', view: 'side' };
+  const lost = { ...fbOk, good: false, msg: '무릎을 굽혀 앉아요' }, sag = { ...fbOk, good: false, errs: ['엉덩이가 처졌어요 · 골반을 말아요'], msg: '엉덩이가 처졌어요 · 골반을 말아요' };
+  const away = { ok: false, good: false, errs: [], view: 'none', msg: '온몸이 화면에 들어오게 2~3m 떨어져 주세요' }, turned = { ok: false, good: false, errs: [], view: 'front', msg: '몸 옆면이 카메라를 향하게 돌아서 주세요' };
+  // 카메라가 이끄는 때: 카메라로 시작했고, 켜져 있고, 영상이 들어오고, 운동 중일 때만
+  ok(SC.gateKind({ ...on, rep: false }) === 'time' && SC.gateKind({ ...on, rep: true, target: 6 }) === 'reps' && SC.gateKind({ ...on, rep: true, target: 0 }) === 'time' && SC.gateKind({ ...on, rep: true, target: null }) === 'time', '카메라가 이끄는 세트: 반복 운동은 reps(목표가 있을 때), 그 밖에는 time');
+  const dead = [['카메라 없이 시작', { cam: false }], ['권한 없음', { state: 'denied' }], ['시작 실패', { state: 'error' }], ['끔', { state: 'off' }], ['준비 중', { state: 'loading' }], ['멈춤(stalled)', { state: 'stalled' }], ['영상이 5초 넘게 끊김', { age: G.DEAD + 1 }], ['영상 파일 연습', { file: true }]];
+  ok(dead.every(([, d]) => SC.gateKind({ ...on, rep: true, target: 6, ...d }) === null && SC.gateKind({ ...on, rep: false, ...d }) === null), '죽은 카메라(' + dead.map(d => d[0]).join(' · ') + ')는 이끌지 않는다 → 시간대로');
+  ok(dead.every(([, d]) => { const g = SC.gate({ ...on, rep: false, fb: lost, ...d }); return g.kind === null && g.go === true && g.done === false; }) && SC.gate(null).go === true && SC.gate({}).kind === null, '이끌지 않을 때의 판정은 늘 "간다"(go) — 자세가 틀려도, 영상이 없어도 (v7.0과 같다)');
+  ok(['prep', 'switch', 'rest', 'rate', 'done'].every(ph => SC.gateKind({ ...on, phase: ph, rep: false }) === null), '준비 · 반대쪽 준비 · 휴식 · 평가에는 이끌지 않는다 (운동 중에만)');
+  ok(G.DEAD === 5000 && SC.gateKind({ ...on, age: 5000, rep: false }) === 'time' && SC.gateKind({ ...on, age: 5001, rep: false }) === null, '영상이 끊긴 것으로 보는 시간은 지금까지의 5초 그대로');
+  ok(SC.gateKind({ ...on, age: Infinity, rep: false }) === null && SC.gate({ ...on, age: Infinity, rep: true, target: 6, reps: 0, fb: null }).go === true, '카메라를 켠 뒤 아직 한 장도 오지 않았으면(age Infinity) 이끌지 않는다: 켜지기만 하고 영상이 없는 카메라에 서지 않는다');
+  // 시간 세트(B1): 인정되는 중(fb.good)일 때만 간다
+  let g = SC.gate({ ...on, rep: false, fb: fbOk }); ok(g.kind === 'time' && g.go && g.why === '' && g.msg === '', '버티기: 인정되는 중이면 간다');
+  g = SC.gate({ ...on, rep: false, fb: lost }); ok(!g.go && g.why === 'pose' && g.msg === lost.msg, '버티기: 자세가 풀리면 서고, 할 일은 코치의 문구 그대로 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: sag }); ok(!g.go && g.why === 'form' && /골반/.test(g.msg), '버티기: 자세 오류(처진 플랭크)면 선다 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, good: false, idle: 'move', msg: '동작을 시작해요' } }); ok(!g.go && g.why === 'idle', '움직임을 보는 시간 운동: 움직이지 않으면 선다');
+  g = SC.gate({ ...on, rep: false, fb: away }); ok(!g.go && g.why === 'none', '몸이 안 보이면 선다');
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, lead: true } }); ok(g.go && !g.undo && g.why === '' && g.msg === '', "움직임을 보는 시간 운동의 세트 첫머리(lead): 인정되는 동안은 간다 — 그림 · 템포 칩 · 세는 말이 '시작'과 함께 출발한다");
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, lead: false } }); ok(g.go && !g.undo, '첫 움직임이 보인 뒤에도 그대로 간다');
+  g = SC.gate({ ...on, rep: false, fb: { ...fbOk, good: false, lead: true, idle: 'move', msg: '동작을 시작해요' } }); ok(!g.go && g.undo === true && g.why === 'idle' && g.msg === '동작을 시작해요', '첫머리가 다 가도록 움직임이 없었으면(인정이 풀렸는데 아직 lead) 거기까지 간 것을 무른다(undo) → ' + g.msg);
+  ok(SC.gate({ ...on, rep: false, fb: { ...away, lead: true } }).undo === true && SC.gate({ ...on, rep: false, fb: lost }).undo === false && SC.gate({ ...on, rep: false, fb: { ...fbOk, good: false, lead: false, idle: 'move' } }).undo === false && SC.gate({ ...on, rep: true, target: 6, reps: 0, fb: { ...fbOk, good: false, lead: true } }).undo === false && SC.gate({ ...on, state: 'off', rep: false, fb: { ...lost, lead: true } }).undo === false && SC.gate({ ...on, rep: false, fb: null }).undo === false,
+    '무르는 것은 움직임을 보는 시간 세트의 첫머리뿐: 첫 움직임을 본 뒤에 멈춘 것 · 버티기 · 반복 세트 · 꺼진 카메라 · 영상이 없는 때에는 무르지 않는다');
+  g = SC.gate({ ...on, rep: true, target: 6, reps: 0, fb: { ...fbOk, lead: true } }); ok(g.go, '반복 세트는 lead와 상관없다');
+  g = SC.gate({ ...on, rep: false, fb: turned }); ok(!g.go && g.why === 'view' && /옆면/.test(g.msg), '방향이 다르면 선다 → ' + g.msg);
+  g = SC.gate({ ...on, rep: false, fb: { ...away, good: true } }); ok(g.go, '잠깐 가려진 프레임: 추적기가 이어 주는 동안(good)은 그대로 간다');
+  ok([null, undefined, { wait: true, msg: '준비 중' }, { note: true, msg: '알림', errs: ['x'], ok: false }].every(fb => { const q = SC.gate({ ...on, rep: false, fb }); return q.kind === 'time' && !q.go && q.why === 'cam' && q.msg === ''; }), '아직 결과가 없으면(첫 영상 전 · 알림) 서 있되 알릴 말은 없다');
+  g = SC.gate({ ...on, age: G.STALE + 1, rep: false, fb: fbOk }); ok(!g.go && g.why === 'cam', '영상이 1.5초 넘게 끊기면 묵은 판정으로 가지 않는다 (5초를 넘으면 시간대로)');
+  // 반복 세트(B2): 목표를 채워야 끝난다
+  const R = { ...on, rep: true, target: 6 };
+  g = SC.gate({ ...R, reps: 0, fb: { ...fbOk, good: true } }); ok(g.kind === 'reps' && g.go && !g.done, '반복: 하는 중이면 메트로놈은 간다, 아직 끝나지 않음');
+  ok(!SC.gate({ ...R, reps: 5, fb: fbOk }).done && SC.gate({ ...R, reps: 6, fb: fbOk }).done && SC.gate({ ...R, reps: 7, fb: fbOk }).done && SC.gate({ ...R, reps: 6, fb: null }).done, '반복: 인정된 횟수가 목표에 닿으면 끝 (5/6 아님 · 6/6 · 그 순간 영상이 없어도)');
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: null } }); ok(g.go, '반복: 준비에서 막 넘어온 프레임(good null)은 서 있는 것이 아니다');
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: false, idle: 'move', msg: '동작을 시작해요' } }); ok(!g.go && g.why === 'idle' && g.msg === '동작을 시작해요', '반복: 동작을 하지 않으면 선 것으로 본다 → ' + g.msg);
+  g = SC.gate({ ...R, reps: 2, fb: { ...fbOk, good: false, idle: 'pose', msg: '무릎을 세우고 누워 엉덩이를 내려요' } }); ok(!g.go && g.why === 'idle', '반복: 그 운동 자세가 아니면 선 것으로 본다');
+  g = SC.gate({ ...R, reps: 2, fb: turned }); ok(!g.go && g.why === 'view', '반복: 방향이 다르면 선 것으로 본다');
+  // 알림(B3)
+  const cue = (kind, stall, dry = stall, why = 'pose', auto = false) => SC.stallCue({ kind, stall, dry, why, auto });
+  const times = (kind, n = 100) => { const t = [], o = []; for (let i = 1; i <= n; i++) { const c = cue(kind, i); if (c === 'tell') t.push(i); if (c === 'out') o.push(i); } return { t, o }; };
+  { const a = times('time'), b = times('reps');
+    ok(a.t[0] === 3 && b.t[0] === 2, '서 있다고 처음 알리는 때: 버티기 3초째(자세로 들어가는 중일 수 있다) · 반복 2초째 → ' + a.t[0] + ' · ' + b.t[0]);
+    ok(a.t.every((x, i) => !i || x - a.t[i - 1] >= G.EVERY) && b.t.every((x, i) => !i || x - b.t[i - 1] >= G.EVERY) && a.t.length >= 10, '그 뒤로는 8초마다만 (잔소리가 되지 않게): ' + a.t.slice(0, 6).join(', '));
+    ok(String(a.o) === '30,60,90' && String(b.o) === '30,60,90', '30초 동안 아무것도 인정되지 않으면, 그 뒤 30초마다 빠져나갈 길: ' + a.o.join(', ')); }
+  ok(cue('time', 59) === null && cue('time', 60) === 'out' && cue('reps', 58) === 'tell' && cue('time', 27) === 'tell' && cue('time', 59, 20) === 'tell' && cue('time', 11, 29) === null && cue('time', 11, 28) === 'tell' && cue('reps', 10, 59) === null, '빠져나갈 길을 알리기 바로 앞 1초에는 할 일을 알리지 않는다 (그 말이 한두 마디 만에 끊기지 않게)');
+  ok(/Voice\.say\(SC\.spoken\('잘 안 되면 화면의 완료를 누르거나 카메라를 꺼 주세요'\), 1, 1500\);/.test(require('fs').readFileSync(D + '/app.js', 'utf8')), '화면: 빠져나갈 길은 막 하던 안내가 곧(1.5초 안에) 끝나면 그 뒤에 말한다');
+  ok(cue('time', 0, 0) === null && cue('time', 1) === null && cue('time', 2) === null && cue('reps', 1) === null && cue(null, 3) === null, '금방 다시 움직이면(1~2초) 알리지 않는다');
+  ok(cue('time', 3, 3, 'cam') === null && cue('time', 30, 30, 'cam') === null, '영상이 잠깐 끊긴 것은 알리지 않는다');
+  ok(cue('time', 3, 3, 'none', true) === null && cue('time', 3, 3, 'none', false) === 'tell', '몸이 화면 밖: 자동 일시정지가 맡을 때는 알리지 않고, 한 번도 인식되지 않은 채 시작했으면 알린다');
+  ok(cue('reps', 0, 30, '') === 'out' && cue('reps', 0, 29, '') === null, '반복: 움직이고는 있어도 30초째 한 번도 인정되지 않으면 빠져나갈 길을 알린다');
+  // 세트 시계와 남은 시간 (시간 세트): 인정되는 프레임에만 시계가 가고, 시계가 1초를 채울 때마다 남은 시간이 1초 준다
+  ok(SC.setClock(5000, 16, 'time', true, 5000) === 5000 && SC.setClock(5000, 16, 'time', true, 9000) === 5000, '세트 시계: 시간 세트가 서 있는 동안(hold)은 그 자리에 선다');
+  ok(SC.setClock(5000, 16, 'time', false, 5000) === 5016 && SC.setClock(1000, 16, 'time', false, 9000) === 1016 && SC.setClock(9000, 16, 'time', false, 1000) === 9016, '세트 시계: 인정되는 프레임에는 그만큼만 간다 — 남은 시간에 맞춰 건너뛰지 않는다 (남은 시간이 이 시계에서 나온다)');
+  ok(SC.setClock(60000, 16, 'reps', false, 45000) === 60016 && SC.setClock(60000, 16, 'reps', true, 0) === 60016, '세트 시계: 반복 세트는 남은 시간과 상관없이 계속 간다 (메트로놈)');
+  ok(SC.creditDue(0, 30, 30) === 0 && SC.creditDue(999, 30, 30) === 0 && SC.creditDue(1000, 30, 30) === 1 && SC.creditDue(1400, 30, 29) === 0 && SC.creditDue(2000, 30, 29) === 1, '남은 시간: 세트 시계가 1초의 경계를 넘는 순간에 1초 준다');
+  ok(SC.creditDue(7300, 30, 27) === 4 && SC.creditDue(99000, 30, 2) === 2 && SC.creditDue(5000, 30, 0) === 0 && SC.creditDue(3000, 30, 20) === 0, '프레임이 끊겨 시계가 몇 초를 한꺼번에 넘으면 그만큼 한꺼번에, 남은 시간보다 많이 빼지는 않고, 시계가 뒤처져 있으면 0');
+  // 한 세트를 프레임 단위로 돌려 본다 (앱의 animate + tick과 같은 차례): good(ms) = 그 순간 인정되는가
+  const T = k => ({ kind: 'time', go: k, done: false, why: k ? '' : 'pose', msg: k ? '' : 'x' });
+  const runSet = (sec, good, max = 200) => {
+    let at = 0, left = sec, cs = 0, act = 0, s = { left: sec, dry: 0, stall: 0, told: false }, seen = 0, jumps = 0; const r = { took: null, cues: [], chirps: 0, ticks: [] };
+    for (let f = 1; f <= max * 60 && r.took == null; f++) {
+      const ms = f * 1000 / 60, g = T(good(ms)), b = at;
+      at = SC.setClock(at, 1000 / 60, 'time', !g.go, (sec - left) * 1000); if (at < b || at - b > 17) jumps++;
+      for (let k = SC.creditDue(at, sec, left); k > 0; k--) { left--; cs++; act++; r.ticks.push(+(ms / 1000).toFixed(2)); if (left <= 0) r.took = +(ms / 1000).toFixed(2); }
+      if (f % 60 === 0 && r.took == null) { const n = SC.gateStep({ ...s, left }, g, { credited: cs > seen, auto: false }); seen = cs; if (n.cue) r.cues.push(n.cue + '@' + f / 60); if (n.chirp) r.chirps++; s = n; }
+    }
+    return Object.assign(r, { at, left, cs, act, jumps, told: s.told, stall: s.stall });
+  };
+  { const r = runSet(30, () => true);
+    ok(r.took === 30 && r.cs === 30 && r.act === 30 && !r.cues.length && r.jumps === 0 && String(r.ticks.slice(0, 3)) === '1,2,3', `바르게 버티는 사람: 30초 세트가 ${r.took}초에 끝난다 (인정 30초 · 운동 시간 30초 · 알림 없음), 남은 시간은 시계의 1 · 2 · 3초에 준다`); }
+  { const r = runSet(30, () => false);
+    ok(r.took == null && r.left === 30 && r.cs === 0 && r.act === 0 && r.at === 0 && r.told, '가만히 있는 사람: 200초가 지나도 남은 시간 30초 그대로, 세트 시계 0, 인정 0초, 운동 시간 0초, 끝나지 않음');
+    ok(r.cues[0] === 'tell@3' && r.cues[1] === 'tell@11' && r.cues.includes('out@30') && r.cues.includes('out@60') && r.cues.filter(c => /^out/.test(c)).length === 6, '그동안의 알림: ' + r.cues.slice(0, 6).join(' ')); }
+  { const r = runSet(30, ms => ms >= 1300 && !(ms >= 10400 && ms < 16400)); // 1.3초에 자세를 잡고, 중간에 6초 풀었다 다시
+    ok(Math.abs(r.took - 37.3) < 0.1 && r.cs === 30 && r.act === 30 && r.jumps === 0 && r.chirps === 1 && r.cues.join() === 'tell@13', `늦게 들어가고(1.3초) 중간에 6초 풀었다 잡은 사람: ${r.took}초에 끝남(30 + 1.3 + 6), 인정 ${r.cs}초, 운동 시간 ${r.act}초, 알림 ${r.cues}, 다시 움직일 때 높은 소리 ${r.chirps}번, 시계는 한 번도 건너뛰지 않음`);
+    ok(Math.abs(r.ticks[0] - 2.3) < 0.05 && Math.abs(r.ticks[1] - r.ticks[0] - 1) < 0.02 && r.ticks[29] === r.took, '남은 시간은 인정된 시계가 1초를 채우는 순간마다 준다 (자세를 잡은 1.3초 + 1초 = 2.3초에 처음): ' + r.ticks.slice(0, 3).join(', ')); }
+  { const r = runSet(20, ms => Math.floor(ms / 500) % 2 === 0); ok(Math.abs(r.took - 39.5) < 0.6 && r.cs === 20 && r.act === 20, `절반의 시간만 인정되면(0.5초씩 깜빡임) 두 배 걸린다: ${r.took}초 — 인정된 시간이 그대로 남은 시간이 된다`); }
+  // 1초 눈금의 셈 (서 있는 시간과 알림)
+  const s0 = { left: 30, dry: 0, stall: 0, told: false };
+  let n = SC.gateStep(s0, T(true), { credited: true }); ok(n.left === 30 && n.stall === 0 && n.dry === 0 && !n.end && n.cue === null && !n.chirp, '시간 세트의 1초 눈금: 남은 시간은 건드리지 않는다(시계가 줄인다), 세트의 끝도 여기서 정하지 않는다');
+  n = SC.gateStep(s0, T(false), { credited: false }); ok(n.left === 30 && n.stall === 1 && n.dry === 1 && !n.end, '인정되지 않은 1초: 서 있은 초 +1');
+  n = SC.gateStep({ ...s0, stall: 5, dry: 5, told: true }, T(true), { credited: true }); ok(n.chirp && !n.told && n.stall === 0 && n.dry === 0, '알린 뒤 다시 인정되면 높은 소리, 알림 표시는 거둔다');
+  n = SC.gateStep({ ...s0, stall: 1, dry: 1, told: false }, T(true), { credited: true }); ok(!n.chirp, '알리기 전에 다시 인정되면(금방 잡은 자세) 소리 없이 이어 간다');
+  const Rg = (go, done, why = go ? '' : 'idle') => ({ kind: 'reps', go, done, why, msg: '' });
+  n = SC.gateStep({ ...s0, left: 30 }, Rg(true, false), { credited: false }); ok(n.left === 29 && n.dry === 1 && n.stall === 0 && !n.end, '반복 세트의 1초: 시간은 메트로놈으로만 흐른다');
+  n = SC.gateStep({ ...s0, left: 0, dry: 12 }, Rg(true, false), { credited: true }); ok(n.left === 0 && !n.end && n.dry === 0, '반복 세트: 시간이 다 돼도(남은 0초) 목표를 채우기 전에는 끝나지 않는다. 반복이 인정되면 dry는 0으로');
+  n = SC.gateStep({ ...s0, left: 12 }, Rg(true, true), { credited: true }); ok(n.end && n.cue === null, '반복 세트: 목표를 채우면 남은 시간과 상관없이 끝');
+  { let s = { ...s0 }, cues = []; for (let i = 0; i < 100; i++) { const q = SC.gateStep(s, Rg(false, false), { credited: false }); if (q.cue) cues.push(q.cue + '@' + (i + 1)); s = q; }
+    ok(!s.end && s.left === 0 && cues[0] === 'tell@2' && cues[1] === 'tell@10' && cues.includes('out@30') && cues.includes('out@90'), '반복 세트에서 가만히 있는 사람: 끝나지 않고, 알림 ' + cues.slice(0, 5).join(' ')); }
+  // 대체로 인정되는 사람(v7.1 재확인): 인정이 눈금에서 잠깐 끊겼다 이어지기를 되풀이해도(서 있음 → 가는 장면 → 서 있음 → 인정된 1초) 서 있은 초가 쌓이지 않고 알림이 없다.
+  //   '통째로 인정된 1초가 있어야 0으로 돌아간다'로 바꾸면 여기서 1, 2, 3으로 쌓여 바르게 움직이는 사람이 '동작을 시작해요'를 듣는다(바꿔 보았다가 되돌린 까닭. session.js gateStep의 주석)
+  { let s = { ...s0 }; const seq = [], cues = []; for (let i = 0; i < 40; i++) { const k = i % 4, q = SC.gateStep(s, T(k === 1 || k === 3), { credited: k === 3 }); seq.push(q.stall); if (q.cue) cues.push(q.cue + '@' + (i + 1)); s = q; }
+    ok(seq.slice(0, 8).join() === '1,0,1,0,1,0,1,0' && !cues.length, `인정이 2초마다 한 눈금씩 끊기는 사람: 서 있은 초 ${seq.slice(0, 4).join(' · ')} …, 알림 없음`);
+    const c = SC.gateStep({ ...s0, stall: 5, dry: 5, told: true }, T(true), { credited: false });
+    ok(c.stall === 0 && c.chirp && !c.told, '서 있다가 다시 가는 사람: 가는 장면이 걸린 첫 눈금에 높은 소리(1초를 더 기다리지 않는다)'); }
+  // 인정 시간
+  ok(SC.setCredit({ rep: false, sec: 30, cs: 30 }) === 30 && SC.setCredit({ rep: false, sec: 30, cs: 12 }) === 12 && SC.setCredit({ rep: false, sec: 30, cs: 45 }) === 30 && SC.setCredit({ rep: false, sec: 30, cs: 0 }) === 0 && SC.setCredit({ rep: false, sec: 30 }) === 0, '세트의 인정 시간(시간 세트): 인정된 초, 세트 시간을 넘지 않음');
+  ok(SC.setCredit({ rep: true, sec: 45, reps: 6, target: 6 }) === 45 && SC.setCredit({ rep: true, sec: 45, reps: 3, target: 6 }) === 22.5 && SC.setCredit({ rep: true, sec: 45, reps: 9, target: 6 }) === 45 && SC.setCredit({ rep: true, sec: 45, reps: 0, target: 6 }) === 0, '세트의 인정 시간(반복 세트): 세트 시간 × 인정된 반복 ÷ 목표, 목표를 채우면 전부, 넘겨도 세트 시간까지');
+  ok(SC.setCredit({ rep: true, sec: 45, reps: 3, target: 0, cs: 7 }) === 7, '목표가 없는 반복 운동은 시간 세트처럼');
+  { const holes = [{ id: 'plank', sets: 2, sec: 30, d: 0, v: SC.setCredit({ rep: false, sec: 30, cs: 30 }) * 2 }, { id: 'bridge', sets: 1, sec: 45, d: 0, v: SC.setCredit({ rep: true, sec: 45, reps: 6, target: 6 }) }];
+    ok(SC.camRate(holes) === 1 && SC.camRate([{ ...holes[0], v: 999 }]) === 1 && SC.camRate([{ ...holes[0], v: 0 }, holes[1]]) < 0.5, '다 인정된 운동의 인정 비율은 1, 무엇을 넣어도 1을 넘지 않는다'); }
+  // 마지막 세트의 안내
+  ok(SC.repHintAt(6) === 2 && SC.repHintAt(3) === 2 && SC.repHintAt(2) === 1 && SC.repHintAt(1) === 1 && SC.hintHead(2) === '두 번 남았어요' && SC.hintHead(1) === '한 번 남았어요' && SC.hintHead() === '' && SC.hintHead(0) === '' && !/\d/.test(SC.hintHead(1) + SC.hintHead(2)), "마지막 세트의 안내: 카메라가 이끄는 반복 세트만 짧게 '두 번 남았어요'(목표가 2회 이하면 '한 번'). 그 밖의 세트는 말하지 않는다(세는 말이 '마지막' · '십 초'를 알려 준다)");
+  ok(SC.nextSay('글루트 브릿지', '옆모습') === '수고했어요. 다음은 글루트 브릿지, 옆모습이에요. 힘들었으면 화면에서 골라 주세요' && SC.nextSay('플랭크') === '수고했어요. 다음은 플랭크. 힘들었으면 화면에서 골라 주세요' && SC.nextSay('') === '수고했어요. 마지막 운동이었어요. 힘들었으면 화면에서 골라 주세요' && !/\d/.test(SC.nextSay('a', 'b')), '운동 하나를 마쳤을 때: 다음 운동을 여기서 알린다 (카메라 모드면 어느 쪽을 보일지도). 세트 안에서 길게 말해 세는 말을 덮지 않는다');
+  ok(/function hintNext\(k\) \{\s*P\.hinted = true;\s*if \(k\) say\(SC\.hintHead\(k\)\);\s*updNext\(\);\s*\}/.test(require('fs').readFileSync(D + '/app.js', 'utf8')) && !/남았어요\. 다음은/.test(require('fs').readFileSync(D + '/app.js', 'utf8')), "화면: 마지막 세트의 안내는 다음 운동 카드를 켜고, 말은 남은 횟수(k)가 있을 때만 — '10초 남았어요. 다음은 …'은 더 말하지 않는다");
+  // 화면은 판정을 적용하기만 한다 (app.js의 글자만 본다)
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const tk = code.slice(code.indexOf('function tick('), code.indexOf('function waitNudge(')), gt = code.slice(code.indexOf('function gatedTick('), code.indexOf('function tick('));
+  ok(/const g = gateNow\(\);\s*P\.gk = g\.kind;\s*if \(g\.kind\) return gatedTick\(g\);/.test(tk) && /const gateIn = \(\) => \(\{ cam: P\.camMode, state: P\.camState, file: P\.camFile, age: P\.fbAt \? Date\.now\(\) - P\.fbAt : Infinity,/.test(code) && /SC\.gate\(\{ \.\.\.gateIn\(\), reps: P\.cr, fb: P\.fb \}\)/.test(code), '화면: 1초마다 SC.gate에 묻고, 카메라가 이끌 때만 gatedTick으로 간다');
+  ok(/SC\.gateStep\(\{ left: P\.left, dry: P\.dry, stall: P\.stall, told: P\.told \}, g,/.test(gt) && /if \(n\.end\) return advance\(\);/.test(gt) && !/P\.left--/.test(gt) && !/P\.act\+\+/.test(gt), '화면: 카메라가 이끄는 1초 눈금은 SC.gateStep의 결과 그대로 (남은 시간도 운동 시간도 여기서 세지 않는다)');
+  const an2 = code.slice(code.indexOf('function animate('), code.indexOf('function figSvg(')), cs2 = code.slice(code.indexOf('function creditSec('), code.indexOf('function unstall('));
+  ok(/if \(P\.camMode\) gateFrame\(\);\s*P\.at = SC\.setClock\(/.test(an2) && /if \(P\.gk === 'time'\) for \(let k = SC\.creditDue\(P\.at, P\.total, P\.left\); k > 0 && P\.phase === 'work'; k--\) creditSec\(\);/.test(an2), '화면: 프레임마다 판정(gateFrame)을 보고 세트 시계를 돌리고, 시간 세트는 시계가 채운 초만큼만 남은 시간을 줄인다');
+  ok(/P\.left--; P\.cs\+\+; P\.act\+\+;\s*if \(P\.left <= 0\) return advance\(\);/.test(cs2) && /const g = gateNow\(\), hold = g\.kind === 'time' && !g\.go/.test(code), '화면: 인정된 1초만 남은 시간 · 인정 시간 · 운동 시간에 든다 (서 있던 시간은 어디에도 들지 않는다)');
+  ok(/P\.tk\+\+; P\.act\+\+; P\.left--;/.test(tk), '화면: 카메라가 이끌지 않는 1초는 지금까지와 같다 (시간대로)');
+  ok(/if \(P\.phase === 'work'\) \{ P\.vdone \+= setCred\(\);/.test(code) && /vt: Math\.min\(planSec\(cur\(\)\), P\.vdone\)/.test(code), '화면: 세트가 끝날 때(시간이 다 됨 · 목표를 채움 · 완료) 그 세트의 인정 시간을 더해 기록한다');
+  ok(/잘 안 되면 화면의 완료를 누르거나 카메라를 꺼 주세요/.test(code), '오래 서 있을 때 빠져나갈 길을 말해 준다');
+  ok(/function animWake\(\) \{ if \(performance\.now\(\) - lastTs > 1500\) \{ cancelAnimationFrame\(animRaf\); animOn = true; animRaf = requestAnimationFrame\(animate\); \} \}/.test(code) && /P\.tk\+\+;\s*animWake\(\);/.test(gt) && (code.match(/requestAnimationFrame\(animate\)/g) || []).length === 3 && (code.match(/animRaf = requestAnimationFrame\(animate\)/g) || []).length === 3, '화면: 세트 시계를 돌리는 그림 루프가 멈춰 있으면 1초 눈금에서 다시 건다 (루프는 언제나 한 줄기: 건 것을 지우고 다시 건다)');
+}
+
+// 32) v7.1 소리로 세기: 세트 동안 말할 것의 시간표 (SC.cueOf · SC.cueWords · SC.cueTick · SC.cueOn). 시간표는 세트 시계 위에 놓인다: 그림 · 템포 칩과 같은 시계
+{
+  const C = SC.CUE, list = (o, to) => SC.cueWords(o, -1, to == null ? o.sec * 1000 : to), txt = ws => ws.map(w => w.text).join('|');
+  // 한글 수
+  ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 34, 99].map(SC.numKo).join() === '하나,둘,셋,넷,다섯,여섯,일곱,여덟,아홉,열,열하나,열둘,스물,스물하나,서른넷,아흔아홉', '세는 말: 하나 · 둘 · … · 열하나 · 스물 · 서른넷');
+  ok([2, 3, 4, 5, 10, 11, 12, 14, 15, 20, 21, 22].map(SC.ordKo).join() === '두 번째,세 번째,네 번째,다섯 번째,열 번째,열한 번째,열두 번째,열네 번째,열다섯 번째,스무 번째,스물한 번째,스물두 번째', '차례: 두 번째 · 세 번째 · … · 열한 번째 · 스무 번째');
+  ok([1, 2, 3, 4, 5, 6, 10, 11, 20].map(SC.repWord).join() === '한 번,두 번,세 번,네 번,다섯 번,여섯 번,열 번,열한 번,스무 번', '카메라가 인정한 횟수: 한 번 · 두 번 · … (세는 말 둘 · 셋과 헷갈리지 않게 번을 붙인다)');
+  ok([5, 10, 15, 20, 25, 30, 45, 60, 75].map(SC.sinoKo).join() === '오,십,십오,이십,이십오,삼십,사십오,육십,칠십오', '초: 오 · 십 · 십오 · … · 칠십오');
+  ok([0, -1, 100, 1.5, NaN, '2', null].every(n => SC.numKo(n) === '' && SC.ordKo(n) === '' && SC.repWord(n) === '' && SC.sinoKo(n) === ''), '수가 아니거나 1~99 밖이면 빈 말 (엉뚱한 말을 하지 않는다)');
+  ok(SC.sayMs('둘', 1.1) < 450 && SC.sayMs('올리기', 1.1) < 800 && SC.sayMs('두 번째, 올리기', 1.1) > SC.sayMs('올리기', 1.1) + 500 && SC.sayMs('둘', 1) > SC.sayMs('둘', 1.1) && SC.sayMs('', 1) > 0, `말하는 데 걸리는 시간의 어림: 둘 ${SC.sayMs('둘', 1.1)}ms · 올리기 ${SC.sayMs('올리기', 1.1)}ms · 두 번째, 올리기 ${SC.sayMs('두 번째, 올리기', 1.1)}ms`);
+  // 템포 칩과 같은 셈 (app.js updTempo): 그 순간 칩이 보여 주는 구간 이름
+  const chip = (tp, mv, ms) => { const [a, b, c, d] = tp, T = a + b + c + d, lead = d * 0.75, u = (ms / 1000) % T, e1 = lead + a, e2 = e1 + b, e3 = e2 + c; return u < lead ? (d >= 1 ? '멈춤' : mv[0]) : u < e1 ? mv[0] : u < e2 ? '멈춤' : u < e3 ? mv[1] : d >= 1 ? '멈춤' : mv[0]; };
+  // 모든 템포 운동 × 난이도 × 세트 시간(15~75초)
+  const bad = { open: [], hangul: [], order: [], gap: [], name: [], count: [], go: [], ord: [], last: [], rn: [], end: [], frames: [], split: [], lost: [], cnt: [], fin: [] };
+  const note = (k, id, lv, sec, m) => { if (bad[k].length < 3) bad[k].push(`${id}@${lv} ${sec}초 ${m}`); };
+  let sets = 0, words = 0, more = 0, fins = 0; const shapes = new Set();
+  for (const id in EX) for (const lv of SC.LEVEL_KEYS) {
+    const x = SC.exAt(id, lv); if (!x.tp) continue;
+    shapes.add(JSON.stringify(x.tp) + x.mv.join() + x.per);
+    for (let sec = 15; sec <= 75; sec += 5) {
+      const o = SC.cueOf(id, lv, sec), ws = list(o), [a, b, c, d] = o.tp.map(v => v * 1000), T = a + b + c + d, L = d * 0.75, per = o.per, end = sec * 1000;
+      const startOf = r => Math.floor((r - 1) / per) * T + L + ((r - 1) % per ? a + b : 0), goOf = r => ((r - 1) % per ? c : a);
+      sets++; words += ws.length;
+      if (!(ws.length && ws[0].open && ws[0].at === 0 && /^시작/.test(ws[0].text) && ws.filter(w => w.open).length === 1)) note('open', id, lv, sec, ws[0] && ws[0].text);
+      for (const w of ws) if (!/^[가-힣]+( [가-힣]+)*(, [가-힣]+( [가-힣]+)*)?$/.test(w.text)) note('hangul', id, lv, sec, w.text);
+      for (let i = 1; i < ws.length; i++) {
+        if (!(ws[i].at > ws[i - 1].at)) note('order', id, lv, sec, ws[i].text);
+        if (ws[i].at - ws[i - 1].at < SC.sayMs(ws[i - 1].text, C.RATE) - (i === 1 ? 200 : 0)) note('gap', id, lv, sec, `${ws[i - 1].text} → ${ws[i].text} ${Math.round(ws[i].at - ws[i - 1].at)}ms`);
+      }
+      // 구간 이름은 그 구간이 시작되는 때에, 칩과 같은 이름으로. 세는 말은 그 구간 안에서, 뒤로 0.4초 넘게 남을 때만
+      let ph = null;
+      for (const w of ws) {
+        if (w.count) { if (!ph || w.at !== ph.at + (w.count - 1) * 1000 || chip(o.tp, o.mv, w.at + 1) !== ph.name || chip(o.tp, o.mv, w.at + C.KEEP - 1) !== ph.name) note('count', id, lv, sec, `${w.text}@${w.at}`); continue; }
+        if (w.open && !w.go) continue;
+        if (w.fin) { ph = null; continue; } // "여기까지": 구간 이름이 아니다 (아래에서 따로 본다)
+        const at = w.go ? startOf(w.r) : w.at; ph = { at, name: w.name };
+        if (chip(o.tp, o.mv, at + 1) !== w.name) note('name', id, lv, sec, `${w.text}@${w.at} 칩 ${chip(o.tp, o.mv, at + 1)}`);
+        if (w.go && !w.open && !(w.at <= at && (w.lead ? w.at >= at - w.lead - 1 && w.at + w.lead - at <= 600 : w.at === at))) note('go', id, lv, sec, `${w.text}@${w.at} 시작 ${at}`);
+      }
+      // 차례: 첫 반복은 '시작'이 대신하고, 그 뒤로 두 번째 · 세 번째 … 마지막. 부르는 마지막 반복은 목표 횟수이거나, 세트 시간이 남으면 한 번 더
+      const gos = ws.filter(w => w.go), m = gos.length, n = SC.repsIn(id, lv, sec);
+      if (!(gos.every((w, i) => w.r === i + 1) && m === n)) note('ord', id, lv, sec, `부른 반복 ${m} · 목표 ${n} · 남는 시간 ${end - startOf(n + 1)}`);
+      if (end - startOf(n + 1) >= goOf(n + 1) + 1000) more++; // 그림이 한 번 더 가기 시작하는 세트 (가는 구간 + 1초가 들어간다)
+      if (ws.some(w => w.at >= startOf(n + 1) - 50 && !w.open && !w.fin)) note('ord', id, lv, sec, '목표를 채운 뒤에도 말함');
+      // "여기까지": 부르는 마지막 반복이 끝나는 때(한 바퀴에 한 번 세는 동작은 돌아오기가 끝날 때, 두 번 세는 동작은 넘긴 뒤의 멈춤이 끝날 때)에 한 번, 세트가 2초 넘게 남았을 때만. 그 뒤로는 아무 말도 없다
+      { const fin = SC.cueFin(o), want = per === 2 ? startOf(n) + goOf(n) + ((n - 1) % 2 ? d : b) : startOf(n) + a + b + c, mark = ws.filter(w => w.fin), tail = end - fin;
+        if (fin !== want) note('fin', id, lv, sec, `끝나는 때 ${fin} ≠ ${want}`);
+        if (mark.length !== (tail >= C.TAIL ? 1 : 0) || (mark[0] && !(mark[0].at === fin && mark[0].text === C.FIN && mark[0].of == null && ws[ws.length - 1] === mark[0]))) note('fin', id, lv, sec, `남는 시간 ${tail} · 표시 ${mark.length}`);
+        if (ws.some(w => !w.open && !w.fin && w.at >= fin)) note('fin', id, lv, sec, '마지막 반복이 끝난 뒤에 구간을 부름');
+        if (mark.length) { fins++; const prev = ws[ws.length - 2]; if (prev && prev.at + SC.sayMs(prev.text, C.RATE) > fin + 150) note('fin', id, lv, sec, `앞말(${prev.text})과 겹침`); } }
+      gos.forEach((w, i) => { const lab = !i ? (w.open ? '시작, ' : '') : (i === m - 1 ? '마지막' : SC.ordKo(i + 1)) + ', '; if (w.text !== lab + w.name) note('last', id, lv, sec, w.text); });
+      // 화면의 횟수 표시(그림 아래 '3/6')와 같은 번호
+      for (const w of gos) if (w.r <= n && Math.min(n, Math.floor(startOf(w.r) / T * per + 1e-9) + 1) !== w.r) note('rn', id, lv, sec, w.text);
+      if (ws.some(w => !w.open && w.at > end - C.KEEP)) note('end', id, lv, sec, '');
+      // 부르는 반복의 구간 이름은 빠지지 않는다 (시작 자세의 '멈춤'과 세는 말만 차례에 자리를 내준다)
+      for (let r = 1; r <= m; r++) { const k = Math.floor((r - 1) / per), s0 = k * T + L, second = (r - 1) % per === 1;
+        const need = per === 2 ? (second ? [[s0 + a + b, c, o.mv[1]]] : [[s0, a, o.mv[0]], [s0 + a, b, '멈춤']]) : [[s0, a, o.mv[0]], [s0 + a, b, '멈춤'], [s0 + a + b, c, o.mv[1]]];
+        for (const [at, dur, name] of need) {
+          if (at > end - C.KEEP) continue;
+          const has = ws.some(w => w.name === name && (w.go ? startOf(w.r) : w.at) === at);
+          if (!has && (dur >= C.NAME || at === startOf(r))) note('lost', id, lv, sec, `${r}번째 ${name}@${at}`);
+          for (let j = 1; has && dur - j * 1000 >= C.KEEP && at + j * 1000 <= end - C.KEEP; j++) if (!ws.some(w => w.count === j + 1 && w.at === at + j * 1000)) { const t = at + j * 1000; if (!ws.some(w => w.go && w.lead && w.at - 500 <= t && t <= w.at + SC.sayMs(w.text, C.RATE))) note('cnt', id, lv, sec, `${name} ${j + 1}`); } // 빠진 세는 말의 자리는 차례를 말하는 중이다
+        } }
+      // 프레임마다 물어도(앱의 animate) 같은 말이 한 번씩, 아무 데서나 나눠 물어도 같다
+      const fr = []; for (let t = -1, f = 0; t < end; f++) { const t2 = Math.min(end, f * 1000 / 60); fr.push(...SC.cueWords(o, t, t2)); t = t2; }
+      if (JSON.stringify(fr) !== JSON.stringify(ws)) note('frames', id, lv, sec, `${fr.length} ≠ ${ws.length}`);
+      const cut = (sec * 377) % end; if (JSON.stringify([...SC.cueWords(o, -1, cut), ...SC.cueWords(o, cut, end)]) !== JSON.stringify(ws)) note('split', id, lv, sec, cut);
+    }
+  }
+  ok(sets > 800 && shapes.size >= 30, `모든 템포 운동 × 난이도 × 세트 시간: ${sets}세트, 템포 모양 ${shapes.size}가지, 말 ${words}개`);
+  ok(!bad.open.length, "세트는 '시작'으로 연다 (0초, 한 번) " + bad.open.join(' / '));
+  ok(!bad.hangul.length, '말은 모두 한글 (숫자 · 영문 없음) ' + bad.hangul.join(' / '));
+  ok(!bad.order.length && !bad.gap.length, '말이 겹치지 않는다: 시각 순서대로, 앞의 말이 끝날 시간(어림) 뒤에 ' + bad.order.concat(bad.gap).join(' / '));
+  ok(!bad.name.length, '구간 이름은 그 구간이 시작되는 때에, 템포 칩과 같은 이름 ' + bad.name.join(' / '));
+  ok(!bad.count.length, '세는 말(둘 · 셋 …)은 그 구간 안에서 1초마다, 뒤로 0.4초 넘게 남을 때만 (구간이 끝난 뒤에 세지 않는다) ' + bad.count.join(' / '));
+  ok(!bad.go.length, '반복을 시작하는 말은 그 구간이 시작되기 전에 말하기 시작하고, 구간 이름은 구간이 바뀌는 때(0.6초 안)에 들린다 ' + bad.go.join(' / '));
+  ok(!bad.ord.length && more > 100 && more < sets, `부르는 반복: 언제나 목표 횟수(화면의 'N회')까지이고 '마지막'은 그 N번째. 세트 시간이 남아 그림이 한 번 더 가기 시작하는 ${more}세트에서도 그 반복은 부르지 않는다 (마칠 수 없는 반복이다) ` + bad.ord.join(' / '));
+  ok(!bad.fin.length && fins > 300 && fins < sets && C.FIN === '여기까지' && C.TAIL === 2000, `'마지막' 반복이 끝나는 순간 "${C.FIN}"라고 알려 준다: 세트가 2초 넘게 남는 ${fins}세트에서 한 번씩, 그 뒤로는 아무 말도 없다 (듣기만 하는 사람이 한 번 더 가야 하는지 머뭇거리지 않게) ` + bad.fin.join(' / '));
+  ok(!bad.last.length, "차례: '시작, 올리기' → '두 번째, 올리기' → … → '마지막, 올리기' " + bad.last.join(' / '));
+  ok(!bad.rn.length, "차례는 화면의 횟수 표시('3/6')와 같은 번호 " + bad.rn.join(' / '));
+  ok(!bad.end.length, '세트가 끝나기 직전(0.4초)에는 말하지 않는다 ' + bad.end.join(' / '));
+  ok(!bad.lost.length && !bad.cnt.length, "부르는 반복의 구간 이름은 빠지지 않고, 세는 말은 차례를 말할 자리와 겹칠 때만 빠진다 " + bad.lost.concat(bad.cnt).join(' / '));
+  ok(!bad.frames.length && !bad.split.length, '프레임마다 물어도, 아무 데서나 나눠 물어도 같은 말이 한 번씩 ' + bad.frames.concat(bad.split).join(' / '));
+  // 눈으로 읽는 시간표 (대표 모양)
+  const head = (id, lv, sec, to) => txt(list(SC.cueOf(id, lv, sec), to));
+  ok(head('bridge', 'normal', 45, 15000) === '시작, 올리기|둘|멈춤|둘|내리기|둘|셋|두 번째, 올리기|둘|멈춤|둘|내리기|둘|셋|세 번째, 올리기', '브릿지 보통(2-2-3): ' + head('bridge', 'normal', 45, 9000));
+  ok(/마지막, 올리기\|둘\|멈춤\|둘\|내리기\|둘\|셋$/.test(head('bridge', 'normal', 45)) && (head('bridge', 'normal', 45).match(/올리기/g) || []).length === 6 && SC.repsIn('bridge', 'normal', 45) === 6, '브릿지 보통 45초: 여섯 번, 마지막은 "마지막, 올리기 … 내리기, 둘, 셋"');
+  ok(head('bridge', 'easy', 40, 9000) === '시작|올리기|멈춤|내리기|두 번째, 올리기|멈춤|내리기|세 번째, 올리기', '이지(그림의 박자 1.1초씩): ' + head('bridge', 'easy', 40, 9000));
+  ok(head('breath9090', 'hard', 55, 14000) === '시작, 내쉬기|둘|셋|넷|다섯|여섯|일곱|멈춤|둘|셋|마시기|둘|셋|넷', '벽 호흡 하드(7-3-4): ' + head('breath9090', 'hard', 55, 14000));
+  ok(head('catCow', 'normal', 40, 9000) === '시작|가슴 열기|둘|셋|등 말기|둘|셋|멈춤' && !/셋\|멈춤\|등 말기/.test(head('catCow', 'normal', 40)), '캣카우 보통(3-0.5-3-2): 0.5초 구간은 말하지 않는다 → ' + head('catCow', 'normal', 40, 9000));
+  ok(head('hip9090', 'normal', 45, 12000) === '시작|넘기기|둘|셋|멈춤|두 번째, 넘기기|둘|셋|멈춤|세 번째, 넘기기' && list(SC.cueOf('hip9090', 'normal', 45)).filter(w => w.go).length === SC.repsIn('hip9090', 'normal', 45), '90/90 전환(한 바퀴에 두 번): 넘길 때마다 차례 → ' + head('hip9090', 'normal', 45, 12000));
+  ok(head('reverseCrunch', 'easy', 40, 8000) === '시작, 올리기|내리기|둘|두 번째, 올리기|내리기|둘|세 번째, 올리기' && head('splitSquat', 'easy', 40, 9000) === '시작, 내려가기|둘|셋|올라오기|두 번째, 내려가기|둘|셋|올라오기' && head('rockback', 'easy', 40, 9000) === '시작, 뒤로|둘|멈춤|둘|돌아오기|두 번째, 뒤로|둘|멈춤|둘|돌아오기', '초가 딱 떨어지지 않는 템포(1-0.3-2.7-0 · 3-0.3-1.5-0.2 · 1.5-2-1.2-0.3)');
+  { const o = SC.cueOf('bridge', 'hard', 50), ws = list(o), g = ws.filter(w => w.go);
+    ok(SC.repsIn('bridge', 'hard', 50) === 5 && g.length === 5 && g[3].text === '네 번째, 올리기' && g[4].text === '마지막, 올리기' && ws[ws.length - 2].text === '넷' && ws[ws.length - 2].at === 4 * 8500 + 375 + 4000 + 3000 && ws[ws.length - 1].text === '여기까지' && ws[ws.length - 1].at === 4 * 8500 + 375 + 8000 && SC.cueFin(o) === 42375, `세트 시간이 남는 세트(브릿지 하드 50초 · 목표 5회 · 7.6초 남음): '마지막'은 화면의 5/5와 같은 다섯 번째에, 그 반복의 내리기가 끝나는 42.4초에 "여기까지", 그 뒤는 조용히 → …${txt(ws.slice(-7))}`);
+    const d1 = list(SC.cueOf('bridge', 'normal', 50)), h5 = list(SC.cueOf('hip9090', 'hard', 35)), h10 = list(SC.cueOf('hip9090', 'hard', 65)), h9 = list(SC.cueOf('hip9090', 'normal', 45)), e = list(SC.cueOf('bridge', 'normal', 45));
+    ok(txt(d1.slice(-4)) === '내리기|둘|셋|여기까지' && d1[d1.length - 1].at === 44875 && !e.some(w => w.fin) && SC.repsIn('hip9090', 'hard', 35) === 5 && txt(h5.slice(-4)) === '멈춤|둘|셋|여기까지' && h5[h5.length - 1].at === 32250 && SC.repsIn('hip9090', 'hard', 65) === 10 && h10[h10.length - 1].fin && h10[h10.length - 1].at === 62250 && !h9.some(w => w.fin)
+      && SC.cueFin(SC.cueOf('bridge', 'normal', 45, true)) === Infinity && SC.cueFin(SC.cueOf('plank', 'normal', 30)) === Infinity && SC.cueFin(null) === Infinity && !SC.cueWords(SC.cueOf('bridge', 'normal', 50, true), -1, 90000).some(w => w.fin),
+      `첫날의 브릿지 50초 세트: '…내리기, 둘, 셋' 뒤 44.9초에 "여기까지"(전에는 세트가 끝날 때까지 5.8초 동안 말이 없었다). 남는 시간이 2초가 안 되면(브릿지 45초) 말하지 않는다. 좌우로 넘기는 동작은 넘긴 뒤의 멈춤까지(90/90 전환 하드 35초 · 다섯 번: 32.3초, 65초 · 열 번: 62.3초). 버티기와 카메라가 이끄는 반복 세트에는 없다`);
+    const b = list(SC.cueOf('bridge', 'normal', 50)).filter(w => w.go), b2 = list(SC.cueOf('bridge', 'normal', 20)).filter(w => w.go);
+    ok(SC.repsIn('bridge', 'normal', 50) === 6 && b.length === 6 && b[5].text === '마지막, 올리기' && SC.repsIn('bridge', 'normal', 20) === 2 && b2.length === 2 && b2[1].text === '마지막, 올리기', '브릿지 보통 50초(화면 6회) · 20초(화면 2회): 소리도 여섯 번 · 두 번, 하나 더 세지 않는다'); }
+  // 세트 시계가 서 있으면 세기도 서 있다가 그 자리에서 이어진다
+  { const o = SC.cueOf('bridge', 'normal', 45), out = []; let at = -1;
+    for (let f = 0; f < 60 * 80 && at < 45000; f++) { const stop = f >= 200 && f < 800, t2 = stop ? at : at + 1000 / 60; if (stop && SC.cueWords(o, at, t2).length) out.push('!'); out.push(...SC.cueWords(o, at, t2)); at = t2; }
+    ok(JSON.stringify(out) === JSON.stringify(list(o)) && SC.cueWords(o, 5000, 5000).length === 0 && SC.cueWords(o, 5000, 4000).length === 0, '세트 시계가 10초 서 있어도(일시정지 · 단계별 보기 · 인정되지 않는 버티기): 그동안 아무 말도 없고, 다시 가면 빠진 말 없이 이어진다'); }
+  // 카메라가 이끄는 반복 세트: 차례 없이 메트로놈으로, 세트 시간이 지나도 이어진다
+  { const o = SC.cueOf('bridge', 'normal', 45, true), ws = SC.cueWords(o, -1, 90000), T = 7500;
+    const cyc = k => ws.filter(w => w.at > k * T + 100 && w.at <= (k + 1) * T + 100).map(w => Math.round(w.at - k * T) + w.text).join('|');
+    ok(o.metro && txt(SC.cueWords(o, -1, 15000)) === '시작, 올리기|둘|멈춤|둘|내리기|둘|셋|올리기|둘|멈춤|둘|내리기|둘|셋' && !ws.some(w => /번째|마지막/.test(w.text)), '카메라가 이끄는 반복 세트: 차례를 붙이지 않는다 (세지도 않은 것을 부르지 않는다) → ' + txt(SC.cueWords(o, -1, 8000)));
+    ok(ws[ws.length - 1].at > 88000 && cyc(1) === cyc(5) && cyc(1) === cyc(10) && ws.filter(w => w.go).every((w, i) => w.r === i + 1 && w.name === '올리기' && (i === 0 || w.at === i * T + 375)), '메트로놈: 세트 시간(45초)이 지나도 목표를 채울 때까지 같은 박자로, 반복을 시작하는 말은 그 구간이 시작되는 때에');
+    const next = SC.cueWords(o, 7300, 7300 + C.MERGE).find(w => w.go);
+    ok(next && next.name === '올리기' && next.at === 7875 && !SC.cueWords(o, 5000, 5000 + C.MERGE).some(w => w.go), "인정된 횟수를 부를 때 곧(0.7초 안에) 다음 '올리기'를 말할 차례면 한마디로 묶을 수 있다: '한 번, 올리기'"); }
+  // 버티기
+  const hold = sec => txt(list({ tp: null, sec }));
+  ok(hold(20) === '시작, 이십 초 버티기|십 초|오|사|삼|이|일' && hold(30) === '시작, 삼십 초 버티기|이십 초|십 초|오|사|삼|이|일', '버티기 20초 · 30초: ' + hold(30));
+  ok(hold(45) === '시작, 사십오 초 버티기|사십 초|삼십 초|이십 초|십 초|오|사|삼|이|일' && hold(60) === '시작, 육십 초 버티기|오십 초|사십 초|삼십 초|이십 초|십 초|오|사|삼|이|일', '버티기 45초 · 60초: ' + hold(45));
+  { const w = list({ tp: null, sec: 45 }); ok(w.map(x => x.at / 1000).join() === '0,5,15,25,35,40,41,42,43,44' && w[0].open && hold(15) === '시작, 십오 초 버티기|십 초|오|사|삼|이|일' && hold(12) === '시작, 십이 초 버티기|오|사|삼|이|일', '남은 시간이 10초 단위일 때와 마지막 5초(남은 5 · 4 · 3 · 2 · 1초)에. 시작하는 말과 겹치는 것(4초 안)은 건너뛴다'); }
+  ok(hold(10) === '시작|오|사|삼|이|일' && hold(8) === '시작|오|사|삼|이|일' && hold(4) === '시작|삼|이|일' && SC.cueWords({ tp: null, sec: 0 }, -1, 1000).length === 0 && hold(120) === '시작|오|사|삼|이|일', '10초 이하의 짧은 버티기는 마지막 5초만: ' + hold(8));
+  { const holds = Object.keys(EX).flatMap(id => SC.LEVEL_KEYS.filter(lv => !SC.exAt(id, lv).tp).map(lv => id + '@' + lv)), mv = holds.filter(k => !SC.figStays(...k.split('@')));
+    ok(holds.every(k => SC.cueOf(...k.split('@'), 30).tp === null && /^시작, 삼십 초 버티기\|이십 초/.test(txt(list(SC.cueOf(...k.split('@'), 30))))) && String(mv) === 'bear@hard,singleLeg@hard' && holds.length === 24, `템포가 없는 운동 ${holds.length}가지(움직이며 버티는 변형 ${mv.join(' · ')} 포함)는 버티기로 센다`); }
+  ok(Object.keys(EX).every(id => SC.LEVEL_KEYS.every(lv => { const x = SC.exAt(id, lv), o = SC.cueOf(id, lv, 40); return x.tp ? o.tp === SC.figTp(id, lv) && o.mv === x.mv && o.n === SC.repsIn(id, lv, 40) : o.tp === null; })), '템포는 그림의 박자(SC.figTp. 이지도), 구간 이름은 템포 칩의 것, 목표 횟수는 화면 글의 것 그대로');
+  // 세트 앞뒤와 말하지 않는 때
+  ok(['prep', 'switch', 'rest'].every(p => [5, 4, 3, 2, 1, 0].map(l => SC.cueTick(p, l)).join() === ',,삼,이,일,') && SC.cueTick('work', 3) === '' && SC.cueTick('rate', 2) === '' && SC.cueTick('prep', 30) === '', "준비 · 반대쪽 준비 · 휴식의 마지막 3초: '삼, 이, 일'");
+  // 안내에 가려 구간 이름을 못 들려줬을 때: 말할 수 있게 되자마자(다음 이름까지 1초 넘게 남았으면), 늦어도 다음 세는 말 자리에 이름을 들려준다
+  { const o = SC.cueOf('bridge', 'normal', 45), ws = list(o), low = ws.find(w => w.text === '내리기'), c2 = ws.find(w => w.count === 2 && w.of === low.of), c3 = ws.find(w => w.count === 3 && w.of === low.of), go2 = ws.find(w => w.r === 2 && w.go);
+    ok(SC.cueText(c2, low.of) === '둘' && SC.cueText(c2, null) === '내리기' && SC.cueText(c2, 123) === '내리기' && SC.cueText(low, null) === '내리기' && SC.cueText(go2, null) === '두 번째, 올리기' && SC.cueText(null, 1) === '', "세는 말 자리: 그 구간의 이름을 들려준 뒤면 수('둘'), 못 들려줬으면 수 대신 이름('내리기')");
+    ok(SC.cueCatch(low, null, low.of + 300, low.of + 3000) === '내리기' && SC.cueCatch(low, low.of, low.of + 300, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2100, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2000, low.of + 3000) === '내리기' && SC.cueCatch(low, null, low.of + 300, null) === '내리기', '따라잡기: 이름을 못 들려준 구간은 바로 들려준다. 다음 구간 이름까지 1초가 안 남았으면 그것을 기다린다');
+    ok(SC.cueCatch(go2, null, go2.at + 10, go2.of + 2000) === '' && SC.cueCatch(go2, null, go2.of, go2.of + 2000) === '올리기' && SC.cueCatch(null, null, 0, null) === '' && SC.cueCatch(c3, low.of, c3.at, c3.at + 1500) === '' && SC.cueCatch(c3, null, c3.at, c3.at + 1500) === '내리기', '따라잡기: 아직 시작되지 않은 구간(차례를 미리 말하는 중)은 기다린다. 차례 없이 이름만 들려준다');
+    ok(ws.every(w => (w.open && !w.go) || w.fin ? w.of == null : w.of != null && w.name && (w.count ? w.at === w.of + (w.count - 1) * 1000 : w.at <= w.of)), '시간표의 말마다 그 말이 속한 구간(시작 시각 · 이름)이 적혀 있다');
+    ok(ws.filter(w => w.of != null).every(w => w.to > w.of) && c3.to === low.to && low.to === low.of + 3000 && SC.cueCatch(low, null, low.to - 900, null) === '내리기' && SC.cueCatch(low, null, low.to - 700, null) === '' && SC.cueCatch(c3, null, low.to - 300, null) === '' && SC.cueCatch(low, null, low.to + 20, null) === '' && SC.cueCatch({ name: '멈춤', of: 1000 }, null, 99000, null) === '멈춤',
+      '따라잡기: 그 구간이 0.8초도 안 남았거나 이미 끝났으면 이름을 말하지 않는다 (끝난 구간의 이름이 뒤늦게 들리지 않게). 세는 말에도 구간의 끝이 적혀 있다'); }
+  // 세트를 여는 말: 운동 소개가 끝나기를 기다리느라 늦게 말하게 되면 그때의 구간 이름으로
+  { const o = SC.cueOf('bridge', 'normal', 45), t = at => SC.cueOpenAt(o, at).text, h = SC.cueOf('plank', 'normal', 30), e = SC.cueOf('bridge', 'easy', 40);
+    ok(t(0) === '시작, 올리기' && t(250) === '시작, 올리기' && SC.cueOpenAt(o, 0).of === 375 && t(1200) === '시작, 올리기' && t(1700) === '시작' && t(2400) === '시작, 멈춤' && SC.cueOpenAt(o, 2400).of === 2375 && t(3700) === '시작' && t(4500) === '시작, 내리기', `여는 말을 늦게 말할 때(브릿지 보통): 1.2초 '${t(1200)}' · 1.7초 '${t(1700)}'(올리기가 0.8초도 안 남음) · 2.4초 '${t(2400)}' · 4.5초 '${t(4500)}'`);
+    ok(SC.cueOpenAt(h, 0).text === '시작, 삼십 초 버티기' && SC.cueOpenAt(h, 2500).text === '시작, 삼십 초 버티기' && SC.cueOpenAt(h, 3500).text === '시작' && SC.cueOpenAt(h, 0).of === null && SC.cueOpenAt(e, 0).text === '시작' && SC.cueOpenAt(e, 500).text === '시작' && SC.cueOpenAt(e, 1000).text === '시작, 올리기' && SC.cueOpenAt({ tp: null, sec: 0 }, 0).text === '', '여는 말: 버티기는 3초까지 그대로, 그림이 쉬고 시작하는 템포(이지)는 첫 구간이 시작된 뒤에만 이름을 붙인다'); }
+  const on = (phase, paused, left) => SC.cueOn({ phase, paused, left });
+  ok(on('work', false, 30) && on('rest', false, 3) && on('switch', false, 2) && on('prep', false, 3) && on('prep', false, SC.T.PREP) && !on('prep', false, SC.T.PREP + 1) && !on('prep', false, SC.T.PREP_FIRST) && !on('work', true, 30) && !on('rest', true, 3) && !on('rate', false, 3) && !on('done', false, 0), '말하지 않는 때: 멈춰 있을 때(일시정지 · 단계별 보기) · 체감을 고를 때 · 끝난 뒤 · 새 동작을 익히는 시간');
+}
+
+// 33) v7.1 말하기(app.js의 Voice): 안내와 세기, 우선순위 둘. 브라우저 없이, app.js에서 그 부분만 떼어 가짜 말하기 · 가짜 시계로 돌린다
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), a = app.indexOf('const Voice = (() => {'), b = app.indexOf('\n})();', a);
+  ok(a > 0 && b > a, 'app.js에 Voice가 있다');
+  // 가짜 시계와 타이머
+  const mk = (o = {}) => {
+    let now = 1000, seq = 0; const timers = [], log = [], S = { voice: o.voice !== false };
+    const st = (fn, ms) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, ms || 0), fn }); return id; }, ct = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
+    const run = ms => { const end = now + ms; for (;;) { timers.sort((x, y) => x.at - y.at || x.id - y.id); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); now = t.at; t.fn(); } now = end; };
+    // 가짜 말하기: 말마다 길이(dur)가 있고 줄을 선다. events = 끝났다는 신호를 주는가
+    let q = [], cur = null;
+    const dur = u => (o.dur ? o.dur(u.text) : 200 + 150 * u.text.replace(/[^가-힣]/g, '').length) / (u.rate || 1);
+    const next = () => { if (cur || !q.length) return; cur = q.shift(); const u = cur; u.e.start = now; if (o.starts && o.events !== false && u.onstart) u.onstart({}); st(() => { if (cur !== u) return; u.e.end = now; cur = null; if (o.events !== false && u.onend) u.onend({}); next(); }, dur(u)); };
+    const synth = { speak(u) { if (o.throws) throw new Error('x'); u.e = { t: now, text: u.text, rate: u.rate, lang: u.lang, voice: u.voice && u.voice.name, start: null, end: null }; log.push(u.e); q.push(u); next(); },
+      cancel() { log.push({ t: now, cancel: true }); const was = cur; q = []; if (cur) { cur.e.cut = true; cur = null; if (o.events !== false && was.onerror) was.onerror({ error: 'interrupted' }); } },
+      resume() {}, getVoices: () => o.voices || [], addEventListener() {} };
+    const win = { speechSynthesis: o.none ? undefined : synth, SpeechSynthesisUtterance: o.none ? undefined : function (t) { this.text = t; this.rate = 1; } };
+    const V = new Function('S', 'SC', 'window', 'performance', 'setTimeout', 'clearTimeout', 'SpeechSynthesisUtterance', app.slice(a, b + 6) + '\nreturn Voice;')(S, SC, win, { now: () => now }, st, ct, win.SpeechSynthesisUtterance);
+    V.init();
+    return { V, S, run, log, said: () => log.filter(e => !e.cancel).map(e => e.text), cancels: () => log.filter(e => e.cancel).length, at: text => { const e = log.find(x => x.text === text); return e ? e.start - 1000 : null; }, now: () => now - 1000 };
+  };
+  // 안내는 비어 있으면 그 자리에서 바로 말한다 (누르는 동작 안에서 말하기가 열린다)
+  { const m = mk(); m.V.say('운동 시작'); ok(m.log.length === 1 && m.log[0].t === 1000 && m.log[0].lang === 'ko-KR' && m.log[0].rate === 1 && m.cancels() === 0, '안내: 비어 있으면 미루지 않고 그 자리에서 말한다 (cancel 없이, ko-KR, 보통 속도)'); }
+  // 세는 말: 속도 1.1, 안내가 말하는 중이면 버린다(나중에도 말하지 않는다 · 안내를 끊지 않는다)
+  { const m = mk(); m.V.say('휴식. 다음 이 세트'); m.run(300); const r1 = m.V.count('삼'), r2 = m.V.count('이'); m.run(5000); const r3 = m.V.count('일'); m.run(1000);
+    ok(r1 === false && r2 === false && r3 === true && String(m.said()) === '휴식. 다음 이 세트,일' && m.cancels() === 0 && m.log[1].rate === SC.CUE.RATE, '세는 말은 안내가 말하는 중이면 버린다: 쌓아 두었다가 뒤늦게 말하지 않고, 안내를 끊지 않는다(cancel 0번)'); }
+  // 말을 함수로 주면 실제로 말하게 된 때에 정한다 (기다리다 늦어진 '시작'에 그때의 구간 이름을 붙이려고). 빈 글자면 말하지 않는다
+  { const m = mk({ dur: t => (/소개/.test(t) ? 1500 : 300) }); let n = 0; m.V.say('두 번째, 글루트 브릿지 소개'); m.run(500); m.V.say(() => '시작 ' + m.now(), 1.1, 2500); m.V.count('삼'); m.run(3000); m.V.say(() => { n++; return ''; }); const r = m.V.count('둘'); m.run(500);
+    ok(m.cancels() === 0 && !m.log[0].cut && m.said()[1] === '시작 1500' && n === 1 && r === true && String(m.said().slice(2)) === '둘', `운동 소개가 2.5초 안에 끝나면 끊지 않고 그 뒤에 말한다 (${m.said()[1]}ms), 말은 그때 정한다`); }
+  { const m = mk({ dur: t => (/소개/.test(t) ? 9000 : 300) }); m.V.say('삼십 분 보통 루틴 시작. 첫 번째, 글루트 브릿지 소개'); m.run(500); m.V.say(() => '시작', 1.1, 2500); m.run(4000); ok(m.cancels() === 1 && m.log[0].cut && m.at('시작') >= 3250 && m.at('시작') <= 3300, '그보다 길게 남았으면 2.5초 뒤에 끊고 말한다'); }
+  // 세는 말이 말하는 중에 안내가 오면: 끊지 않고 그 말이 끝나자마자
+  { const m = mk(); m.V.count('올리기'); m.run(100); m.V.say('휴식'); const queued = m.log.length; m.run(2000);
+    ok(queued === 1 && String(m.said()) === '올리기,휴식' && m.cancels() === 0 && m.at('휴식') >= 500 && m.at('휴식') <= 800, `안내가 오면 말하던 세는 말은 끝까지 하고(cancel 없이) 바로 안내: ${m.at('휴식')}ms 뒤`); }
+  // 안내가 안내를 끊는다: cancel 한 번, 그 뒤 0.25초는 말하지 않는다
+  { const m = mk(); m.V.say('첫 번째, 글루트 브릿지. 여섯 회'); m.run(1000); m.V.say('시작'); const n = m.said().length; m.run(2000);
+    ok(n === 1 && m.cancels() === 1 && String(m.said()) === '첫 번째, 글루트 브릿지. 여섯 회,시작' && m.log[0].cut && m.at('시작') >= 1250 && m.at('시작') <= 1300, `새 안내는 말하던 안내를 끊는다(지금까지처럼). cancel 바로 뒤에는 말하지 않고 0.25초 뒤에: ${m.at('시작')}ms`); }
+  { const m = mk(); m.V.say('가'); m.run(100); m.V.say('나'); m.V.say('다'); m.V.count('둘'); m.run(3000); ok(String(m.said()) === '가,다' && m.cancels() === 1, '기다리는 안내는 하나뿐: 새것이 앞의 것을 대신하고, 그동안의 세는 말은 버려진다'); }
+  // 잠깐 기다려 주는 안내(grace): 말하던 안내가 그 안에 끝나면 끊지 않고 이어서, 안 끝나면 그때 끊는다
+  { const m = mk({ dur: t => (t === '인식됐어요' ? 900 : t === '긴 소개' ? 5000 : 300) }); m.V.say('인식됐어요'); m.run(700); m.V.say('삼', 1.1, 400); m.run(2000);
+    const m2 = mk({ dur: t => (t === '인식됐어요' ? 900 : t === '긴 소개' ? 5000 : 300) }); m2.V.say('긴 소개'); m2.run(700); m2.V.say('삼', 1.1, 400); m2.run(2000);
+    ok(m.cancels() === 0 && String(m.said()) === '인식됐어요,삼' && m.at('삼') >= 800 && m.at('삼') <= 950 && !m.log[0].cut && m2.cancels() === 1 && m2.log[0].cut && m2.at('삼') >= 700 + 400 + 250 && m2.at('삼') <= 700 + 400 + 300, `곧 끝날 안내는 끝까지 듣고(끊지 않음) ${m.at('삼')}ms에, 길게 남은 안내는 0.4초 뒤에 끊고 ${m2.at('삼')}ms에`); }
+  // 세는 말끼리: 앞의 말이 0.3초 안에 끝나면 이어서, 아니면 버린다. 이미 0.3초 넘게 늦은 말은 버린다
+  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('둘'); m.run(150); const r = m.V.count('셋'); m.run(1000);
+    ok(r === true && String(m.said()) === '둘,셋' && m.at('셋') >= 250 && m.at('셋') <= 300, `앞의 세는 말이 곧 끝나면(0.3초 안) 그 뒤에 이어서 말한다: ${m.at('셋')}ms`); }
+  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('긴말'); m.run(100); m.V.count('셋'); m.run(2000); ok(String(m.said()) === '긴말' && m.cancels() === 0, '앞의 세는 말이 0.3초 넘게 더 걸리면 버린다 (늦게 말하지 않는다 · 끊지도 않는다)'); }
+  { const m = mk(); const r1 = m.V.count('둘', 301), r2 = m.V.count('셋', 299); m.run(1000); ok(r1 === false && r2 === true && String(m.said()) === '셋', '0.3초 넘게 늦은 세는 말은 버린다'); }
+  { const m = mk({ dur: () => 300 }); m.V.count('가'); m.run(50); m.V.count('나'); m.V.count('다'); m.run(1000); ok(String(m.said()) === '가,다', '기다리는 세는 말도 하나뿐 (줄을 세우지 않는다)'); }
+  { const m = mk({ dur: () => 600 }); m.V.count('올리기'); m.run(100); const r = m.V.count('한 번', 0, 700); m.run(2000); ok(r && String(m.said()) === '올리기,한 번', '인정된 횟수는 조금 늦어도(0.7초까지) 말한다'); }
+  { const d = t => (t === '인식됐어요' ? 900 : t === '긴 운동 소개 문장' ? 5000 : 300);
+    const m = mk({ dur: d }); m.V.say('인식됐어요'); m.run(500); const r = m.V.count('삼', 0, 600); m.run(2000);
+    const m2 = mk({ dur: d }); m2.V.say('긴 운동 소개 문장'); m2.run(500); const r2 = m2.V.count('삼', 0, 600); m2.run(6000);
+    const m3 = mk({ dur: d }); m3.V.say('인식됐어요'); m3.run(500); m3.V.count('삼', 0, 600); m3.V.say('무릎을 세워요'); m3.run(3000);
+    ok(r && String(m.said()) === '인식됐어요,삼' && m.cancels() === 0 && !m.log[0].cut && m.at('삼') >= 900 && m.at('삼') <= 960 && r2 && String(m2.said()) === '긴 운동 소개 문장' && m2.cancels() === 0 && !m3.said().includes('삼'), `조금 늦어도 되는 세는 말(인식된 순간의 '삼')은 곧 끝나는 안내 뒤에 이어 말하고(${m.at('삼')}ms), 길게 남은 안내는 끊지 않고 그 말을 버린다`); }
+  // 끝났다는 신호가 오지 않는 기기(사파리): 어림한 길이로 '말하는 중'을 센다 → 1초마다의 세는 말이 하나도 빠지지 않고, 안내 뒤에도 다시 센다
+  { const m = mk({ events: false }); const got = []; for (const w of ['올리기', '둘', '멈춤', '둘', '내리기', '둘', '셋']) { got.push(m.V.count(w)); m.run(1000); }
+    ok(got.every(Boolean) && m.said().length === 7 && m.log.every((e, i) => e.start === 1000 + i * 1000), '끝 신호가 없어도 1초마다의 세는 말이 모두 제때 나간다');
+    m.V.say('십 초 남았어요'); m.run(200); const d = m.V.count('둘'); m.run(SC.sayMs('십 초 남았어요', 1) * 1.3 + 700); const e = m.V.count('셋'); m.run(500);
+    ok(d === false && e === true && m.cancels() === 0, '끝 신호가 없어도 안내가 끝났을 만큼(어림의 1.3배 + 0.7초) 지나면 다시 센다'); }
+  { const m = mk({ events: false, dur: () => 5000 }); m.V.count('둘'); m.run(1000); m.V.count('셋'); m.run(100); ok(m.said().length === 2 && m.cancels() === 0, '어림보다 길게 말하는 목소리여도 끊지 않는다 (다음 말은 그 뒤에 이어진다)'); }
+  // 멈춤
+  { const m = mk(); m.V.say('긴 안내 문장입니다'); m.run(100); m.V.say('다음 안내'); m.V.count('둘'); m.V.stop(); m.run(3000); const n = m.said().length; m.V.count('셋'); m.run(200); m.V.stop(); const t = m.now(); m.V.count('넷'); m.run(100); const n2 = m.said().length; m.run(900);
+    ok(n === 1 && m.log[0].cut && n2 === 2 && String(m.said()) === '긴 안내 문장입니다,셋,넷' && m.at('넷') - t >= 250 && m.at('넷') - t <= 300, `멈추면(일시정지 · 나가기 · 가려짐) 하던 말을 끊고 기다리던 안내도 버린다. 그 뒤 0.25초는 말하지 않는다: ${m.at('넷') - t}ms 뒤`); }
+  { const m = mk(); m.V.stop(); m.V.stop(); ok(m.cancels() === 0, '한 번도 말하지 않았으면 cancel도 부르지 않는다'); }
+  // 꺼짐 · 말하기 기능 없음 · 오류
+  { const m = mk({ voice: false }); m.V.say('가'); const r = m.V.count('둘'); m.V.stop(); m.run(1000); ok(m.log.length === 0 && r === false, '음성 안내가 꺼져 있으면 아무것도 하지 않는다'); m.S.voice = true; m.V.say('켰어요'); ok(m.said().length === 1, '켜면 바로 말한다'); }
+  { let threw = false, r; try { const m = mk({ none: true }); m.V.say('가'); r = m.V.count('둘'); m.V.stop(); m.run(1000); } catch (e) { threw = true; } ok(!threw && r === false, '말하기 기능이 없는 브라우저: 아무 일도 없다 (오류 없음)'); }
+  { let threw = false, m; try { m = mk({ throws: true }); m.V.say('가'); m.V.count('둘'); m.run(5000); m.V.count('셋'); m.V.stop(); } catch (e) { threw = true; } ok(!threw, 'speak가 오류를 내도 밖으로 새지 않는다'); }
+  // 목소리: 한국어가 목록에 있으면 그것으로(ko-KR · ko_KR), 없으면 언어만
+  { const m = mk({ voices: [{ lang: 'en-US', name: 'E', localService: true }, { lang: 'ko_KR', name: 'K2', localService: false }, { lang: 'ko-KR', name: 'K1', localService: true }] }); m.V.say('가');
+    const m2 = mk({ voices: [{ lang: 'en-US', name: 'E' }] }); m2.V.say('가'); const m3 = mk({ voices: [{ lang: 'ko_KR', name: 'K2' }] }); m3.V.count('둘');
+    ok(m.log[0].voice === 'K1' && m.log[0].lang === 'ko-KR' && m2.log[0].voice == null && m2.log[0].lang === 'ko-KR' && m3.log[0].voice === 'K2', '한국어 목소리가 있으면 그것으로(기기 안의 것 먼저 · ko_KR도), 없으면 언어(ko-KR)만 정한다'); }
+  // 화면이 시간표를 적용하는 자리 (app.js의 글자만 본다)
+  const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), fn = name => { const i = code.indexOf(name); return code.slice(i, code.indexOf('\nfunction ', i + 10)); };
+  const vc = code.slice(code.indexOf('const Voice = (() => {'), code.indexOf('\n})();', code.indexOf('const Voice = (() => {')));
+  ok((vc.match(/\.cancel\(\)/g) || []).length === 1 && /function hush\(\)[\s\S]*?\.cancel\(\)/.test(vc) && !/count\([^)]*\) \{[^}]*hush\(\)/.test(vc.slice(vc.indexOf('count(text'), vc.indexOf('stop()'))), '말을 끊는 곳(cancel)은 hush 한 곳뿐이고, 세는 말은 그것을 부르지 않는다');
+  ok(!/speechSynthesis\.(speak|cancel)\(/.test(code.replace(vc, '')) && /const say = text => Voice\.say\(SC\.spoken\(text\)\);/.test(code) && /function releaseAudio\(\) \{[^\n]*Voice\.stop\(\); \}/.test(code), '화면의 모든 말은 Voice를 거친다 (speechSynthesis를 직접 부르는 곳이 없다)');
+  ok(/for \(let k = SC\.creditDue\(P\.at, P\.total, P\.left\); k > 0 && P\.phase === 'work'; k--\) creditSec\(\);\s*cueFrame\(\);/.test(code) && /while \(c\.q\.length && c\.q\[0\]\.at <= at\)/.test(fn('function cueFrame(')) && /const w = c\.q\.shift\(\), t = SC\.cueText\(w, c\.heard\);/.test(fn('function cueFrame(')) && /Voice\.count\(t, at - w\.at, name \|\| w\.fin \? SC\.CUE\.NLATE : SC\.CUE\.LATE, name \? ok => \{ if \(ok\) c\.heard = w\.of; \} : null\)/.test(fn('function cueFrame(')) && /SC\.cueCatch\(c\.ph, c\.heard, at, nx \? nx\.at : null\)/.test(fn('function cueFrame(')), '화면: 프레임마다 세트 시계(P.at)를 돌린 바로 뒤에 그 시계가 지나간 말을 한다 (그림 · 템포 칩과 같은 시계)');
+  ok(/SC\.cueWords\(c\.o, c\.upto, c\.upto \+ 10000\)/.test(fn('function cueFrame(')) && /SC\.cueOf\(cur\(\)\.id, P\.lv, cur\(\)\.sec, P\.gk === 'reps'\)/.test(fn('function cueOpen(')) && /SC\.cueOpenAt\(c\.o, P\.at\)/.test(fn('function cueOpen(')) && /function cueOpen\(grace = 4000\)/.test(code) && /\}, SC\.CUE\.RATE, grace\);/.test(fn('function cueOpen(')) && /cueOpen\(btn \? 0 : 4000\);/.test(fn('function advance(')), "화면: 시간표는 SC.cueOf · SC.cueWords 그대로, 세트를 여는 말('시작…')은 세트가 시작될 때 안내처럼 꼭 말한다");
+  ok(/if \(P\.left > 0\) \{ if \(P\.phase === 'work'\) cueSec\(\); else if \(cueOk\(\)\) Voice\.count\(SC\.cueTick\(P\.phase, P\.left\)\); \}/.test(fn('function tick(')) && /hintNext\(\);\s*cueSec\(\);/.test(fn('function creditSec(')) && /SC\.cueWords\(c\.o, el - 1000, el\)/.test(fn('function cueSec(')), "화면: 버티기의 남은 시간과 준비 · 휴식의 '삼, 이, 일'은 남은 시간이 1초 줄 때 (화면의 숫자 · 끝 3초 소리와 같은 눈금)");
+  ok(/if \(gk === 'reps'\) cueRep\(P\.cr\);/.test(code) && !/say\(String\(/.test(code) && /function cueRep\(n\) \{ if \(P\.cue\) \{ P\.cue\.rep = n; cueRepSay\(\); \} \}/.test(code) && /SC\.repWord\(n\)/.test(fn('function cueRepSay(')) && /SC\.repCue\(\{ next: nx, at: P\.at, lead: SC\.sayMs\(word \+ ',', SC\.CUE\.RATE\), last: n >= repGoal\(\) \}\)/.test(fn('function cueRepSay(')) && /cueRepSay\(\);\s*\}\s*$/.test(fn('function cueFrame(').trimEnd()), '화면: 카메라가 이끄는 반복 세트에서 부르는 수는 인정된 횟수(P.cr), 인정된 순간에');
+  ok(!/(?:say|count)\((['`])(?:(?!\1).)*\d(?:(?!\1).)*\1/.test(code.replace(/\$\{[^}]*\}/g, '')), '화면이 직접 적은 말에는 숫자가 없다 (한글로 적는다)');
+  ok(/if \(P\.paused\) \{ introMark\(\); Voice\.stop\(\);/.test(fn('function togglePause(')) && /Voice\.stop\(\);/.test(fn('function playLearn(')) && /if \(document\.hidden\) \{[^}]*Voice\.stop\(\);/.test(code) && /addEventListener\('pagehide', \(\) => Voice\.stop\(\)\)/.test(code) && (code.match(/togglePause\(\)/g) || []).length === 3, '화면: 일시정지 · 단계별 보기 · 화면이 가려질 때 말을 멈춘다');
+  ok(/<span id="pCount"><\/span><button class="vbtn" id="voiceBtn"><\/button><\/div>/.test(code) && !/P\.camMode \? '[^']*voiceBtn/.test(code) && /case 'voiceBtn': \{\s*if \(S\.voice\) introMark\(\);\s*S\.voice = !S\.voice; save\(\); updVoice\(\); renderCam\(\);\s*if \(S\.voice\) introRedo\('음성 안내를 켰어요'\); else Voice\.stop\(\);/.test(code), '화면: 음성 안내 켬 · 끔 버튼은 카메라 없이도 운동 화면 맨 윗줄에 있다 (스위치는 하나: S.voice)');
+  // --- 검토 반영 ---
+  // 안내를 말하는 중인가(guiding): 운동 소개가 끝난 뒤에 '삼, 이, 일'을 시작하려고 본다. 세는 말은 안내가 아니다
+  { const m = mk({ dur: t => (/소개/.test(t) ? 3000 : 300) }); const g0 = m.V.guiding(); m.V.count('둘'); const g1 = m.V.guiding(); m.run(500); m.V.say('두 번째, 글루트 브릿지 소개'); const g2 = m.V.guiding(); m.run(2900); const g3 = m.V.guiding(); m.run(200); const g4 = m.V.guiding();
+    m.V.say('가'); m.V.say('나'); const g5 = m.V.guiding(); m.run(100); const g6 = m.V.guiding(); m.V.stop(); const g7 = m.V.guiding();
+    ok(!g0 && !g1 && g2 && g3 && !g4 && g5 && g6 && !g7, '안내를 말하는 중(또는 말하려고 기다리는 중)에만 guiding — 세는 말 · 끝난 뒤 · 멈춘 뒤에는 아니다'); }
+  // 끝났다는 신호가 오는 기기에서는 신호를 믿는다: 어림보다 느린 목소리여도 세는 말이 기기의 줄에 쌓이지 않고 버려진다
+  { const slow = t => (200 + 190 * t.replace(/[^가-힣]/g, '').length) * 1.7, m = mk({ dur: slow }); const said = [];
+    m.V.count('올리기'); m.run(3000); // 첫 말의 끝 신호가 왔다 → 그 뒤로는 신호를 믿는다
+    for (const w of ['두 번째, 올리기', '둘', '멈춤', '둘', '내리기', '둘', '셋']) { said.push(m.V.count(w)); m.run(1000); }
+    const sp = m.log.filter(e => !e.cancel);
+    ok(sp.every(e => e.start - e.t <= 300) && sp.length < 8 && sp.length >= 4 && m.cancels() === 0, `느린 목소리(어림의 1.7배)에 끝 신호가 오면: 줄 선 말 없이(가장 늦은 시작 ${Math.max(...sp.map(e => e.start - e.t))}ms) 못 말할 것은 버린다 — ${sp.map(e => e.text).join(' · ')}`);
+    const m2 = mk({ dur: t => (t === '멈춘 말' ? 60000 : 300) }); m2.V.count('올리기'); m2.run(1000); m2.V.count('멈춘 말'); m2.run(SC.sayMs('멈춘 말', SC.CUE.RATE) * 1.7 + 300 - 100); const busy = m2.V.idle(); m2.run(200); const r = m2.V.count('셋');
+    const m4 = mk({ dur: t => (t === '멈춘 안내' ? 60000 : 300) }); m4.V.count('올리기'); m4.run(1000); m4.V.say('멈춘 안내'); m4.run(SC.sayMs('멈춘 안내', 1) * 3 + 2000 - 100); const g1 = m4.V.guiding(); m4.run(200); const g2 = m4.V.guiding();
+    ok(busy === false && r === true && m2.said().includes('셋') && g1 === true && g2 === false, '끝 신호를 놓쳐도 갇히지 않는다: 세는 속도의 짧은 말은 어림의 1.7배 + 0.3초, 안내는 어림의 3배 + 2초 뒤에 다시 말한다 (1초 남짓한 말 하나에 4~5초씩 막히지 않게)');
+    const m3 = mk({ events: false, dur: slow }); const got = []; for (const w of ['올리기', '둘', '멈춤']) { got.push(m3.V.count(w)); m3.run(1000); } ok(got.every(Boolean) && m3.said().length === 3, '끝 신호가 한 번도 안 온 기기에서는 지금처럼 어림으로 센다 (말이 빠지지 않는다)'); }
+  // 그 화면의 첫 말(운동 소개)부터 느린 목소리: 시작 신호가 오면 그 안내는 넉넉히 기다린다 → 소개가 끝나기 전에 '말이 끝났다'고 보지 않는다
+  { const m = mk({ dur: t => (/소개/.test(t) ? SC.sayMs(t, 1) * 1.7 : 300), starts: true }), t = '십 분 보통 루틴 시작. 첫 번째, 글루트 브릿지 소개. 여섯 회, 위에서 이 초, 삼 초에 내리기.'; m.V.say(t);
+    m.run(SC.sayMs(t, 1) * 1.3 + 800); const g1 = m.V.guiding(), r = m.V.count('삼'); m.run(SC.sayMs(t, 1) * 0.4 - 700); const g2 = m.V.guiding(); m.run(400); const r2 = m.V.count('이');
+    const m0 = mk({ dur: t => (/소개/.test(t) ? SC.sayMs(t, 1) * 1.7 : 300), events: false }); m0.V.say(t); m0.run(SC.sayMs(t, 1) * 1.3 + 800);
+    ok(g1 === true && r === false && g2 === false && r2 === true && m.said().join() === t + ',이' && m0.V.guiding() === false, '첫 안내가 어림보다 1.7배 느려도: 시작 신호가 온 기기에서는 끝날 때까지 안내 중으로 본다 (세는 말이 그 위에 줄 서지 않는다). 신호가 전혀 없는 기기는 지금처럼 어림으로'); }
+  // 화면: 검토에서 고친 자리들
+  const tk2 = fn('function tick('), rs = fn('function recSignal('), gf = fn('function gateFrame('), gu = fn('function gateUndo('), cf = fn('function cueFrame(');
+  ok(/if \(SC\.introWait\(\{ phase: P\.phase, left: P\.left, guiding: Voice\.guiding\(\), held: P\.iw \}\)\) \{ P\.iw\+\+; P\.tk\+\+; P\.act\+\+; return; \}\s*if \(P\.phase === 'prep' && P\.left === 4 && P\.iw >= SC\.CUE\.INTRO\) Voice\.free\(\);\s*const lrn = learning\(\);/.test(tk2) && /P\.gk = null; P\.iw = 0;/.test(fn('function rate(')) && /fbAt: 0, iw: 0, u0: \{ at: 0, left: 0, cs: 0 \}, ld: false \};/.test(code), "화면: 운동 소개가 읽히는 동안에는 준비의 마지막 3초를 시작하지 않는다 (SC.introWait · 운동마다 다시 센다)");
+  ok(/if \(!P\.ready && P\.okSince && now - P\.okSince >= 1000 && !\(Voice\.guiding\(\) && now - P\.okSince < 1000 \+ SC\.CUE\.INTRO \* 1000\)\) \{/.test(rs), "화면: 카메라가 시작 자세를 알아봐도 안내가 끝난 뒤에 '삼, 이, 일'을 시작한다 (SC.CUE.INTRO초까지만 기다린다)");
+  ok(/if \(ld && !P\.ld\) P\.u0 = \{ at: P\.at, left: P\.left, cs: P\.cs \};\s*if \(g\.kind !== 'time' \|\| \(g\.go && !ld\)\) P\.ld = false; else if \(ld\) P\.ld = true;\s*if \(g\.undo && \(P\.at > P\.u0\.at \|\| P\.cs > P\.u0\.cs\)\) gateUndo\(\);/.test(gf) && /const u = P\.u0, back = P\.cs - u\.cs;\s*P\.act -= back; P\.dry \+= back; P\.left = u\.left; P\.at = u\.at; P\.cs = P\.credSeen = u\.cs;/.test(gu) && /heard: null, rep: 0, ph: SC\.cuePh\(P\.cue\.o, u\.at\)/.test(gu) && /P\.dry = 0; P\.u0 = \{ at: 0, left: h\.sec, cs: 0 \}; P\.ld = false;/.test(fn('function advance(')),
+    '화면: 움직임 없이 지나간 첫 움직임을 기다리는 시간은 무른다 — 그 시간이 열린 자리(P.u0: 세트의 시작, 또는 멈췄다 이어 간 자리)까지만. 그 앞에 인정된 것은 남는다 (SC.gate의 undo. 동작은 아래 35에서 돌려 본다)');
+  ok(/const metro = c\.o\.metro \|\| P\.gk === 'reps', at = P\.at;/.test(cf) && !/P\.total - P\.left/.test(cf) && !/Date\.now|performance\.now/.test(cf), '화면: 템포가 있는 세트의 세는 말은 세트 시계(P.at) 하나만 본다 (남은 시간이나 벽시계로 세지 않는다). 한 번 카메라가 이끈 반복 세트는 끝까지 차례 없는 시간표');
+  ok(/const n = P\.phase === 'work' && P\.gk === 'reps' \? repGoal\(\) : 0, r = Math\.min\(n, P\.cr\);\s*setTxt\(\$\('#pLeft'\), n \? `\$\{r\}\/\$\{n\}` : String\(P\.left\)\);/.test(app) && /\(RING \* \(1 - \(n \? \(n - r\) \/ n : P\.left \/ P\.total\)\)\)/.test(app), '화면: 카메라가 이끄는 반복 세트의 원은 인정된 횟수/목표를 보여 준다 (남은 시간이 아니라)');
+  ok(/const repGoal = \(\) => \(isRep\(\) \? SC\.repsIn\(cur\(\)\.id, P\.lv, cur\(\)\.sec\) \|\| 0 : 0\);/.test(code), '화면: 반복 세트의 목표는 화면 글의 횟수 그대로 (SC.repsIn)');
+  ok(/if \(!P\.paused && P\.seenInWork && !seen && P\.lostAt && now - P\.lostAt > 5000\) \{\s*P\.paused = true; P\.autoPaused = true;/.test(rs), '화면: 운동 중 몸이 5초 넘게 안 보이면 저절로 멈춘다 (카메라가 이끄는 세트에서도)');
+  ok(/if \(g\.msg && Date\.now\(\) - P\.lastSay > 4500\) \{ P\.lastSay = Date\.now\(\); say\(g\.msg\); \}/.test(code.slice(code.indexOf('function gatedTick('), code.indexOf('function tick('))), '화면: 서 있을 때의 할 일은 방금(4.5초 안) 말한 것이면 다시 말하지 않는다 (소리만)');
+  ok(/case 'skip': if \(P\.phase === 'work'\) P\.vdone \+= setCred\(\); P\.phase = 'rate'; P\.cres = null; rate\(2, true\); break;/.test(code) && /const keep = !!skip && P\.camMode;/.test(fn('function rate(')) && /reps: d >= 2 && !keep \? null : r\.reps, \.\.\.\(P\.camMode \? \{ v: d >= 2 && !keep \? 0 : Math\.round\(r\.vt \|\| 0\) \} : \{\}\)/.test(fn('function rate(')), '화면: 건너뛰기도 그때까지 카메라가 인정한 시간 · 반복을 기록에 남긴다 (하던 세트의 것까지)');
+  ok(/const hushed = \(\) => !!P && \(P\.phase === 'rate' \|\| \(P\.paused && !P\.autoPaused\)\);/.test(code) && /!entering && !brief && !hushed\(\) && Date\.now\(\) - P\.lastSay > 4500/.test(code) && /if \(!hushed\(\) && !Voice\.guiding\(\) && \(!P\.saidSeen \|\| now - P\.saidSeen > 15000\)\) \{ P\.saidSeen = now; say\('인식됐어요'\); \}/.test(rs) && /if \(!hushed\(\) && !\(P\.phase !== 'work' && Voice\.guiding\(\)\)\) say\('몸이 화면 밖이에요'\);/.test(rs) && /if \(!Voice\.guiding\(\)\) \{ if \(pose && !P\.posed && now - P\.lastSay > 6000\) \{ P\.lastSay = now; say\(fb\.fix \|\| fb\.msg\); \} P\.posed = pose; \}/.test(rs), "화면: 직접 멈춰 둔 동안(일시정지 · 단계별 보기)과 체감을 고르는 화면에서는 카메라 안내도 말하지 않는다. '인식됐어요'는 운동 소개를 끊지 않는다(소리만)");
+  ok(/\{ tp: x\.tp, per: x\.per, key: SC\.moveKey\(cur\(\)\.id, P\.lv\) \}/.test(code), '화면: 추적기에 변형 동작의 열쇠를 준다 (골반 말고 한 발 떼기는 다리의 움직임을 본다)');
+  ok(/say\(`휴식\. 다음은 \$\{SC\.ordKo\(P\.set\)\} 세트`\)/.test(code) && /say\(SC\.nextSay\(n \? xName\(n\.id, P\.lv\) : '', n && P\.camMode \? VIEWS\[EX\[n\.id\]\.view\] : ''\)\)/.test(code), "화면: '휴식. 다음은 두 번째 세트' · '수고했어요. 다음은 …' (숫자 없이, 다음 운동은 세트가 끝난 뒤에)");
+  ok(/if \(was === 'on'\) say\('카메라가 꺼졌어요\. 시간대로 이어 가요'\)/.test(code) && /say\('카메라가 멈췄어요\. 시간대로 이어 가요'\)/.test(code) && /if \(led\) say\('카메라를 껐어요\. 시간대로 이어 가요'\)/.test(code), '화면: 카메라가 이끌던 세트에서 카메라가 꺼지거나 멈추면 말로도 알린다');
+}
+
+// 34) v7.1 검토 반영: 말로 옮기기(SC.spoken) · 운동 소개를 기다리기(SC.introWait) · 인정된 횟수를 말할 때(SC.repCue)
+{
+  const sp = SC.spoken, HAN = /^[가-힣]+([ ,.!?]+[가-힣]+)*[.!?]?$/;
+  ok(sp('90/90 벽 호흡') === '구십 구십 벽 호흡' && sp('엎드려 Y 레이즈') === '엎드려 와이 레이즈' && sp('한발 힙힌지 (맨몸 RDL)') === '한발 힙힌지, 맨몸 알디엘' && sp('벽 기대 앉기 (월싯)') === '벽 기대 앉기, 월싯' && sp('플랭크 (골반 말기). 45초 유지.') === '플랭크, 골반 말기. 사십오 초 유지.', '말로 옮기기: 이름의 숫자 · 영문 · 괄호 → ' + sp('90/90 고관절 전환 (손 떼고)'));
+  ok(sp('온몸이 화면에 들어오게 2~3m 떨어져 주세요') === '온몸이 화면에 들어오게 이삼 미터 떨어져 주세요' && sp('허리가 꺾였어요 · 갈비뼈를 내려요') === '허리가 꺾였어요, 갈비뼈를 내려요' && sp('좌우 각 35초, 발을 앞·옆으로') === '좌우 각 삼십오 초, 발을 앞, 옆으로' && sp('누워서 무릎을 90도로 들어요') === '누워서 무릎을 구십 도로 들어요' && sp('무릎을 바닥에서 3cm만 띄우기') === '무릎을 바닥에서 삼 센티미터만 띄우기', '말로 옮기기: 기호와 단위 → ' + sp('2~3m · 90도'));
+  ok(sp('2번째, 글루트 브릿지. 6회, 위에서 2초, 3초에 내리기.') === '두 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.' && sp('10분 보통 루틴 시작. 첫 번째, x') === '십 분 보통 루틴 시작. 첫 번째,' && sp('1시간 하드 루틴 시작') === '한 시간 하드 루틴 시작' && sp('자세 점수 100점') === '자세 점수 백 점' && sp('자세 점수 85점') === '자세 점수 팔십오 점' && sp('1번') === '한 번' && sp('12번째') === '열두 번째' && sp('20회') === '이십 회', '말로 옮기기: 수는 단위에 맞춰 (번 · 번째 · 시간은 한 · 두, 그 밖은 일 · 이)');
+  ok(sp('') === '' && sp(null) === '' && sp('이어서 할게요') === '이어서 할게요' && sp('좋아요! 그대로') === '좋아요! 그대로' && sp('시작, 삼십 초 버티기') === '시작, 삼십 초 버티기', '이미 한글인 말은 그대로');
+  { // 실제로 말하게 되는 글: 모든 운동 이름 × 난이도, 운동 소개(새 동작 · 아는 동작 · 달라진 점, 카메라 있음 · 없음), 코치의 문구
+    if (!window.Coach) require(D + '/coach.js');
+    const C = window.Coach, bad = [], seen = new Set(), chk = t => { const o = sp(t); seen.add(t); if (!HAN.test(o)) bad.push(`${t} → ${o}`); };
+    for (const id in EX) for (const lv of SC.LEVEL_KEYS) { const x = SC.exAt(id, lv); chk(x.name);
+      for (const sec of [15, 30, 45, 75]) for (const fresh of [0, 1]) for (const cam of [false, true]) for (const ch of [false, true]) { chk(`${SC.LEVELS[lv].name} 루틴 시작. 첫 번째, ` + SC.introText(id, lv, sec, fresh, cam, ch)); chk('12번째, ' + SC.introText(id, lv, sec, fresh, cam, ch)); }
+      chk(SC.nextSay(x.name, SC.VIEWS[x.view])); }
+    for (const k in C.E) chk(C.E[k]);
+    for (const id in C.POSE) { if (C.POSE[id].msg) chk(C.POSE[id].msg); if (C.POSE[id].fix) chk(C.POSE[id].fix); }
+    for (const k in C.IDLE_MSG) chk(C.IDLE_MSG[k]);
+    for (const k in C.HINT) chk(C.HINT[k]);
+    chk(C.WHY_FAST); { const t = C.tracker('plank', 'side'); chk(t.step(null, 1, 0).msg); chk(t.step(Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.9 })), 1, 33).msg); }
+    for (const t of ['10분 보통 루틴 시작. 첫 번째, 글루트 브릿지.', '60분', '5분', '휴식. 다음은 두 번째 세트', '운동 끝. 수고했어요. 자세 점수 92점', '잘 안 되면 화면의 완료를 누르거나 카메라를 꺼 주세요', '인식이 잘 안 되면 바로 시작을 누르거나 카메라를 꺼 주세요', '카메라가 멈췄어요. 시간대로 이어 가요', '화면 밖이라 잠시 멈췄어요', '무릎을 세우고 누워 주세요. 바로 시작을 눌러도 돼요']) chk(t);
+    ok(!bad.length && seen.size > 300, `안내로 말하는 글 ${seen.size}가지: 옮기고 나면 한글 · 쉼표 · 마침표뿐이다 (숫자 · 영문 · 기호 없음)` + (bad.length ? ' ✗ ' + bad.slice(0, 5).join(' | ') : '')); }
+  // 운동 소개를 기다리기
+  const iw = (phase, left, guiding, held) => SC.introWait({ phase, left, guiding, held });
+  ok(iw('prep', 4, true, 0) && iw('prep', 4, true, SC.CUE.INTRO - 1) && !iw('prep', 4, true, SC.CUE.INTRO) && !iw('prep', 4, false, 0) && !iw('prep', 5, true, 0) && !iw('prep', 3, true, 0) && !iw('prep', 15, true, 0) && !iw('rest', 4, true, 0) && !iw('switch', 4, true, 0) && !iw('work', 4, true, 0) && iw('prep', 4, true) && SC.CUE.INTRO >= 8,
+    "운동 소개가 읽히는 중이면 준비의 남은 4초에서 기다린다(다음 눈금이 '삼'): 소개가 끝나면 바로, 길어도 " + SC.CUE.INTRO + '초 뒤에는 간다. 휴식 · 반대쪽 준비 · 운동 중에는 기다리지 않는다');
+  { // 아는 동작의 준비(5초)에 소개가 6.4초 걸릴 때: 1초 눈금을 흉내 낸다 → 소개가 끝난 다음 눈금부터 삼 · 이 · 일
+    const runPrep = (introMs, cap) => { let left = SC.T.PREP, held = 0; const said = []; for (let t = 1; t <= 40 && left > 0; t++) { if (SC.introWait({ phase: 'prep', left, guiding: t * 1000 <= introMs, held })) { held++; continue; } left--; const w = SC.cueTick('prep', left); if (w) said.push(`${w}@${t}`); } return { said: said.join(' '), held }; };
+    const a = runPrep(6400), b = runPrep(1500), c = runPrep(60000);
+    ok(a.said === '삼@7 이@8 일@9' && a.held === 5 && b.said === '삼@2 이@3 일@4' && b.held === 0 && c.held === SC.CUE.INTRO && c.said === `삼@${SC.CUE.INTRO + 2} 이@${SC.CUE.INTRO + 3} 일@${SC.CUE.INTRO + 4}`, `준비 5초에 소개가 6.4초: ${a.said} (소개 뒤에) · 소개가 짧으면 지금처럼 ${b.said} · 끝없이 말하는 것처럼 보여도 ${SC.CUE.INTRO}초만 기다린다`); }
+  ok(SC.rateWait({ left: 1, guiding: true, held: 0 }) && SC.rateWait({ left: 1, guiding: true, held: SC.CUE.RATEW - 1 }) && !SC.rateWait({ left: 1, guiding: true, held: SC.CUE.RATEW }) && !SC.rateWait({ left: 1, guiding: false, held: 0 }) && !SC.rateWait({ left: 2, guiding: true, held: 0 }) && !SC.rateWait({ left: 8, guiding: true }) && SC.rateWait({ left: 1, guiding: true }),
+    "체감 고르기의 마지막 1초: '수고했어요. 다음은 …'이 아직 읽히는 중이면 끝나기를 기다렸다 넘어간다 (" + SC.CUE.RATEW + '초까지만)');
+  { const app = require('fs').readFileSync(D + '/app.js', 'utf8');
+    ok(/P\.tk\+\+; P\.act\+\+;\s*if \(SC\.rateWait\(\{ left: P\.rateLeft, guiding: Voice\.guiding\(\), held: P\.rw \}\)\) \{ P\.rw\+\+; return; \}[^\n]*\n\s*P\.rateLeft--;/.test(app) && /P\.rateLeft = T\.RATE; P\.rw = 0;/.test(app), '화면: 체감 고르기의 자동 넘어가기는 하던 말이 끝난 뒤에 (SC.rateWait)');
+    ok(/if \(n >= repGoal\(\)\) \{ c\.q = \[\]; c\.upto = Infinity; \}/.test(app), '화면: 목표를 채운 횟수를 말한 뒤에는 메트로놈의 말을 그친다 (세트가 곧 끝난다)'); }
+  // 인정된 횟수를 말할 때: 세는 말 사이에 끼우지 않는다
+  const rc = (next, at, last) => SC.repCue({ next, at, lead: 650, last });
+  ok(rc({ at: 6375, count: 3 }, 6370) === 'wait' && rc({ at: 6375, count: 3 }, 5000) === 'wait', "인정된 횟수: 다음에 말할 것이 세는 말이면 기다린다 ('둘 · 두 번 · 셋'이 되지 않게)");
+  ok(rc({ at: 7875 }, 6700) === 'wait' && rc({ at: 7875 }, 7200) === 'fold' && rc({ at: 7875 }, 7226) === 'fold' && rc({ at: 7875 }, 7174) === 'wait' && rc({ at: 9000 }, 7000) === 'now' && rc({ at: 8650 }, 7000) === 'wait' && rc({ at: 8651 }, 7000) === 'now', "다음 구간 이름까지 1초 넘게 비면 따로('한 번'), 아니면 그 이름 앞에 붙여 한마디로('한 번, 올리기': 말하는 시간만큼 앞에서 시작)");
+  ok(rc(null, 5000) === 'now' && rc({ at: 6375, count: 3 }, 6370, true) === 'now' && rc({ at: 7875 }, 7000, true) === 'now', '말할 것이 더 없거나, 목표를 채운 마지막 횟수는 바로 말한다 (곧 세트가 끝난다)');
+  { // 브릿지 보통을 박자대로 하는 사람: 내리기의 2초째('셋')에 인정된다 → '셋' 다음, 다음 '올리기' 앞에 붙는다
+    const o = SC.cueOf('bridge', 'normal', 45, true), q = SC.cueWords(o, 0, 20000), said = []; let rep = 0;
+    for (let at = 0; at <= 16000; at += 25) {
+      if (at === 6375 || at === 13875) rep = at === 6375 ? 1 : 2;
+      while (q.length && q[0].at <= at) { const w = q.shift(); if (w.at !== said.skip) said.push(w.text); }
+      if (rep) { const how = SC.repCue({ next: q[0] || null, at, lead: SC.sayMs(SC.repWord(rep) + ',', SC.CUE.RATE), last: false }); if (how !== 'wait') { said.push(SC.repWord(rep) + (how === 'fold' ? ', ' + q[0].name : '')); if (how === 'fold') said.skip = q[0].at; rep = 0; } }
+    }
+    ok(said.join('|') === '둘|멈춤|둘|내리기|둘|셋|한 번, 올리기|둘|멈춤|둘|내리기|둘|셋|두 번, 올리기', '박자대로 하는 브릿지(카메라): ' + said.join(' · ')); }
+}
+// 35) v7.1 두 번째 검토 반영: 운동 화면의 진행을 돌려 본다 — app.js에서 진행 부분(Voice · 세트의 진행 · 일시정지 · 카메라 알림 · 그림 루프의 운동 부분)을 떼어 가짜 시계 · 가짜 타이머 · 가짜 말하기 · 가짜 화면 · 가짜 코치로 돌린다.
+//     세트 시작 → 인정 → 일시정지 → 이어 가기 → 서 있음을 실제 코드로 지나간다 (글자만 견주는 시험은 동작이 틀려도 통과한다: 검토에서 세트 전체가 0초로 되돌아가는 것을 아무 시험도 보지 못했다)
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8');
+  function rig(o = {}) {
+    const cut = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i + 1); if (i < 0 || j < 0) throw new Error('app.js에서 찾지 못함: ' + (i < 0 ? a : b)); return app.slice(i, j); };
+    const src = [cut('const Voice = (() => {', '\nVoice.init();'), 'const say = text => Voice.say(SC.spoken(text));',
+      cut('let P = null, timer = 0;', '\nfunction rate(d, skip) {'), cut(app.includes('function introMark()') ? 'function introMark()' : 'function togglePause()', '\n// 운동 중에 그림을 눌렀다'), cut('function camDown(st, was) {', '\nfunction camStop() {'),
+      'function frame(dt) { lastDt = dt; ' + cut("  if (P && P.phase === 'work' && !P.paused) {", '\n  // 새 동작의 준비 시간') + ' }',
+      'return { Voice, startSession, advance, tick, frame, togglePause, cueRep, camDown, introRedo, tickPart, retick, waitText, P: () => P };'].join('\n');
+    // 가짜 시계와 타이머 (setTimeout · setInterval: 1초 눈금과 말하기의 타이머가 제 시각에 돈다)
+    let now = 1e6, seq = 0, h = null; const timers = [];
+    const add = (fn, ms, every) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, ms || 0), fn, every }); return id; }, del = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
+    const runTo = end => { for (;;) { timers.sort((x, y) => x.at - y.at || x.id - y.id); const t = timers[0]; if (!t || t.at > end) break; now = t.at; if (t.every) t.at += t.every; else timers.shift(); t.fn(); } now = end; };
+    // 가짜 말하기: 말마다 길이(앱의 어림 SC.sayMs × k)가 있고 줄을 선다. M = { k 빠르기, start 시작 신호를 주는가, end 끝 신호 'on' | 'late'(lag ms 늦게) | 'never' }
+    const M = { k: 1, start: true, end: 'on', lag: 400, ...(o.voice || {}) }, said = [];
+    let q = [], cur = null;
+    const next = () => { if (cur || !q.length) return; const u = cur = q.shift(); u.e.start = now; if (M.start && u.onstart) u.onstart({});
+      add(() => { if (cur !== u) return; u.e.end = now; cur = null; if (M.end === 'on' && u.onend) u.onend({}); if (M.end === 'late' && u.onend) add(() => { if (!u.e.cut) u.onend({}); }, M.lag); next(); }, SC.sayMs(u.text, u.rate) * M.k); };
+    const synth = { speak(u) { u.e = { t: now, text: u.text, rate: u.rate, start: null, end: null }; said.push(u.e); q.push(u); next(); },
+      cancel() { said.push({ t: now, cancel: true }); const was = cur; q.forEach(u => { u.e.cut = true; }); q = []; if (cur) { cur.e.cut = true; cur.e.end = now; cur = null; if (M.end !== 'never' && was.onerror) was.onerror({ error: 'interrupted' }); } },
+      resume() {}, getVoices: () => [], addEventListener() {} };
+    // 가짜 화면: 무엇을 찾아도 빈 칸 하나. '완료' 버튼은 가로 화면처럼 첫 화면 아래에 있고(위 531 · 화면 높이 390), 보이게 내리면 운동 화면의 스크롤이 368이 된다
+    const els = {}, calls = [];
+    const el = k => els[k] || (els[k] = { hidden: false, textContent: '', innerHTML: '', scrollTop: 0, style: {}, dataset: {}, firstChild: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, focus() {}, blur() {},
+      getBoundingClientRect: () => (k === '#next' ? { top: 531 - els['#play'].scrollTop, bottom: 595 - els['#play'].scrollTop } : { top: 0, bottom: 10 }), scrollIntoView() { calls.push('scroll:' + k); els['#play'].scrollTop = 368; } });
+    el('#play');
+    const known = d => ({ date: d, t: 1, min: 5, lv: 'normal', cam: false, vr: 0, dur: 300, holes: Object.keys(EX).map(id => ({ id, sets: 1, sec: 30, d: 0, form: null, reps: null })), load: {} }); // 아는 동작(두 번 해 봄): 소개가 짧다
+    const S = { voice: o.voiceOn !== false, sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
+    const noop = new Set(['realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
+    const env = { SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
+      window: { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; this.rate = 1; } }, document: { hidden: false, body: { style: {} }, activeElement: null }, navigator: {}, innerHeight: 390,
+      performance: { now: () => now }, Date: { now: () => now }, setTimeout: (f, ms) => add(f, ms), clearTimeout: del, setInterval: (f, ms) => add(f, ms, ms), clearInterval: del,
+      minLabel: m => m + '분', planSec: x => x.sec * x.sets * (EX[x.id].sides ? 2 : 1), xName: (id, lv) => SC.exAt(id, lv).name };
+    env.SpeechSynthesisUtterance = env.window.SpeechSynthesisUtterance;
+    // 떼어 낸 코드가 찾는 이름은 모두 여기서 준다: 위의 것, 아무 일도 하지 않는 화면 그리기(noop: 부른 것은 적어 둔다), 그 밖의 이름은 오류(틀이 모르는 것에 기대지 않게)
+    const scope = new Proxy(env, { has: (t, k) => typeof k === 'string' && (k in t || !(k in globalThis)), get: (t, k) => { if (typeof k !== 'string') return undefined; if (k in t) return t[k]; if (noop.has(k)) return () => { calls.push(k); }; throw new Error('틀에 없는 이름: ' + k); }, set: (t, k, v) => { t[k] = v; return true; } });
+    h = new Function('env', 'with (env) {\n' + src + '\n}')(scope);
+    // 가짜 코치: coach.js가 화면에 주는 것(ok · good · lead · idle · errs · msg · view) 그대로. 움직임을 보는 시간 운동은 켜질 때마다(세트 시작 · 이어 가기 · 카메라를 다시 켬)
+    // 첫 움직임을 기다리는 시간(lead)이 열리고, 그동안은 자세만 맞아도 인정된다. 움직임이 보이면 닫히고, 끝내 안 보이면 인정이 풀린 채 lead로 남는다
+    const LEAD = 3400, STILL = 4500, GRACE = 1000, C = { on: false, actAt: 0, lead: false, movedAt: null, okAt: null }, who = { seen: true, pose: true, moving: false, reps: 0 };
+    const feed = () => { const P = h.P(); if (!P || P.camState !== 'on') return; const active = P.phase === 'work' && !P.paused, rep = env.Coach.REPS.includes(P.r.steps[P.i].id);
+      if (active !== C.on) { C.on = active; C.actAt = now; C.lead = active && !rep; C.movedAt = null; }
+      let good = rep ? null : false, idle = null, msg = '좋아요! 그대로';
+      if (C.on && !rep) { if (who.moving) { C.movedAt = now; C.lead = false; }
+        const moved = (C.movedAt != null && now - C.movedAt <= STILL) || (C.lead && now - C.actAt <= LEAD);
+        if (who.pose && moved) C.okAt = now;
+        good = C.okAt != null && now - C.okAt <= GRACE;
+        if (who.pose && !moved) { idle = 'move'; msg = '동작을 시작해요'; } }
+      else if (C.on) { good = who.moving; if (!who.moving) { idle = 'move'; msg = '동작을 시작해요'; } }
+      P.fb = { ok: who.seen, good, lead: C.on && C.lead, idle, errs: [], msg, view: who.seen ? 'side' : 'none', vt: 0, reps: who.reps, rej: 0, start: true, sig: who.seen ? 3 : 0 }; P.fbAt = P.frameAt = now; };
+    // 시간을 보낸다: 50ms마다 영상 한 장(코치) → 그림 한 프레임(animate의 운동 부분). 타이머는 제 시각에
+    const run = (ms, each) => { for (let t = 0; t < ms; t += 50) { runTo(now + 50); if (!env.freeze) feed(); h.frame(50); if (each) each(); } };
+    const until = (f, max = 90000) => { let t = 0; while (!f() && t < max) { run(250); t += 250; } return t; };
+    // 운동을 시작한다(진짜 startSession). 카메라 모드면 카메라는 켜진 것으로. go = 소개가 끝난 뒤 세트를 연다 / credit = 카메라가 반복 하나를 인정했다(recSignal이 하는 일)
+    const start = steps => { h.startSession({ min: 5, level: 'normal', steps }); const P = h.P(); if (P.camMode) { P.camState = 'on'; P.cam = { setActive() {}, result: () => ({ form: null, reps: null, vt: 0, rej: 0 }), stop() {} }; } return P; };
+    const go = () => { until(() => !h.Voice.guiding(), 20000); h.advance(); };
+    const credit = () => { const P = h.P(); who.reps++; P.gk = 'reps'; P.cr++; h.cueRep(P.cr); };
+    return { h, V: h.Voice, env, who, C, run, until, start, go, credit, said, calls, els, now: () => now, heard: () => said.filter(e => !e.cancel && e.start != null).map(e => e.text), cancels: () => said.filter(e => e.cancel).length };
+  }
+  // --- '동작을 시작해요'를 말하는 때 (app.js의 renderFb를 그 글자 그대로 돌린다): 카메라가 이끄는 세트에서는 뜨는 순간에 말하지 않고(2~3초째의 알림에 맡긴다), 카메라가 이끌지 않으면(영상 파일 연습) 지금처럼 바로 말한다.
+  //     방향이 틀렸거나 그 운동의 자세가 아닐 때의 말은 카메라가 이끌어도 바로 한다 (v7.1 마무리: 바르게 움직이는 사람이 일렁이는 화면에서 인정이 잠깐 끊길 때마다 꾸중을 들었다) ---
+  { const fbOf = (idle, msg, ok = true) => ({ ok, good: false, idle, errs: [], msg, view: ok ? 'side' : 'front', vt: 0, reps: 0, rej: 0, score: null, hint: '' });
+    const mk = gk => { const said = [], P = { fb: null, phase: 'work', lv: 'normal', camMode: true, camState: 'on', camFile: !gk, gk, cs: 5, stall: 0, lastErr: '', lastSay: 0, rejAt: 0, hint: null, repsHtml: '', ready: true, paused: false };
+      const env = { P, SC, Coach: { REPS: [] }, $: () => ({ hidden: false, className: '', innerHTML: '' }), cur: () => ({ id: 'catCow', sec: 30 }), learning: () => false, credNow: () => 5, camGate: () => !!gk, isLost: fb => !!fb.ok && fb.good === false && !fb.errs.length, isStuck: () => false,
+        waiting: () => false, sideName: () => '', setTxt() {}, resting: () => false, recSignal() {}, updBig() {}, hushed: () => false, say: t => said.push(t), Date: { now: () => 1e6 } };
+      const fn = appFn('function renderFb() {', env); return { said, show: fb => { P.fb = fb; P.lastSay = 0; fn(); return said.length; }, P }; };
+    const led = mk('time'), a = led.show(fbOf('move', '동작을 시작해요')), a2 = led.P.lastErr, b = led.show(fbOf('pose', '네발 자세를 잡아 주세요')), c = led.show(fbOf(null, '몸 옆면이 카메라를 향하게 돌아서 주세요', false));
+    const rp = mk('reps'), d = rp.show(fbOf('move', '동작을 시작해요')), e = rp.show(fbOf('deep', '끝까지 움직여요')), free = mk(null), f = free.show(fbOf('move', '동작을 시작해요'));
+    ok(a === 0 && a2 === 'lost:move' && b === 1 && c === 2 && d === 0 && e === 1 && f === 1 && free.said[0] === '동작을 시작해요' && led.said.join('|') === '네발 자세를 잡아 주세요|몸 옆면이 카메라를 향하게 돌아서 주세요',
+      `renderFb(실제 함수): 카메라가 이끄는 세트에서 "동작을 시작해요"는 뜨는 순간에 말하지 않는다(시간 세트 ${a}번 · 반복 세트 ${d}번). 자세 · 방향 · "끝까지 움직여요"는 바로 말하고, 카메라가 이끌지 않을 때는 "동작을 시작해요"도 바로 말한다(${f}번)`); }
+  // --- '바로 시작' · '완료'를 1초보다 빨리 이어 눌러도 흐른 시간이 운동 시간에 남는다 (app.js의 'next' 처리: tickPart → advance → retick. v7.1 마무리: 누를 때마다 1초 눈금을 새로 시작해, 빨리 누르면 눈금이 한 번도 오지 않고
+  //     운동 시간이 0:00으로 적혔다 → 0초 기록은 시간에 맞춘 상한 없이 공을 다 받았다) ---
+  { const R = rig({ cam: false }), P = R.start([{ id: 'plank', sets: 3, sec: 30 }]), press = () => { R.h.tickPart(); P.left = 0; R.h.advance(true); R.h.retick(); };
+    R.run(250); press(); const a = P.act; R.run(250); press(); R.run(250); press(); const b = P.act, ph = P.phase; R.run(1600); press(); const c = P.act;
+    ok(Math.abs(a - 0.25) < 0.06 && Math.abs(b - 0.75) < 0.06 && ph === 'work' && Math.abs(c - 2.35) < 0.06, `0.25초마다 세 번 누름: 운동 시간 ${b.toFixed(2)}초(전에는 0초). 눈금 하나 뒤 0.6초에 누르면 그 0.6초도 남는다 → ${c.toFixed(2)}초`);
+    ok(/case 'next': case 'bigGo': tickPart\(\); P\.left = 0; advance\(true\); retick\(\); break;/.test(app), "화면: '바로 시작' · '완료'는 눈금을 새로 시작하기 앞서 지난 눈금 뒤의 시간을 더한다(tickPart)");
+    P.paused = true; R.run(300); const d = P.act; R.h.tickPart(); ok(P.act === d, '멈춰 있는 동안에는 더하지 않는다'); }
+  { const R = rig({ cam: false }), P = R.start([{ id: 'plank', sets: 3, sec: 30 }]); R.run(1300); R.h.togglePause(); R.run(10500); R.h.togglePause(); R.run(150); const d = P.act; R.h.tickPart(); const add = P.act - d;
+    ok(add > 0.1 && add < 0.2, `일시정지 10.5초 뒤 이어 가서 0.15초 만에 누름: 그 0.15초만 더한다(${add.toFixed(2)}초) — 멈춰 있던 동안의 눈금 뒤 시간(0.95초)은 운동 시간이 아니다 (재확인)`);
+    ok(/function tickPart\(\) \{ if \(P && tickAt && !P\.paused && !waiting\(\) && !\(P\.phase === 'work' && P\.gk\)\) P\.act \+= Math\.max\(0, Math\.min\(1, \(performance\.now\(\) - tickAt\) \/ 1000\)\); \}/.test(app), 'tickPart: 몸을 기다리는 중 · 카메라가 이끄는 세트에서는 더하지 않고, 한 번에 1초를 넘지 않는다(잠들었다 깬 탭)'); }
+  { const R = rig(), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.go(); R.who.moving = true; R.run(1400); const gk = P.gk, d = P.act; R.h.tickPart(); ok(!!gk && P.act === d, `카메라가 이끄는 세트(${gk})에서 '완료': 눈금 뒤의 시간을 더하지 않는다(인정된 시간만 운동 시간이다)`); }
+  ok(/'바른 동작만 세어요'/.test(app) && !/바른 동작만 세요/.test(app) && /카메라를 쓸 수 없어요 · 설정에서 카메라를 허용해 주세요/.test(app) && !/브라우저 설정에서 카메라/.test(app), "문구: '바른 동작만 세어요' · '설정에서 카메라를 허용해 주세요'");
+  ok(/id="camBox" role="img" aria-label="내 모습" hidden>/.test(app) && /<canvas id="cc" aria-hidden="true">/.test(app) && !/b\.setAttribute\('aria-label', '음성 안내'\)/.test(app), '읽어 주는 이름: 카메라 칸은 "내 모습", 뼈대 캔버스는 읽지 않고, 음성 버튼의 이름은 보이는 글자 그대로');
+  // --- 자세는 잡혔고 운동 소개가 끝나기를 기다리는 동안의 한 줄 (app.js의 waitText): '자리 잡으면 시작'이 아니라 '안내가 끝나면 시작' ---
+  { const R = rig(), P = R.start([{ id: 'plank', sets: 1, sec: 30 }]); R.run(300); const g = R.V.guiding(), before = R.h.waitText(); P.okSince = R.now(); const held = R.h.waitText(); P.phase = 'switch'; const sw = R.h.waitText(); P.phase = 'prep';
+    R.until(() => !R.V.guiding(), 20000); const after = R.h.waitText();
+    ok(sw === '반대쪽 자세를 잡으면 시작', `반대쪽 준비: 말하는 중('반대쪽')에도 "${sw}" (재확인: 0.7초 동안 '안내가 끝나면 시작'으로 바뀌었다)`);
+    ok(g && before !== '안내가 끝나면 시작' && held === '안내가 끝나면 시작' && after === before && /introHeld\(\) \? '<small>곧 시작<\/small>'/.test(app), `카메라 모드의 준비: 인식됐고 소개가 읽히는 동안에는 "${held}"(큰 칸은 "곧 시작"), 그 밖에는 "${before}"`); }
+  // --- 카메라 화면의 연결 (v7.1 마무리: 아래 다섯 가지는 되돌려도 통과하는 시험이 없었다). app.js의 bigShow · renderCam · camZoom · zoomApply를 그 글자 그대로 돌린다 ---
+  { const mkEl = () => { const cls = new Set(); return { hidden: false, textContent: '', style: {}, clientWidth: 300, clientHeight: 400, classList: { contains: c => cls.has(c), toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); }, add: c => cls.add(c), remove: c => cls.delete(c) }, parentElement: null, cls }; };
+    const els = {}, $ = k => els[k] || (els[k] = Object.assign(mkEl(), { parentElement: mkEl() })), env = { $, S: { voice: true }, innerWidth: 393, camRO: true, camSize: [300, 400], camPw: 353 };
+    env.bigShow = appFn('function bigShow(on) {', env, ' }');
+    env.bigShow(true); const a = !$('#pBig').hidden && $('#pTimer').cls.has('bigon'); env.bigShow(false); const b = $('#pBig').hidden && !$('#pTimer').cls.has('bigon');
+    ok(a && b, '큰 숫자를 띄우면 남은 시간 줄에 .bigon이 붙고(원이 자리를 비킨다), 내리면 큰 숫자가 숨고 .bigon도 떨어진다 (bigShow)');
+    // 카메라가 꺼지면(끔 · 죽음) 큰 숫자를 내려 남은 시간의 원이 돌아온다
+    Object.assign(env, { P: { camState: 'on', camMode: true, camFile: false, fb: null, seen: true }, gateSync() {}, learning: () => false, renderFb() {}, zoomApply() {} });
+    const rc = appFn('function renderCam() {', env); rc(); env.bigShow(true); env.P.camState = 'off'; rc();
+    ok($('#pBig').hidden && !$('#pTimer').cls.has('bigon') && $('#camBox').hidden && $('#camBtn').textContent === '카메라 다시 켜기', '카메라를 끄면 큰 숫자가 내려가고 남은 시간의 원이 돌아온다 (renderCam → bigShow(false))');
+    // 내 모습 확대: 운동 중에는 한 템포보다 길게 붙들어 두고(반복마다 화면이 숨 쉬지 않게), 영상 파일 연습은 거울로 뒤집지 않는다
+    const seen = { hold: [], mir: [] }, SCz = Object.assign(Object.create(SC), { zoomHold: (w, c) => { seen.hold.push([w, c]); return SC.zoomHold(w, c); }, zoomCss: (...q) => { seen.mir.push(q[5]); return SC.zoomCss(...q); } });
+    let t = 5000; const env2 = { SC: SCz, $, performance: { now: () => t }, P: { phase: 'work', paused: false, camFile: false, z: null, zAt: 0, zv: null, zCss: '', cam: { setZoom() {} } }, curX: () => ({ tp: [2, 1, 3, 0.5] }), camSize: [300, 400], camPw: 353 };
+    env2.zoomApply = appFn('function zoomApply(snap) {', env2); const cz = appFn('function camZoom(fb, v) {', env2), v = { box: [0.3, 0.2, 0.7, 0.9], w: 480, h: 640 };
+    cz({ view: 'side', sig: 3 }, v); t += 200; env2.P.paused = true; cz({ view: 'side', sig: 3 }, v); t += 200; env2.P.paused = false; env2.P.camFile = true; env2.P.zCss = ''; cz({ view: 'side', sig: 3 }, v);
+    ok(JSON.stringify(seen.hold) === '[[true,6.5],[false,6.5],[true,6.5]]' && seen.mir[0] === true && seen.mir[seen.mir.length - 1] === false && SC.ZOOM.M === 0.12 && SC.zoomHold(true, 6.5) > SC.zoomHold(false, 6.5),
+      `내 모습 확대(camZoom · zoomApply 실제 함수): 운동 중에는 템포 길이(6.5초)와 함께 붙들고, 카메라는 거울로 · 영상 파일은 그대로 보여 주며, 몸 둘레의 여백은 12% → ${JSON.stringify(seen.hold)} · 거울 ${seen.mir}`); }
+  const OB = [{ id: 'openBook', sets: 1, sec: 35 }], BR = [{ id: 'bridge', sets: 1, sec: 45 }];
+  // --- 움직임을 보는 세트: 무르는 것은 지금의 '첫 움직임을 기다리는 시간'이 열린 자리까지만 (오픈북 35초, 두 번째 쪽) ---
+  { const R = rig(), P = R.start(OB); P.side = 1; R.go(); R.who.moving = true; R.run(15300);
+    const a = { cs: P.cs, left: P.left, at: Math.round(P.at), act: P.act };
+    R.h.togglePause(); R.who.moving = false; R.run(6000); R.h.togglePause(); let peak = 0; R.run(7000, () => { peak = Math.max(peak, P.cs); });
+    const b = { cs: P.cs, left: P.left, at: Math.round(P.at), act: P.act }, told = R.heard().includes('동작을 시작해요');
+    R.who.moving = true; const took = R.until(() => P.phase !== 'work');
+    ok(a.cs === 15 && a.left === 20 && b.cs === 15 && b.left === 20 && Math.abs(b.at - a.at) < 100 && b.act === a.act && peak >= 18 && told, `15초 인정된 뒤 일시정지했다 이어 가서 7초 동안 움직이지 않은 사람: 15초 인정 · 남은 20초가 그대로 남는다 — 이어 간 뒤 움직임 없이 간 ${peak - 15}초만 무른다 (검토: 세트 전체가 0초 · 남은 35초로 되돌아갔다) → ${JSON.stringify(b)}`);
+    ok(P.phase === 'rate' && P.vdone === 35 && took >= 19500 && took <= 21000 && P.act - a.act === 20, `다시 움직이면 섰던 자리에서 이어 가 남은 20초 뒤에 끝난다(${took / 1000}초): 인정 35초, 서 있던 시간은 운동 시간에 들지 않는다`); }
+  { const R = rig(), P = R.start(OB); P.side = 1; R.go(); const act0 = P.act; let peak = 0; R.run(30000, () => { peak = Math.max(peak, P.cs); });
+    ok(P.cs === 0 && P.left === 35 && P.at === 0 && P.act === act0 && peak >= 3 && peak <= 5 && P.phase === 'work' && R.heard().filter(t => t === '동작을 시작해요').length >= 2, `세트를 시작하고 움직이지 않은 사람: 첫머리 ${peak}초를 무르고 0초 인정 · 남은 35초 · 세트 시계 0 (지금까지와 같다)`);
+    const R2 = rig(), P2 = R2.start(OB); P2.side = 1; R2.go(); const act2 = P2.act;
+    for (let i = 0; i < 6; i++) { R2.run(2000); R2.h.togglePause(); R2.run(1000); R2.h.togglePause(); } R2.run(8000);
+    ok(P2.cs === 0 && P2.left === 35 && P2.at === 0 && P2.act === act2, '가만히 있는 사람이 2초마다 멈췄다 이어 가기를 여섯 번: 움직임을 보지 못한 시간은 이어 붙여도 끝내 0초 인정 (무르는 자리가 이어 갈 때마다 앞으로 옮겨 가지 않는다)'); }
+  { const R = rig(), P = R.start(OB); P.side = 1; R.go(); R.who.moving = true; R.run(10300);
+    P.camState = 'off'; P.fb = null; R.who.moving = false; R.run(8000); const off = { cs: P.cs, left: P.left };
+    P.camState = 'on'; P.fbAt = 0; R.C.on = false; R.run(8000);
+    ok(off.cs === 10 && off.left === 17 && P.cs === 10 && P.left === 17, `10초 인정 뒤 카메라를 8초 껐다 켜고 가만히 있은 사람: 인정 10초 · 남은 17초 그대로 (검토: 0초 · 35초로 되돌아갔다) → 인정 ${P.cs}초 · 남은 ${P.left}초`); }
+  // --- 가로 화면: 빠져나갈 길을 말하며 내린 화면은 세트가 다시 가거나 단계가 바뀌면 되돌린다 ---
+  { const R = rig(), P = R.start(BR); R.go(); R.run(31500);
+    const out = R.heard().some(t => /완료를 누르거나 카메라를 꺼 주세요/.test(t)), down = R.els['#play'].scrollTop, n = R.calls.filter(c => c === 'scroll:#next').length;
+    R.who.moving = true; R.run(1000); R.credit(); R.run(1500);
+    ok(out && down === 368 && n === 1 && P.cr === 1 && R.els['#play'].scrollTop === 0, `가로 화면: 30초 서 있어 빠져나갈 길을 말할 때 '완료'가 보이게 내리고(스크롤 ${down}), 다시 움직여 세트가 가면 맨 위로 되돌린다(스크롤 ${R.els['#play'].scrollTop}) — 카메라 화면 · 큰 숫자 · 안내 줄이 화면 밖에 남지 않게`);
+    const R2 = rig(), P2 = R2.start(BR); R2.go(); R2.run(31500); const d2 = R2.els['#play'].scrollTop; R2.h.togglePause(); const p2 = R2.els['#play'].scrollTop; R2.h.togglePause(); R2.h.advance(true);
+    ok(d2 === 368 && p2 === 368 && R2.els['#play'].scrollTop === 0 && P2.phase === 'rate', "가로 화면: 내린 채로 일시정지하면 그대로 두고(버튼을 누르려는 참이다), '완료'로 단계가 바뀌면 되돌린다");
+    const R3 = rig(); R3.env.innerHeight = 844; R3.start(BR); R3.go(); R3.run(31500);
+    ok(R3.els['#play'].scrollTop === 0 && !R3.calls.includes('scroll:#next') && !R3.h.P().outScroll, "세로 화면('완료'가 이미 보인다): 내리지 않고, 되돌릴 것도 없다"); }
+  // --- 카메라가 이끄는 반복 세트: 인정된 횟수는 세는 말 사이에 끼지 않고, 안내에 밀려 사라지지도 않는다 ---
+  { const R = rig(), P = R.start(BR); R.go(); R.who.moving = true;
+    R.until(() => P.at >= 5600); R.credit(); R.until(() => P.at >= 9000);
+    const w = R.heard(), i = w.indexOf('한 번, 올리기');
+    ok(i > 0 && w[i - 1] === '셋' && w[i - 2] === '둘' && !w.includes('한 번') && w.filter(t => /올리기/.test(t)).length === 2, `'내리기, 둘' 뒤에 인정된 횟수: 세는 말 사이에 끼우지 않고 '셋' 뒤 다음 구간 이름 앞에 붙인다 → ${w.slice(-6).join(' · ')}`);
+    P.cr = 3; R.who.reps = 3; R.until(() => P.at >= 13100); R.credit(); R.until(() => P.at >= 24000); // 마지막 세트에서 네 번째가 인정된다(두 번 남음)
+    const v = R.heard(), a = v.findIndex(t => /^네 번/.test(t)), b = v.indexOf('두 번 남았어요'), after = v.slice(b + 1);
+    ok(a > 0 && b > a && after.some(t => /올리기|멈춤|내리기/.test(t)), `마지막 세트: 방금 인정된 '네 번'을 말한 뒤에 '두 번 남았어요' (검토: 안내가 먼저 나가 '네 번'도 다음 '올리기'도 들리지 않았다) → ${v.slice(Math.max(0, a - 1), b + 4).join(' · ')}`);
+    P.cr = 5; R.who.reps = 5; R.credit(); R.run(1500);
+    ok(P.phase === 'rate' && R.heard().includes('여섯 번'), '목표를 채운 마지막 횟수는 바로 말하고 세트가 끝난다'); }
+  { const R = rig(), P = R.start(BR); R.go(); R.who.moving = true; R.until(() => P.at >= 5500); R.V.say('허리가 꺾였어요, 갈비뼈를 내려요'); R.run(100); R.credit(); R.until(() => P.at >= 12500); // 안내(2.8초)가 말하는 중에 첫 번째가 인정된다
+    const w = R.heard(), g = w.indexOf('허리가 꺾였어요, 갈비뼈를 내려요'), one = w.findIndex(t => /^한 번/.test(t));
+    ok(g > 0 && one > g && !R.said[g].cut && w.slice(g + 1).filter(t => /^한 번/.test(t)).length === 1, `안내가 말하는 중에 인정된 횟수: 안내를 끊지 않고, 기다리다 버려져도 사라지지 않는다 — 안내가 끝난 뒤 다음 기회에 한 번 말한다 → ${w.slice(g, one + 2).join(' · ')}`); }
+  { const R = rig({ cam: false }), P = R.start(BR); R.until(() => P.phase === 'work'); R.until(() => P.at >= 4200); R.V.say('인식됐어요'); R.until(() => P.at >= 7000); // '내리기'(4.4초)가 안내(1.1초) 뒤에서 0.7초 넘게 기다리다 버려진다
+    const w = R.heard(), g = w.indexOf('인식됐어요');
+    ok(g > 0 && w[g + 1] === '내리기' && w[g + 2] === '셋' && !R.said.some(e => e.cut), `안내 뒤에서 기다리다 버려진 구간 이름은 들려준 것이 아니다: 안내가 끝나자마자 이름부터 말한다('둘'이 아니라) → ${w.slice(g - 1, g + 3).join(' · ')}`); }
+  // --- 세트를 여는 말과 운동 소개 ---
+  { const R = rig({ cam: false }); R.start(BR); R.run(3000); const t0 = R.now(); R.h.advance(true); R.run(4000);
+    const op = R.said.find(e => /^시작/.test(e.text || '')), intro = R.said[0], len = SC.sayMs(intro.text, 1);
+    const R2 = rig({ cam: false }); R2.start(BR); R2.run(len - 2000); const t2 = R2.now(); R2.h.advance(); R2.run(6000); const op2 = R2.said.find(e => /^시작/.test(e.text || ''));
+    ok(intro.cut && op && op.text === '시작, 올리기' && op.start - t0 <= 400 && R.heard().slice(2, 5).join() === '둘,멈춤,둘' && op2 && op2.start - t2 >= 1900 && !R2.said[0].cut && R2.cancels() === 0, `'바로 시작'을 누르면 읽던 소개를 끊고 ${op && op.start - t0}ms 뒤에 '시작, 올리기 · 둘 · 멈춤' (검토: 소개가 세트의 첫 4초를 덮어 첫 반복의 세는 말이 없었다). 제 시간에 시작한 세트는 지금처럼 소개가 끝나기를 기다린다(${op2 && op2.start - t2}ms)`); }
+  { const R = rig({ cam: false }), P = R.start(BR); R.run(2000); R.h.togglePause(); R.run(6000); R.h.togglePause(); R.until(() => P.phase === 'work'); R.run(1000);
+    const w = R.heard(), i = w.indexOf('첫 번째, 글루트 브릿지');
+    ok(R.said[0].cut && i === 1 && w.slice(i + 1, i + 5).join() === '삼,이,일,시작, 올리기', `준비 중에 소개가 일시정지에 끊겼다: 이어 가면 무슨 운동인지부터 다시 말하고 그 뒤에 삼 · 이 · 일 · 시작 → ${w.slice(1, 6).join(' · ')}`);
+    const R2 = rig({ cam: false }), P2 = R2.start(BR); R2.until(() => P2.left <= 3); R2.h.togglePause(); R2.run(3000); R2.h.togglePause(); R2.until(() => P2.phase === 'work');
+    const R3 = rig({ cam: false, voiceOn: false }), P3 = R3.start(BR);
+    ok(!R2.heard().includes('첫 번째, 글루트 브릿지') && !P2.introCut && P3.introCut === true && R3.said.length === 0, '소개를 다 들은 뒤에 멈췄다 이어 가면 다시 말하지 않는다. 음성을 끈 채 시작한 운동은 소개를 못 들은 것으로 적어 둔다(준비 중에 켜면 함께 말한다)');
+    const R4 = rig({ cam: false, voiceOn: false }), P4 = R4.start(BR); R4.until(() => P4.left <= 2); R4.env.S.voice = true; R4.h.introRedo('음성 안내를 켰어요'); const l4 = P4.left; R4.until(() => P4.phase === 'work'); R4.run(1500);
+    ok(l4 === 4 && String(R4.heard()) === '음성 안내를 켰어요. 첫 번째, 글루트 브릿지,삼,이,일,시작, 올리기,둘' && R4.cancels() === 0, `음성을 끈 채 시작해 '삼, 이, 일'이 이미 가는 중에 켰다: 무슨 운동인지 함께 말하고, 그 말이 끝난 뒤에 다시 삼 · 이 · 일 · 시작 (말이 세트의 첫머리를 덮지 않는다) → ${R4.heard().join(' · ')}`);
+    ok(SC.spoken(SC.introShort(2, 'bridge', 'normal')) === '두 번째, 글루트 브릿지' && SC.spoken(SC.introShort(1, 'breath9090', 'hard')) === '첫 번째, 구십 구십 벽 호흡' && /function introMark\(\) \{ if \(P && P\.phase === 'prep' && Voice\.guiding\(\)\) P\.introCut = true; \}/.test(app) && /introMark\(\); Voice\.stop\(\); if \(P\.cue\) P\.cue\.heard = null;/.test(app.slice(app.indexOf('function playLearn('))) && /updPlay\(\); resync\(\);\s*introRedo\(\);/.test(app.slice(app.indexOf('function tick('), app.indexOf('function waitNudge('))),
+      "끊긴 소개의 짧은 꼴은 'N번째, 이름'. 단계별 보기로 끊겨도 적어 두고, 닫고 3초 뒤 이어 갈 때 다시 말한다"); }
+  { const R = rig(), P = R.start(BR); P.okSince = R.now(); R.run(5000); const during = P.waitSec || 0; R.until(() => !R.V.guiding(), 20000); R.run(3200);
+    ok(during === 0 && P.waitSec >= 3, '시작 자세는 이미 잡혔고 운동 소개가 끝나기를 기다리는 동안에는 재촉하는 시간을 세지 않는다 (소개가 끝난 뒤부터 센다)'); }
+  // --- 죽은 카메라는 말로도 알린다 ---
+  { const R = rig(), P = R.start(BR); R.run(1500); P.camState = 'denied'; R.h.camDown('denied', 'loading'); R.until(() => P.phase === 'work');
+    const w = R.heard(), i = w.indexOf('카메라를 쓸 수 없어요. 시간대로 할게요');
+    const Re = rig(), Pe = Re.start(BR); Re.run(1500); Pe.camState = 'error'; Re.h.camDown('error', 'loading'); Re.run(15000);
+    ok(i === 1 && !R.said[0].cut && R.cancels() === 0 && w.slice(i + 1, i + 4).join() === '삼,이,일' && Re.heard()[1] === w[i] && !Re.said[0].cut, `카메라를 켜지 못했다(권한 없음 · 시작 실패): 읽던 소개를 끊지 않고 그 뒤에 '${w[i]}', 그다음에 삼 · 이 · 일 (검토: 화면의 알림뿐이라 2~3m 떨어진 사람은 결과 화면에서야 알았다)`);
+    const line = '카메라가 멈췄어요. 시간대로 이어 가요', R2 = rig(), P2 = R2.start(BR); R2.go(); R2.who.moving = true; R2.run(4000);
+    R2.env.freeze = true; R2.run(4500); const early = P2.camState; R2.run(3000); const st1 = P2.camState, n1 = R2.calls.filter(c => c === 'camStart').length;
+    P2.camState = 'on'; P2.frameAt = R2.now(); R2.run(7000); // 다시 연결됐다는데 영상은 여전히 오지 않는다: 또 멈춘 것으로 다루되 말은 되풀이하지 않는다
+    ok(early === 'on' && st1 === 'stalled' && n1 === 2 && R2.calls.includes('camNote') && P2.camState === 'stalled' && R2.calls.filter(c => c === 'camStart').length === 3 && R2.heard().filter(t => t === line).length === 1, `카메라는 켜져 있다는데 판정이 5초 넘게 오지 않는다(분석이 죽음): 멈춘 카메라로 다룬다 — 알림 · '${line}' · 다시 연결. 다시 연결해도 안 오면 또 그렇게 다루되 말은 운동 하나에 한 번`);
+    const R3 = rig(), P3 = R3.start(BR); R3.go(); R3.run(3000); R3.env.freeze = true; R3.env.shownAt = R3.now() + 4000; R3.run(8000); const a3 = P3.camState; R3.run(2500);
+    const R4 = rig(), P4 = R4.start(BR); R4.go(); R4.run(3000); P4.camFile = true; R4.env.freeze = true; R4.run(9000);
+    ok(a3 === 'on' && P3.camState === 'stalled' && P4.camState === 'on', '화면이 가려졌다 돌아온 직후 5초는 영상이 돌아오기를 기다린 뒤에 그렇게 다룬다. 영상 파일 연습은 그렇게 다루지 않는다'); }
+  // --- 카메라 없이: 마지막 반복이 끝나는 순간 "여기까지" (첫날의 브릿지 50초 세트) ---
+  { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 2, sec: 50 }]); R.until(() => P.phase === 'work'); const t0 = R.now(); R.until(() => P.phase !== 'work');
+    const inSet = R.said.filter(e => e.start != null && e.start >= t0 && e.start < t0 + 50000), fin = inSet.find(e => e.text === '여기까지'), last = inSet[inSet.length - 1];
+    ok(fin && last === fin && Math.abs(fin.start - t0 - 44875) <= 120 && inSet[inSet.length - 2].text === '셋' && R.now() - t0 >= 50000 && R.now() - t0 < 50300 && P.cue.fin === 44875,
+      `카메라 없는 브릿지 50초: '…내리기 · 둘 · 셋' 뒤 ${fin && ((fin.start - t0) / 1000).toFixed(2)}초에 "여기까지", 세트는 지금처럼 50초에 끝난다 (검토: '셋' 뒤 5.8초 동안 말이 없고 그림은 한 번 더 가기 시작했다)`); }
+  // --- 카메라 모드, 움직임을 보는 세트의 자투리: "여기까지"를 듣고 멈춘 사람의 세트가 남은 시간 뒤에 끝난다 (캣카우 보통 40초: 마지막 반복이 33.5초에 끝나고 6.5초가 남는다) ---
+  { const R = rig(), P = R.start([{ id: 'catCow', sets: 1, sec: 40 }]); R.go(); R.who.moving = true; R.until(() => P.at >= P.cue.fin);
+    const at = P.at, n0 = R.heard().length; R.who.moving = false; const took = R.until(() => P.phase !== 'work', 40000), after = R.heard().slice(n0);
+    ok(P.cue.fin === 33500 && at < 33700 && P.phase === 'rate' && took >= 6000 && took <= 7000 && P.vdone === 40 && !after.includes('동작을 시작해요') && R.heard().includes('여기까지'), `카메라가 보는 캣카우 40초: 마지막 반복 뒤 "여기까지"를 듣고 시작 자세에서 쉬면 ${took / 1000}초 뒤(남은 6.5초)에 세트가 끝난다 — 인정 40초, '동작을 시작해요' 없이 (검토 뒤 확인: 전에는 2초를 남기고 서서 다시 움직여야 끝났다)`);
+    const R2 = rig(), P2 = R2.start([{ id: 'catCow', sets: 1, sec: 40 }]); R2.go(); R2.who.moving = true; R2.until(() => P2.at >= P2.cue.fin); R2.who.moving = false; R2.who.pose = false; R2.run(12000);
+    ok(P2.phase === 'work' && P2.left >= 4 && P2.cs <= 36, '자투리에서도 자세를 풀면(일어나 버림) 지금처럼 선다: 남은 시간이 가지 않는다'); }
+  // --- 말하기(Voice): 기다리던 세는 말이 끝내 어떻게 됐는지 알려 준다 · 구간 이름은 조금 더 기다린다 ---
+  { const R = rig(), V = R.V, f = []; const fate = k => ok2 => f.push(k + ':' + ok2);
+    V.count('돌아오기', 0, 300, fate('a')); R.run(100); const r1 = V.count('둘', 0, 300, fate('b')); const mid = f.join(); R.run(1500); // '돌아오기'는 0.83초: '둘'은 0.3초 넘게 기다려야 한다 → 버려진다
+    ok(r1 === true && mid === 'a:true' && f.join() === 'a:true,b:false' && String(R.heard()) === '돌아오기', "기다리게 된 세는 말은 true를 돌려주지만 '말했다'는 아니다: 실제로 말했는지 버려졌는지는 fate로 한 번 알려 준다 (검토: 기다리다 버려진 구간 이름을 들려준 것으로 적어, 다시 말할 기회가 사라졌다)");
+    const R2 = rig(), g = []; R2.V.count('돌아오기'); R2.run(300); const r2 = R2.V.count('두 번째, 뒤로', 0, SC.CUE.NLATE, x => g.push(x)), r3 = R2.V.count('둘', 0, SC.CUE.LATE, x => g.push('c' + x)); R2.run(2000);
+    ok(SC.CUE.NLATE === 700 && r2 && r3 && String(g) === 'false,cfalse' && String(R2.heard()) === '돌아오기', '기다리는 세는 말은 하나뿐: 새 말이 자리를 차지하면 앞의 말은 버려졌다고 알린다');
+    const R3 = rig(), k = []; R3.V.count('돌아오기'); R3.run(300); R3.V.count('두 번째, 뒤로', 0, SC.CUE.NLATE, x => k.push(x)); R3.run(2000);
+    const R4 = rig(), k4 = []; R4.V.count('돌아오기'); R4.run(300); R4.V.count('두 번째, 뒤로', 0, SC.CUE.LATE, x => k4.push(x)); R4.run(2000);
+    ok(String(k) === 'true' && String(R3.heard()) === '돌아오기,두 번째, 뒤로' && String(k4) === 'false' && String(R4.heard()) === '돌아오기', "구간 이름은 앞말이 0.7초 안에 끝나면 이어서 말한다(수는 0.3초): '돌아오기'가 0.5초 더 걸려도 '두 번째, 뒤로'가 빠지지 않는다");
+    const R5 = rig(), k5 = []; R5.V.count('돌아오기'); R5.run(300); R5.V.count('멈춤', 0, 700, x => k5.push(x)); R5.V.say('휴식'); R5.V.count('가', 0, 700, x => k5.push('q' + x)); R5.V.stop(); R5.run(1000);
+    const R6 = rig(), k6 = []; R6.V.count('돌아오기'); R6.run(300); R6.V.count('멈춤', 0, 700, x => k6.push(x)); R6.V.stop();
+    ok(String(k5) === 'false' && String(k6) === 'false', '안내가 오거나 멈추면 기다리던 세는 말은 버려졌다고 알린다 (안내가 기다리는 동안의 세는 말은 받지 않는다: false)'); }
+  // 끝 신호가 0.4초씩 늦게 오는 기기: 이지 락백의 '두 번째, 뒤로' … '마지막, 뒤로'가 빠지지 않는다
+  { const R = rig({ cam: false, voice: { end: 'late', lag: 400 } }), P = R.start([{ id: 'rockback', sets: 1, sec: 40 }]); R.h.P().lv = 'easy'; P.side = 1; R.until(() => P.phase === 'work'); R.until(() => P.phase !== 'work');
+    const w = R.heard(), back = w.filter(t => /뒤로$/.test(t));
+    ok(SC.repsIn('rockback', 'easy', 40) === 8 && back.length === 8 && back[1] === '두 번째, 뒤로' && back[7] === '마지막, 뒤로' && w.filter(t => t === '돌아오기').length === 8, `끝 신호가 0.4초 늦는 목소리: 락백 이지 40초의 '뒤로' 여덟 번이 모두 들린다 (검토: 첫 번 뒤로는 '돌아오기'만 되풀이됐다) → ${back.join(' · ')}`); }
+  // 시작 신호만 오고 끝 신호가 오지 않는 기기: 세트를 여는 말이 그 뒤 3초를 막지 않고, 운동 소개도 처음 한 번만 넉넉히 기다린다
+  { const R = rig({ voice: { end: 'never' } }), V = R.V; V.say('시작, 올리기', SC.CUE.RATE); R.run(1400); const r = V.count('둘'); R.run(1000); const r2 = V.count('멈춤');
+    ok(r === true && r2 === true && String(R.heard()) === '시작, 올리기,둘,멈춤' && R.said[1].start - R.said[0].start <= 1450, "시작 신호만 오는 기기: 여는 말 '시작, 올리기' 뒤의 '둘 · 멈춤'이 제때 나간다 (검토: 여는 말이 3.9초 동안 '말하는 중'이라 세트마다 첫머리의 세는 말이 사라졌다)");
+    const intro = '첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.', est = SC.sayMs(intro, 1), R2 = rig({ voice: { end: 'never' } });
+    R2.V.say(intro); R2.run(est * 2 + 1400); const g1 = R2.V.guiding(); R2.run(200); const g2 = R2.V.guiding(); R2.V.say(intro); R2.run(est * 1.3 + 600); const g3 = R2.V.guiding(); R2.run(200); const g4 = R2.V.guiding();
+    const R3 = rig(); R3.V.say(intro); R3.run(est + 100); const e1 = R3.V.guiding(); R3.V.say(intro); R3.run(est * 1.3 + 900); const e2 = R3.V.guiding();
+    ok(g1 === true && g2 === false && g3 === true && g4 === false && e1 === false && e2 === false, '시작 신호만 오는 기기: 첫 안내는 끝 신호를 넉넉히(어림의 2배 + 1.5초) 기다려 보고, 오지 않았으면 그 뒤로는 신호가 없는 기기처럼 어림(1.3배 + 0.7초)으로 센다 — 운동마다 준비가 15초로 늘어나고 삼 · 이 · 일이 사라지지 않게');
+    const Rf = rig({ voice: { end: 'never' } }); Rf.V.say(intro); Rf.run(11000); const f1 = Rf.V.guiding(); Rf.V.free(); const f2 = Rf.V.guiding(), c1 = Rf.V.count('삼'); Rf.run(1000); Rf.V.say(intro); Rf.run(est * 1.3 + 900); const f3 = Rf.V.guiding();
+    const Ra = rig({ voice: { k: 2.5 } }); Ra.V.count('둘'); Ra.run(2000); Ra.V.say(intro); Ra.run(11000); Ra.V.free(); const a1 = Ra.V.guiding(), a2 = Ra.V.count('삼');
+    ok(f1 === true && f2 === false && c1 === true && f3 === false && Rf.cancels() === 0 && a1 === true && a2 === false, '놓아주기(Voice.free): 끝 신호가 한 번도 온 적 없는 기기에서 기다릴 만큼 기다린 안내는 끝난 것으로 본다(끊지는 않는다) → 세는 말이 나간다. 끝 신호가 오는 기기의 느린 목소리는 놓아주지 않는다(정말 말하는 중이다)');
+    const Rd = rig({ cam: false, voice: { end: 'never' } }), Pd = Rd.start(BR); Rd.until(() => Pd.phase === 'work'); const td = Rd.now(); Rd.run(2000);
+    const wd = Rd.heard(), od = Rd.said.find(e => /^시작/.test(e.text || ''));
+    ok(wd.slice(1, 6).join() === '삼,이,일,시작, 올리기,둘' && od.start - td <= 50 && Rd.cancels() === 0, `시작 신호만 오는 기기의 첫 운동: 준비가 소개를 기다릴 만큼 기다린 뒤(열 번) 놓아주고 삼 · 이 · 일 · 시작 (검토: 첫 세트는 세는 말 없이 시작하고 '시작'이 2.4초 늦었다) → ${wd.slice(1, 6).join(' · ')}`);
+    const R4 = rig(), V4 = R4.V; V4.say('시작, 올리기', SC.CUE.RATE); R4.run(SC.sayMs('시작, 올리기', SC.CUE.RATE) - 100); const q = V4.count('둘'); R4.run(600); V4.say('긴 안내 문장입니다'); R4.run(200); const q2 = V4.count('셋');
+    ok(q === true && String(R4.heard().slice(0, 2)) === '시작, 올리기,둘' && q2 === false, "여는 말이 막 끝나려는 참이면 세는 말은 0.3초까지 기다렸다 말한다(여는 말이 조금 늦게 나온 세트에서 첫 '둘'이 빠지지 않게). 보통 속도의 안내 중에는 지금처럼 버린다"); }
+  // --- 판정 · 시간표 · 화면의 작은 규칙들 ---
+  { const on = { cam: true, state: 'on', file: false, age: 30, phase: 'work', rep: false }, still = { ok: true, good: false, idle: 'move', errs: [], msg: '동작을 시작해요', view: 'side' };
+    const g0 = SC.gate({ ...on, fb: still }), g1 = SC.gate({ ...on, tail: true, fb: still }), g2 = SC.gate({ ...on, tail: true, fb: { ...still, lead: true } });
+    ok(!g0.go && g0.why === 'idle' && g0.rest === false && g1.go && g1.rest === true && g1.msg === '' && !g1.undo && g2.go && g2.rest && !g2.undo && SC.gate({ ...on, tail: true, fb: { ...still, good: true, idle: null } }).rest === false, '부르는 마지막 반복이 끝난 뒤의 자투리(tail): 자세는 그대로인데 움직임만 없는 것은 쉬는 것(rest)으로 보아 간다 ("여기까지"라고 해 놓고 \'동작을 시작해요\'라고 하지 않는다. 무르지도 않는다)');
+    ok(!SC.gate({ ...on, tail: true, fb: { ...still, idle: null } }).go && !SC.gate({ ...on, tail: true, fb: { ...still, ok: false, view: 'none' } }).go && !SC.gate({ ...on, tail: true, fb: { ...still, errs: ['x'] } }).go && !SC.gate({ ...on, tail: true, fb: { ...still, idle: 'pose' } }).go && !SC.gate({ ...on, tail: true, rep: true, target: 6, reps: 2, fb: still }).go && SC.gate({ ...on, tail: true, state: 'off', fb: still }).kind === null,
+      '자투리에서도 자세가 풀리거나 · 화면 밖이거나 · 자세 오류가 있으면 선다. 반복 세트와 꺼진 카메라에는 상관없다');
+    ok(/const isLost = fb => P\.phase === 'work' && !P\.paused && !!fb\.ok && fb\.good === false && !fb\.errs\.length && !resting\(fb\);/.test(app) && /const resting = fb => !!P && P\.phase === 'work' && !!SC\.gate\(\{ \.\.\.gateIn\(\), reps: P\.cr, fb \}\)\.rest;/.test(app) && /: resting\(fb\) \? `\$\{SC\.CUE\.FIN\} · 잠깐 쉬어요` : fb\.msg\)\);/.test(app) && /cls = fb\.good \|\| resting\(fb\) \? 'ok' : 'no';/.test(app),
+      "화면: 자투리에서 쉬는 동안에는 '멈췄다'고 보지 않는다 — 안내 줄은 '여기까지 · 잠깐 쉬어요', 큰 숫자는 인정되는 색 그대로, '동작을 시작해요'를 말하지 않는다");
+    ok(/tail: P\.phase === 'work' && !!P\.cue && P\.at >= P\.cue\.fin \}\);/.test(app) && /const o = SC\.cueOf\(cur\(\)\.id, P\.lv, cur\(\)\.sec, P\.gk === 'reps'\);\s*const c = P\.cue = \{ o, fin: SC\.cueFin\(o\),/.test(app) && /c\.fin = SC\.cueFin\(c\.o\);/.test(app), '화면: 자투리인지는 세트 시계가 SC.cueFin을 지났는지로 본다 (시간표가 바뀌면 다시 셈한다)'); }
+  { const o = SC.cueOf('bridge', 'normal', 50), go3 = SC.cueWords(o, -1, 50000).find(w => w.r === 3 && w.go), p = t => { const w = SC.cuePh(o, t); return w ? w.name + '@' + w.of : null; };
+    ok(p(0) === '올리기@375' && p(3000) === '멈춤@2375' && p(5000) === '내리기@4375' && p(go3.at - 1) === '내리기@11875' && p(go3.at) === '올리기@15375' && SC.cuePh(SC.cueOf('bridge', 'easy', 40), 0) === null && SC.cuePh(SC.cueOf('plank', 'normal', 30), 5000) === null && SC.cuePh(null, 0) === null,
+      '세트 시계의 그 자리에 말하고 있을 구간(SC.cuePh): 무른 뒤 그 자리부터 다시 셀 때 그 구간의 이름부터 들려준다 → ' + [0, 3000, 5000].map(p).join(' · '));
+    ok([0, 0.5, 0.99, 1, 1.5, 2, 2.99].map(e => SC.chipCount(e, 3)).join('') === '1112233' && [0, 1, 2, 2.2].map(e => SC.chipCount(e, 2.3)).join('') === '1222' && SC.chipCount(0.4, 0.5) === 1 && [0, 1, 2, 3, 3.9].map(e => SC.chipCount(e, 4)).join('') === '12344' && SC.chipCount(-1, 3) === 1,
+      "템포 칩의 수는 목소리처럼 올려 센다: 3초 구간은 1 · 2 · 3('내리기, 둘, 셋'과 같은 순간에 바뀐다), 목소리가 세지 않는 자리(뒤로 0.4초가 안 남는 초)에서는 오르지 않는다");
+    const tempo = app.slice(app.indexOf('function updTempo('), app.indexOf('/* ---------- 수평계'));
+    ok(/const n = SC\.chipCount\(sg\[1\], sg\[2\]\), h = sg\[0\] \+ n;/.test(tempo) && /u < e1 \? \[ex\.mv\[0\], u - lead, a\] : u < e2 \? \['멈춤', u - e1, b\] : u < e3 \? \[ex\.mv\[1\], u - e2, c\] : rest\(u - e3\)/.test(tempo) && !/Math\.ceil/.test(tempo) && /if \(P\.cue && P\.at >= P\.cue\.fin\) \{ if \(el\.dataset\.h !== 'fin'\) \{ el\.dataset\.h = 'fin'; el\.innerHTML = el2\.innerHTML = `<b>\$\{SC\.CUE\.FIN\}<\/b>`; \} return; \}/.test(tempo),
+      '화면: 템포 칩은 구간에서 지난 초로 센다(남은 초가 아니라). 자투리에는 구간 대신 "여기까지"만 보여 준다');
+    ok(/: Math\.min\(P\.at, P\.cue \? P\.cue\.fin : Infinity\)\) : L \?/.test(app) && /Math\.min\(n, \(P\.gk === 'reps' \? P\.cr : Math\.floor\(P\.at \/ per \* ex\.per\)\) \+ 1\) \+ '\/' \+ n/.test(app), '화면: 자투리에는 그림이 마지막 반복이 끝난 자리에 머문다(한 번 더 가기 시작하지 않는다). 카메라가 이끄는 반복 세트의 그림 밑 n/N은 인정된 횟수 다음 번'); }
+  { const it = (id, lv, cam) => SC.spoken(SC.introText(id, lv, 40, true, cam, false));
+    ok(it('singleLeg', 'easy', false) === '한발 밸런스, 골반 수평. 새 동작이에요. 한쪽 무릎을 들어 한발로 서기, 든 쪽 골반이 떨어지지 않게. 양 어깨도 수평 유지.' && /카메라에 등을 보이고 서기/.test(it('singleLeg', 'easy', true)) && it('rockback', 'normal', false) === '내전근 락백. 새 동작이에요. 네발 자세에서 한 다리를 옆으로 곧게 뻗기. 등을 평평하게 둔 채 엉덩이를 뒤꿈치 쪽으로 보내기.' && /카메라 쪽 다리/.test(it('rockback', 'normal', true)) && it('clamshell', 'easy', false) === '클램쉘. 새 동작이에요. 옆으로 누워 무릎 사십오 도. 발은 붙인 채 위쪽 무릎만 열기.'
+      && Object.keys(EX).every(id => SC.LEVEL_KEYS.every(lv => !/카메라/.test(it(id, lv, false)) && it(id, lv, false).split('. ').length >= 4)), '새 동작의 소개: 카메라 없이 하는 운동에서는 설명 줄의 카메라 이야기를 읽지 않는다(괄호 속 · 쉼표로 붙은 마디는 그것만 빼고, 줄 전체가 그 이야기면 다음 줄을 읽는다). 카메라 모드에서는 그대로');
+    const lines = Object.keys(EX).flatMap(id => SC.LEVEL_KEYS.flatMap(lv => { const x = SC.exAt(id, lv); return [x.name, ...x.cues, x.cue || '']; })), sp = SC.spoken;
+    ok(sp('클럽(또는 막대)을 잡고 어드레스 자세로 서기') === '클럽을 잡고 어드레스 자세로 서기' && sp('밴드를 옆쪽(문고리 등)에 걸고') === '밴드를 옆쪽, 문고리 등에 걸고' && sp('네발 자세(손은 어깨 아래)에서 내쉬기') === '네발 자세, 손은 어깨 아래에서 내쉬기' && sp('공(작은 것)이 좋아요') === '공이 좋아요' && sp('자세 (팔은 옆)가슴을 펴기') === '자세, 팔은 옆가슴을 펴기' && sp('플랭크 (골반 말기). 45초 유지.') === '플랭크, 골반 말기. 사십오 초 유지.'
+      && !lines.some(t => /, [^,.]*[가-힣](?:을|를|이|가|은|는|과|와)(?= )/.test(sp(t)) && /\)(?:을|를|이|가|은|는|과|와)/.test(t)), "말로 옮기기: 괄호 바로 뒤에 받침을 타는 조사(을 · 를 · 이 · 가 …)가 붙으면 괄호 속은 읽지 않는다 — 쉼표로 풀면 '클럽, 또는 막대을'처럼 조사가 어긋난다(검토). 그 밖의 괄호는 지금처럼 쉼표로 → " + sp(EX.address.cues[0])); }
+  ok(/if \(P\.phase === 'prep' && P\.left === 4 && P\.iw >= SC\.CUE\.INTRO\) Voice\.free\(\);/.test(app) && /if \(Voice\.guiding\(\)\) Voice\.free\(\);[^\n]*\n\s*P\.ready = true;/.test(app) && /free\(\) \{ if \(cur && cur\.long && !ends\) \{ noEnd = true; done\(cur\); \} \},/.test(app), '화면(글자): 준비가 안내를 기다릴 만큼 기다렸으면(카메라 없이 · 카메라로 인식된 뒤 모두) 끝 신호 없는 안내를 놓아준다');
+  ok(/if \(g\.kind === 'reps' && isLastWork\(\) && !P\.hinted && !\(P\.cue && P\.cue\.rep\)\) \{/.test(app) && /if \(how === 'wait'\) return;/.test(app.slice(app.indexOf('function cueRepSay('), app.indexOf('function hintNext('))) && /b\.scrollIntoView\(\{ block: 'center' \}\); P\.outScroll = true;/.test(app) && /if \(was && !P\.stall\) scrollBack\(\);/.test(app) && /unstall\(\); scrollBack\(\); \}/.test(app.slice(app.indexOf('function clearAuto('), app.indexOf('const camGate'))),
+    "화면(글자): '두 번 남았어요'는 인정된 횟수가 말할 차례를 기다리는 동안 미루고, 인정된 횟수는 세는 말 사이에 끼우지 않고(wait), 내린 화면은 세트가 다시 가거나 단계가 바뀔 때 되돌린다");
 }
 
 /* ---------- v7.2 화면 간결화: 화면의 문구 (session.js '화면의 문구') ---------- */
@@ -1327,6 +2011,70 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     }
   }
   ok(n > 150 && ov.easy + ov.normal <= n * 0.02 && worst <= 0.03 + 1e-9 && inv === 0, `시간을 바꿔 가며 하는 60명의 30분 루틴 ${n}가지: 세트 상한을 넘는 것 이지 ${ov.easy} · 보통 ${ov.normal} · 하드 ${ov.hard}, 시간 오차 최대 ${(worst * 100).toFixed(2)}%, 밀도 역전 ${inv}`);
+}
+// 카메라 모드의 내 모습 확대 (v7.1): SC.zoomTrack(둘레를 차분히 따라가기) · zoomWin(보여 줄 창) · zoomCss(transform 하나)
+{
+  const Z = SC.ZOOM, mul = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const R = mul(20261214), E = 1e-6, inside = (e, w, vw, vh) => e[0] * vw >= w.x - E && e[2] * vw <= w.x + w.w + E && e[1] * vh >= w.y - E && e[3] * vh <= w.y + w.h + E;
+  const STREAMS = [[480, 640], [640, 480], [1280, 720], [720, 1280]];
+  // 1) 창: 둘레를 자르지 않는다 · 칸과 같은 비율 · 배율은 1 ~ MAX · 영상 밖을 비추지 않는다(창이 영상보다 크면 가운데) · 여백을 두르고 나면 한쪽은 꽉 찬다
+  let cut = 0, ratio = 0, lim = 0, out = 0, loose = 0, thin = 0, n = 0;
+  for (let i = 0; i < 6000; i++) {
+    const [vw, vh] = STREAMS[i % 4], aw = 150 + R() * 450, ah = 96 + R() * 330, x0 = R() * 0.9, y0 = R() * 0.9, e = [x0, y0, Math.min(1, x0 + 0.02 + R() * 0.9), Math.min(1, y0 + 0.02 + R() * 0.9)];
+    const w = SC.zoomWin(e, vw, vh, aw, ah), s0 = Math.min(aw / vw, ah / vh), s = w.k * s0; n++;
+    if (!inside(e, w, vw, vh)) cut++;
+    if (Math.abs(w.w / w.h - aw / ah) > 1e-9 || Math.abs(w.w * s - aw) > 1e-6) ratio++;
+    if (!(w.k >= 1 - 1e-9 && w.k <= Z.MAX + 1e-9)) lim++;
+    for (const [p, len, full] of [[w.x, w.w, vw], [w.y, w.h, vh]]) if (len <= full + E ? p < -E || p + len > full + E : Math.abs(p + len / 2 - full / 2) > E) out++;
+    const m = Z.M * Math.max((e[2] - e[0]) * vw, (e[3] - e[1]) * vh), px = Math.min(vw, e[2] * vw + m) - Math.max(0, e[0] * vw - m), py = Math.min(vh, e[3] * vh + m) - Math.max(0, e[1] * vh - m);
+    if (w.k > 1 + 1e-9 && w.k < Z.MAX - 1e-9 && Math.abs(px - w.w) > 1e-6 && Math.abs(py - w.h) > 1e-6) loose++; // 한계에 걸리지 않았으면 여백 두른 상자가 폭이나 높이 한쪽을 채운다
+    if (w.w < px - E || w.h < py - E) thin++; // 여백까지 다 보인다(영상 가장자리에 닿은 쪽의 여백은 영상까지만)
+  }
+  ok(n === 6000 && !cut && !ratio && !lim && !out && !loose && !thin, `내 모습의 창(세로 · 가로 스트림, 칸 6000가지): 관절 상자를 자르지 않고(${cut}) 칸과 같은 비율(${ratio}) · 배율 1~${Z.MAX}(${lim}) · 영상 밖을 비추지 않고(${out}) · 여백 ${Z.M * 100}%까지 넣어 한쪽을 채운다(${loose} · ${thin})`);
+  // 2) 몸이 없으면 영상 전체(가운데) · 누운 몸은 폭을, 선 몸은 높이를 채운다 (세로 480×640 스트림, 내 모습 칸 353×266)
+  const full = SC.zoomWin(null, 480, 640, 353, 266), lie = SC.zoomWin([0.17, 0.66, 0.83, 0.76], 480, 640, 353, 266), std = SC.zoomWin([0.44, 0.26, 0.56, 0.76], 480, 640, 353, 266), s0 = 266 / 640;
+  ok(full.k === 1 && Math.abs(full.y) < E && Math.abs(full.h - 640) < E && Math.abs(full.x + full.w / 2 - 240) < E && full.w > 480, '몸이 안 보이면 영상 전체를 가운데에 (배율 1)');
+  ok(0.66 * 480 * lie.k * s0 >= 353 * 0.78 && lie.k > 2 && 0.5 * 640 * std.k * s0 >= 266 * 0.78 && Math.abs(std.k - 1 / (0.5 + 2 * Z.M * 0.5)) < 1e-6, `누운 몸은 칸의 폭을(관절 폭 ${Math.round(0.66 * 480 * lie.k * s0)}/353px · ${lie.k.toFixed(2)}배), 선 몸은 칸의 높이를(관절 높이 ${Math.round(0.5 * 640 * std.k * s0)}/266px · ${std.k.toFixed(2)}배) 채운다`);
+  ok(SC.zoomWin([0.49, 0.49, 0.51, 0.51], 480, 640, 353, 266).k === Z.MAX && SC.zoomWin([0, 0, 1, 1], 640, 480, 353, 266).k === 1, `배율의 한계: 아무리 작아도 ${Z.MAX}배까지, 화면을 가득 채운 몸은 1배`);
+  // 3) transform: 창의 모서리가 칸의 모서리에 온다. 거울(셀카)이면 좌우만 뒤집힌다. 영상 파일(거울 아님)도 같은 셈
+  let off = 0, fmt = 0;
+  for (let i = 0; i < 2000; i++) {
+    const [vw, vh] = STREAMS[i % 4], aw = 150 + R() * 450, ah = 96 + R() * 330, x0 = R() * 0.8, y0 = R() * 0.8, e = i % 9 ? [x0, y0, Math.min(1, x0 + 0.05 + R() * 0.6), Math.min(1, y0 + 0.05 + R() * 0.6)] : null, mir = i % 2 === 0;
+    const w = SC.zoomWin(e, vw, vh, aw, ah), c = SC.zoomCss(w, vw, vh, aw, ah, mir), f0 = Math.min(aw / vw, ah / vh), ox = (aw - vw * f0) / 2, oy = (ah - vh * f0) / 2;
+    const at = (px, py) => [c.tx + (mir ? -c.k : c.k) * (ox + px * f0), c.ty + c.k * (oy + py * f0)]; // 영상의 점(px)이 칸의 어디에 오는가
+    const a = at(mir ? w.x + w.w : w.x, w.y), b = at(mir ? w.x : w.x + w.w, w.y + w.h);
+    if (Math.abs(a[0]) > 1e-6 || Math.abs(a[1]) > 1e-6 || Math.abs(b[0] - aw) > 1e-6 || Math.abs(b[1] - ah) > 1e-6) off++;
+    const mm = /^translate\((-?[\d.]+)px,(-?[\d.]+)px\) scale\((-?[\d.]+),([\d.]+)\)$/.exec(c.css);
+    if (!mm || Math.abs(+mm[1] - c.tx) > 0.006 || Math.abs(+mm[2] - c.ty) > 0.006 || Math.abs(+mm[3] - (mir ? -c.k : c.k)) > 0.006 || Math.abs(+mm[4] - c.k) > 0.006) fmt++;
+  }
+  ok(!off && !fmt, `transform 하나로 창을 칸에 맞춘다(2000가지: 거울 · 거울 아님 · 몸 없음): 모서리가 어긋난 것 ${off} · 글의 모양이 틀린 것 ${fmt}`);
+  // 4) 둘레: 처음 보이면 바로 그 상자, 커질 때는 그 프레임에 바로(관절이 잘리지 않는다)
+  const A = [0.2, 0.6, 0.8, 0.78], B = [0.2, 0.42, 0.8, 0.78];
+  let z = SC.zoomTrack(null, A, 0);
+  ok(z.e.join() === A.join() && SC.zoomTrack(z, B, 33).e.join() === B.join() && SC.zoomTrack(z, [0.1, 0.6, 0.8, 0.78], 33).e[0] === 0.1, '둘레: 처음 보인 상자 그대로 시작하고, 팔다리가 나가면 그 프레임에 바로 넓힌다');
+  // 5) 반복 운동(한 번에 6초 · 10초 · 14초): 첫 반복 뒤로는 둘레가 숨쉬지 않는다 (닿았던 곳을 한 번 반복하는 시간보다 길게 품는다)
+  const mix = (p, q, u) => p.map((v, i) => v + (q[i] - v) * u);
+  for (const cyc of [6, 10, 14]) {
+    const hold = SC.zoomHold(true, cyc); let zz = null, moved = 0, cutN = 0, last = null;
+    for (let t = 0; t <= cyc * 6000; t += 100) { const u = (1 - Math.cos(2 * Math.PI * t / (cyc * 1000))) / 2, b = mix(A, B, u); zz = SC.zoomTrack(zz, b, t, hold); if (zz.e.some((v, i) => (i < 2 ? b[i] < v - 1e-12 : b[i] > v + 1e-12))) cutN++; if (t > cyc * 1000 && last && zz.e.some((v, i) => v !== last[i])) moved++; last = zz.e; }
+    ok(hold > cyc * 1000 && !moved && !cutN && zz.e.join() === B.join(), `한 번에 ${cyc}초인 반복을 여섯 번: 둘레는 첫 반복에서 넓어진 뒤 그대로(바뀐 눈금 ${moved}) · 관절을 자른 눈금 ${cutN} · 품는 시간 ${hold / 1000}초`);
+  }
+  ok(SC.zoomHold(true, 0) === Z.HOLD && SC.zoomHold(true, 3) === Z.HOLD && SC.zoomHold(true, 9.5) === 11875 && SC.zoomHold(false, 9.5) === 2000, '품는 시간: 운동 중에는 한 번 반복하는 시간의 1.25배(적어도 6초), 자리를 잡는 동안에는 2초');
+  // 6) 관절이 떨려도(영상의 1%) 둘레는 가만히: 처음 3초 뒤로 30초 동안 움직인 길이가 거의 없다
+  { let zz = null, path = 0, last = null; const Rn = mul(7);
+    for (let t = 0; t <= 33000; t += 100) { const b = A.map(v => v + (Rn() - 0.5) * 0.02); zz = SC.zoomTrack(zz, b, t, SC.zoomHold(true, 6)); if (t > 3000 && last) path += zz.e.reduce((x, v, i) => x + Math.abs(v - last[i]), 0); last = zz.e; }
+    ok(path < 0.012 && zz.e.every((v, i) => Math.abs(v - A[i]) <= 0.0101), `1% 떨리는 관절을 33초 지켜봄: 둘레의 네 변이 움직인 길이의 합 ${path.toFixed(4)} (영상 폭의 1.2% 아래)`); }
+  // 7) 몸이 작아지면(일어섰다 누움 · 멀어짐) 품는 시간 뒤에 천천히 줄어든다: 한 눈금에 남은 차이의 일부만, 끝은 DEAD 안쪽. 그동안에도 지금의 상자는 자르지 않는다
+  { const big = [0.3, 0.2, 0.7, 0.8], small = [0.2, 0.62, 0.8, 0.76], hold = SC.zoomHold(false); let zz = null, t = 0, stepMax = 0, cutN = 0, at1 = null, firstMove = null, last = null;
+    for (; t <= 2000; t += 100) zz = SC.zoomTrack(zz, big, t, hold);
+    for (; t <= 14000; t += 100) { zz = SC.zoomTrack(zz, small, t, hold); if (inside(small, { x: zz.e[0], y: zz.e[1], w: zz.e[2] - zz.e[0], h: zz.e[3] - zz.e[1] }, 1, 1) === false) cutN++; if (last) { const d = Math.max(...zz.e.map((v, i) => Math.abs(v - last[i]))); stepMax = Math.max(stepMax, last[1] !== zz.e[1] ? d : 0); if (firstMove == null && zz.e[1] !== last[1]) firstMove = t; } last = zz.e; if (t === 6000) at1 = zz.e[1]; }
+    ok(zz.e[0] === 0.2 && zz.e[2] === 0.8 && firstMove >= 2100 + hold - Z.STEP && firstMove <= 2100 + hold + Z.STEP && stepMax < 0.05 && !cutN && at1 > 0.3 && at1 < 0.6 && zz.e[1] >= 0.62 - Z.DEAD - 1e-9 && zz.e[1] <= 0.62 && zz.e[3] <= 0.76 + Z.DEAD + 1e-9, `선 몸 → 누운 몸: 폭은 바로 넓히고, 높이는 ${((firstMove - 2100) / 1000).toFixed(1)}초 뒤부터 천천히(한 눈금에 많아야 영상의 ${(stepMax * 100).toFixed(1)}%) 줄여 ${Z.DEAD * 100}% 안쪽에서 선다`); }
+  // 8) 몸이 안 보임: LOST(1초) 안에는 그 둘레 그대로, 넘으면 영상 전체. 다시 보이면 그 상자부터
+  { let zz = SC.zoomTrack(null, A, 0); zz = SC.zoomTrack(zz, A, 500); const a = SC.zoomTrack(zz, null, 900), b = SC.zoomTrack(a, null, 1400), c = SC.zoomTrack(b, null, 1600), d = SC.zoomTrack(c, B, 1700);
+    ok(a.e && a.e.join() === A.join() && b.e && !c.e && !c.hist.length && d.e.join() === B.join() && SC.zoomTrack(null, null, 0).e === null && SC.zoomTrack(zz, [0.5, 0.5, NaN, 0.6], 2500).e === null && SC.zoomWin(c.e, 480, 640, 353, 266).k === 1, `몸이 안 보이면 ${Z.LOST / 1000}초까지는 그대로, 그 뒤에는 영상 전체 · 다시 보이면 그 상자부터 · 모양이 틀린 상자는 안 보이는 것으로`); }
+  // 9) 영상 밖으로 나간 관절(0~1을 벗어난 값)은 영상 가장자리까지만 · 상태를 고치지 않는다(돌려준 것이 새 상태)
+  { const z0 = SC.zoomTrack(null, [-0.2, 0.3, 1.3, 0.9], 0), keep = JSON.stringify(z0), z1 = SC.zoomTrack(z0, [0.1, 0.3, 0.9, 0.9], 100);
+    ok(z0.e.join() === '0,0.3,1,0.9' && JSON.stringify(z0) === keep && z1 !== z0, '영상 밖의 관절은 가장자리까지만 · 앞의 상태는 그대로 둔다'); }
 }
 // 기다리는 시험이 끝나지 않으면(답이 오지 않는 약속을 기다리게 되면) node는 할 일이 없어 0으로 끝난다 → 끝까지 갔는지 확인하고, 아니면 실패로 끝낸다
 let finished = false;

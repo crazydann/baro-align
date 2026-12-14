@@ -234,6 +234,9 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .dim{color:#a9b6cf;margin-top:6px}
 .pbar{display:flex;align-items:center;gap:10px;font-size:14px;color:#a9b6cf}
 .pbar .x{min-height:44px;padding:0 6px;color:#a9b6cf;font-size:14px}
+.pbar .vbtn{min-height:44px;min-width:44px;margin-right:-6px;padding:0 6px;display:inline-flex;align-items:center;gap:4px;color:#dfe6f5;font-size:14px;font-weight:700;white-space:nowrap} /* 음성 안내 켬 · 끔: 카메라 없이 하는 운동에서도 한 번에 */
+.pbar .vbtn svg{width:20px;height:20px;flex:none;fill:currentColor}.pbar .vbtn svg .w{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.pbar .vbtn.off{color:#8c99b5}
 .prog{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px}
 .prog i{height:6px;border-radius:3px;background:#ffffff26}
 .prog i.d{background:#7097ff}.prog i.c{background:var(--vial)}
@@ -241,9 +244,11 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .phead small{color:var(--vial);font-weight:700}
 .phead h1{font-size:clamp(24px,6vw,32px);margin-top:2px}
 .stage{position:relative;margin:12px -16px 0;background:radial-gradient(120% 90% at 50% 100%,#233a70,#0d1426 70%);padding:8px 16px 0}
-.cam{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:4/3;max-height:44vh;margin:0 auto}
-.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam{position:relative;border-radius:12px;overflow:hidden;isolation:isolate;background:#000;margin:0 auto} /* isolation: 키운 영상이 둥근 모서리 밖으로 비치지 않게 */
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .25s linear} /* 몸에 맞춰 잘라 키우는 transform은 app.js(zoomApply)가 준다: 0.1초마다 조금씩 */
 .cam.mirror video,.cam.mirror canvas{transform:scaleX(-1)}
+.cam.snap video,.cam.snap canvas{transition:none}
+@media (prefers-reduced-motion:reduce){.cam video,.cam canvas{transition:none}}
 .pcue{color:inherit}.play .pcap span{background:#ffffff1a;color:#c9d4ea}.play .pcap span.on{background:var(--vial);color:#1a2600}
 /* 멀리서 보이는 인식 표시 */
 .play::after{content:'';position:fixed;inset:0;pointer-events:none;border:12px solid transparent;z-index:30;transition:border-color .25s}
@@ -253,7 +258,7 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .sig.good{background:#2fbf71;color:#04210f}.sig.warn{background:#f5c518;color:#2a2100}.sig.bad{background:#ef5b3a;color:#fff}.sig.none{background:#6b7690;color:#fff}
 .sig .bars{display:inline-flex;gap:2px;align-items:flex-end;height:16px}.sig .bars em{width:5px;background:currentColor;opacity:.3;border-radius:1px}
 .sig .bars em:nth-child(1){height:6px}.sig .bars em:nth-child(2){height:11px}.sig .bars em:nth-child(3){height:16px}.sig .bars em.f{opacity:1}
-#pBig{position:absolute;right:24px;top:110px;z-index:4;background:#000000a8;border-radius:16px;padding:6px 14px;text-align:center;line-height:1}
+#pBig{background:#ffffff14;border-radius:16px;padding:6px 14px;text-align:center;line-height:1}
 #pBig b.wait{color:#f5c518;font-size:40px;padding:6px 4px 4px;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.3}}
 #pBig b{display:block;font-size:clamp(56px,16vw,96px);font-variant-numeric:tabular-nums}#pBig small{font-size:14px;color:#c9d4ea}
 .fb{position:absolute;left:16px;right:16px;bottom:56px;z-index:3;border-radius:12px;padding:10px 12px;font-weight:700;font-size:16px;text-align:center}
@@ -566,8 +571,8 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 #pBig.ok b{color:var(--vial)}
 #pBig.no b{color:#8f97a6}
 #pBig.rej{animation:rejshake .5s}
-@keyframes rejshake{0%{background:#ef5b3af2}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{background:#000000a8}}
-@media (prefers-reduced-motion:reduce){#pBig.rej{animation:rejflash .5s}@keyframes rejflash{0%{background:#ef5b3af2}100%{background:#000000a8}}}
+@keyframes rejshake{0%{background:#ef5b3af2}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{background:#ffffff14}}
+@media (prefers-reduced-motion:reduce){#pBig.rej{animation:rejflash .5s}@keyframes rejflash{0%{background:#ef5b3af2}100%{background:#ffffff14}}}
 .fb.rej{background:#ef5b3a;box-shadow:0 0 0 2px #fff6}
 /* 타이머 아래 한 줄의 인정 시간 */
 #pReps .vsec{font-style:normal;font-weight:800;color:var(--vial)}
@@ -588,7 +593,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .seg.gen{flex:none;width:128px;grid-template-columns:1fr 1fr}
 .seg.gen button{min-height:36px}
 /* v6 검토 반영 */
-/* 템포 표시: 지금 구간 이름 + 남은 초. 자리는 맨 아래 '운동 화면 배치'에서 (카메라 위에서는 큰 숫자 칸의 왼쪽, 카메라가 없으면 남은 시간 옆) */
+/* 템포 표시: 지금 구간 이름 + 남은 초. 자리는 맨 아래 '운동 화면 배치'에서 (카메라가 켜져 있으면 내 모습 위 줄의 오른쪽, 없으면 남은 시간 옆) */
 .tempo{display:inline-flex;align-items:baseline;gap:8px;background:var(--vial);color:#111318;border-radius:14px;padding:6px 14px;font-weight:800;line-height:1.1}
 .tempo b{font-size:22px}.tempo i{font-style:normal;font-size:28px;font-variant-numeric:tabular-nums}
 /* 큰 숫자 칸: 반대쪽 표시, 오래 기다리면 나오는 '바로 시작' 버튼 */
@@ -845,16 +850,16 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
    그림 위에는 아무것도 얹지 않는다: 템포 칩과 폰 위치 안내는 남은 시간 옆에, 좌우 표시는 이름 줄에, '단계별 보기'는 그림 아래 줄에 둔다 */
 .play{--pw:calc(min(100vw,600px) - 16px);--ring:clamp(92px,14vh,128px)}
 .fold{--top:60px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top));padding-bottom:26px} /* 60 = 위 여백 12 + 진행 줄 44 + 아래 숨 4 / 26 = 둥근 버튼 밑의 글자 */
-.fold.oncam{--top:74px} /* 카메라가 켜져 있으면 화면 둘레의 인식 표시 테두리(12px)에 버튼 밑 글자가 가리지 않게 */
+.fold.oncam{--top:74px} /* 카메라가 인식하는 동안에는 화면 둘레의 인식 표시 테두리(12px)에 버튼 밑 글자가 가리지 않게 */
 @supports (height:1dvh){.play{--ring:clamp(92px,14dvh,128px)}.fold{max-height:calc(100dvh - var(--top))}}
 .fold>*{flex:none}
 .phead{margin-top:10px}
 .phead small{display:block;line-height:1.5}
 .side{display:inline-block;margin-left:8px;padding:0 9px;border-radius:999px;background:#fff;color:#111318;font-size:12px;font-weight:800;letter-spacing:0;vertical-align:1px}
 .fold>.stage{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:4px 8px 0}
-.fold>.stage.camon{padding:4px 20px 0;--pw:calc(min(100vw,600px) - 40px)} /* 카메라 화면은 인식 표시 테두리(12px) 안쪽에 */
+.fold>.stage.camon:not(.lrn){padding:4px 20px 0;--pw:calc(min(100vw,600px) - 40px)} /* 내 모습은 인식 표시 테두리(12px) 안쪽에 */
 .camz{position:relative;order:2;flex:none} /* 카메라가 꺼져 있으면 카메라 버튼 줄만 남아 그림 아래로 간다 */
-.stage.camon .camz{order:0}
+.cst{display:none}.fbz{display:contents}
 #pPose,#pPose>.pwrap{display:contents}
 .figb{display:block;position:relative;width:100%;padding:0;border-radius:14px;overflow:hidden}
 .stage .figb{flex:0 1 auto;height:calc(var(--pw)/var(--ar,1.54));min-height:96px}
@@ -878,47 +883,76 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .phase #pReps{font-size:14px;line-height:1.4}
 .phase .tempo{margin-bottom:4px}
 .phase .tempo b{color:inherit;line-height:1.1} /* 라임 칩 위의 글자는 칩의 짙은 색 그대로 (.phase b의 흰색을 물려받지 않게) */
+.tempo b:only-child,.phase .tempo b:only-child{line-height:1.4} /* 수 없이 글자만 있는 칩("여기까지"): 수가 있을 때와 같은 높이로 (칩이 바뀔 때 아래 줄이 들썩이지 않게) */
 .phase .chipv b{font-size:13px;line-height:1.35}
 .phase .chipv{display:flex;gap:8px;align-items:center;min-height:44px;border-radius:12px;margin-bottom:4px;background:#ffffff0d;padding:4px 10px 4px 6px;font-size:12px;font-weight:700;line-height:1.35;color:#fff}
 .chipv small{display:block;font-weight:400;color:#c9d4ea;font-size:12px}.chipv .cg{width:46px;flex:none}.chipv .cg-ph{fill:#0d1426}
 @media (max-width:339px){.chipv small{display:none}} /* 좁은 화면(글자를 키운 화면): 폰 위치 안내는 제목만. 세 줄로 접히면 준비 동안에만 그림이 줄어든다 */
-.stage.inwork~.timer .chipv,.stage.camon~.timer .chipv,.stage.camon~.timer .tempo,.stage:not(.camon) .camz .tempo{display:none}
+.stage.inwork~.timer .chipv,.stage.camon:not(.lrn)~.timer .chipv,.stage.camon~.timer .tempo,.stage:not(.camon) .camz .tempo{display:none}
 .ctrl{margin-top:16px}
 .nextup{margin-top:12px}
-/* 카메라가 켜져 있을 때: 남은 시간은 카메라 위 큰 숫자로 보이므로 아래 타이머는 작게. 카메라 위에 얹는 것은 .camz 안에서 자리를 잡는다 */
-.stage.camon~.timer{--ring:84px;grid-template-columns:84px minmax(0,auto);justify-content:center;min-height:0;margin-top:8px}
-.stage.camon~.ctrl{margin-top:12px}
-.camz .tempo{position:absolute;left:4px;top:110px;z-index:4}
-.camz #pBig{right:4px}
+/* 카메라가 꺼져 있을 때 잠깐 띄우는 알림(권한 없음 · 멈춤)은 카메라 버튼 줄 위에 얹는다 */
 .camz .fb{left:-4px;right:-4px}
 .stage.nocam .camz .fb{bottom:4px} /* 카메라 없이 시작한 운동: 잠깐 띄우는 알림은 그림이 아니라 그 아래 글 줄 위에 */
 .cbtn{position:relative}.cbtn::after{content:"";position:absolute;inset:-2px 0} /* 카메라 버튼(높이 40px): 누를 자리는 44px */
-.stage.camon .pmeta,.stage.camon .pcue{display:none}
-/* 카메라가 켜져 있을 때의 그림: 카메라 아래에 110px쯤 남는 화면에서는 그 남는 높이만큼 크게.
-   남는 높이 = 화면 높이 − 카메라 화면(폭의 3/4) − 나머지 줄들(이름 · 카메라 버튼 · 남은 시간 · 버튼 줄). 그래서 화면 폭에 따라 문턱이 다르다:
-   폭 380px까지는 높이 765px부터, 399px까지는 780px부터, 그보다 넓으면 807px부터 (홈 화면에 추가한 아이폰: 375×768 · 390×797 · 393×793 · 430×873이 모두 든다)
-   높이 830px 아래에서는 이름 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
-.stage.camon .figb{margin-top:2px;min-height:64px}
+/* ── 카메라가 켜져 있을 때 (v7.1): 내 모습이 늘 화면에 있고, 그 위에는 아무것도 얹지 않는다 ──
+   위에서부터  인식 표시 · 템포 칩 한 줄(.cst) → 내 모습(.cam: 남는 높이를 다 쓴다 · 몸에 맞춰 잘라 키운다) → 안내 줄 칸(.fbz) → 작은 그림 + 카메라 버튼 줄 → 큰 숫자 + 지금 단계(.timer) → 버튼.
+   줄어드는 것은 내 모습뿐이고(첫 화면에 다 들어오게), 안내 줄 칸은 높이를 잡아 둔다(글이 바뀔 때 내 모습이 들썩이지 않게: 큰 글 두 줄일 때만 조금 는다) */
+.stage.camon:not(.lrn) .camz{order:0;flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+.stage.camon .cam{flex:0 1 auto;width:100%;height:var(--camh);min-height:130px}
+.play{--camh:min(calc(min(100vw,600px) - 40px),46vh)} /* 내 모습이 바라는 높이: 칸의 폭만큼(화면 높이의 46%까지). 자리가 모자라면 줄어든다 */
+@supports (height:1dvh){.play{--camh:min(calc(min(100vw,600px) - 40px),46dvh)}}
+.stage.camon:not(.lrn) .cst{order:-1;flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;min-height:44px;padding-bottom:4px}
+.cst .sig,.cst .tempo{position:static;transform:none}
+.cst .tempo{margin-left:auto}
+.stage.camon:not(.lrn) .fbz{flex:none;display:flex;align-items:center;min-height:60px;margin-top:4px}
+.stage.camon .fbz .fb{position:static;flex:1 1 auto}
+.stage.camon:not(.lrn) .camrow{flex:none;align-items:center;min-height:64px;padding:4px 0}
+.stage.camon:not(.lrn) .pmeta,.stage.camon:not(.lrn) .pcue{display:none}
+/* 그림은 카메라 버튼 줄의 왼쪽에 작은 칸으로 (누르면 단계별 보기). 누를 자리만 사방 4px 넓힌다 */
+.stage.camon:not(.lrn) #pPose{display:block;position:absolute;left:20px;bottom:4px;z-index:2}
+.stage.camon:not(.lrn) #pPose>.pwrap{display:block;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content;background:#ffffff0d;border-radius:10px;padding:2px;text-align:left}
+.stage.camon:not(.lrn) .figb{width:auto;height:auto;min-height:0;margin:0;border-radius:8px;overflow:visible}
+.stage.camon:not(.lrn) .figb::after{content:"";position:absolute;inset:-4px}
+.stage.camon:not(.lrn) .figb .pose.live{position:static;height:auto}
+.stage.camon:not(.lrn) .figb svg.pose.live{width:86px;max-height:52px}
+.stage.camon:not(.lrn) .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:52px;width:auto;max-width:150px;margin:0;border-radius:8px}
+/* 남은 시간 줄: 큰 숫자(인정된 반복 수 · 초)가 원의 자리에 온다. 아직 인식 전(준비 중)이면 작은 원 그대로 */
+.stage.camon:not(.lrn)~.timer{--ring:84px;grid-template-columns:84px minmax(0,auto);justify-content:center;min-height:0;margin-top:8px}
+.stage.camon~.timer.bigon{grid-template-columns:auto minmax(0,auto)}
+.timer.bigon .ring{display:none}
+.timer #pBig:not([hidden]){display:flex;flex-direction:column;justify-content:center;min-width:118px;min-height:calc(clamp(56px,16vw,96px) + 36px)} /* '대기'와 숫자가 바뀌어도 칸의 높이는 그대로: 내 모습이 들썩이지 않게 */
+.stage.camon~.ctrl{margin-top:12px}
+/* 새 동작을 익히는 동안(.lrn): 큰 그림(단계 칸 · 설명 한 줄) 아래에 내 모습. 둘은 같은 높이에서 같은 비율로 줄어든다(--ar은 그 운동의 그림 비율: app.js가 .stage에 적어 둔다) */
+.stage.lrn .camz{display:contents}
+.stage.lrn .cam{order:2;height:calc(var(--pw)/var(--ar,1.54));min-height:96px;margin-top:6px}
+.stage.lrn .camrow{order:3;flex:none;padding:4px 0 2px}
+.stage.lrn~.timer{--ring:96px;min-height:0;margin-top:8px}
+/* 높이 724px 아래(아이폰 SE · 가로로 돌린 폰)에서는 익히는 동안 그림과 내 모습을 나란히 둔다: 위아래로 쌓으면 둘 다 130px보다 낮아진다.
+   두 칸은 같은 크기이고 남는 높이만큼 줄어든다(폭의 1.2배 · 화면 높이의 40% · 그림을 화면 폭으로 볼 때의 높이까지: 화면이 카메라 없이 볼 때보다 길어지지 않는다). 그림 쪽이 칸의 크기에 맞춰 캐릭터를 놓는다 */
+@media (max-height:724px){
+  .fold>.stage.lrn{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(96px,min(calc(var(--pw)*1.2),40vh,calc((var(--pw)*2 + 8px)/var(--ar,1.54)))) auto auto auto;gap:0 8px;--pw:calc((min(100vw,600px) - 24px)/2)}
+  .fold>.stage.lrn .figb{grid-area:1/1;height:auto;min-height:0}
+  .fold>.stage.lrn .cam{grid-area:1/2;height:auto;min-height:0;margin:0}
+  .stage.lrn .pmeta{grid-area:2/1/auto/span 2}.stage.lrn .pcue{grid-area:3/1/auto/span 2}.stage.lrn .camrow{grid-area:4/1/auto/span 2}
+}
+/* 높이 900px 아래에서는 익히는 동안에도 이름 · 버튼을 조금씩 줄여 그림과 내 모습에 높이를 준다 (830px 아래에서는 카메라가 인식하는 동안에도) */
+@media (max-height:899px){
+  .fold.lcam .phead{margin-top:4px}.fold.lcam .phead h1{font-size:22px}
+  .fold.lcam .ctrl .main{width:72px;height:72px}
+}
 @media (max-height:829px){
   .fold.oncam .phead{margin-top:4px}.fold.oncam .phead h1{font-size:22px}
   .fold.oncam .ctrl .main{width:72px;height:72px}
 }
-/* 그보다 작은 화면에서는 카메라 화면의 왼쪽 위 구석에 작은 칸으로: 인식 표시(가운데 위) · 템포 칩(왼쪽 가운데) · 큰 숫자(오른쪽) · 안내 줄(아래) 어느 것에도 가리지 않는 자리.
-   높이는 42px부터 52px(인식 표시에 닿지 않는 높이)까지. 누를 자리만 사방 4px 넓힌다 (누운 동작의 그림은 높이가 42px쯤이라서: 넓히면 46px 이상) */
-@media (max-height:764px),(min-width:381px) and (max-height:779px),(min-width:400px) and (max-height:806px){
-  .stage.camon #pPose{display:block;position:absolute;left:26px;top:10px;width:30%;max-width:150px;z-index:2}
-  .stage.camon #pPose>.pwrap{display:block;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content;background:#0d1426cc;border-radius:10px;padding:2px;text-align:left}
-  .stage.camon .figb{width:auto;height:auto;min-height:0;margin:0;border-radius:8px;overflow:visible}
-  .stage.camon .figb::after{content:"";position:absolute;inset:-4px}
-  .stage.camon .figb .pose.live{position:static;height:auto}
-  .stage.camon .figb svg.pose.live{width:86px;max-height:52px}
-  .stage.camon .figb canvas.pose.live{aspect-ratio:var(--ar,200/130);height:clamp(42px,calc(30vw/var(--sr,1.54)),52px);width:auto;margin:0;border-radius:8px}
-  /* 이 배치에서는 첫 화면 안에서 줄어들 것이 없다(그림은 카메라 구석에 있고 카메라 화면은 제 크기 그대로). 그래서 화면이 모자라면(폭 375px에서 높이 628px 아래, 더 넓은 폰은 조금 더 위부터)
-     화면 높이에 가두지 않고 차례로 쌓아 스크롤한다: 가두면 카메라 화면과 카메라 버튼이 남은 시간 위로 겹친다. 다 들어가는 화면에서는 달라지는 것이 없다 */
-  .fold.oncam{max-height:none}.fold.oncam>.stage{flex:none}
+/* 낮거나 좁은 화면: 큰 숫자 칸과 줄들의 여백을 줄여 내 모습에 높이를 준다 (큰 숫자의 글자는 56px = 숫자 높이 40px쯤) */
+@media (max-width:374px),(max-height:700px){
+  #pBig{padding:2px 12px}#pBig b{font-size:56px}.timer #pBig:not([hidden]){min-width:104px;min-height:84px}
+  .stage.camon:not(.lrn) .cst{min-height:40px}
+  .stage.camon:not(.lrn) .fbz{min-height:52px}
+  .stage.camon:not(.lrn) .camrow{min-height:56px}
+  .stage.camon:not(.lrn) .figb canvas.pose.live{height:44px}.stage.camon:not(.lrn) .figb svg.pose.live{width:74px;max-height:44px}
 }
-/* 카메라 화면이 250px보다 낮아지는 화면(폭 374px 아래 · 높이 568px 아래): 큰 숫자 칸의 위아래 여백을 줄여 그 밑의 안내 줄에 닿지 않게 */
-@media (max-width:374px),(max-height:568px){.camz #pBig{padding:2px 12px}}
 /* 키 작은 화면(아이폰 SE 등): 이름 · 원 · 버튼을 조금씩 줄여 그림에 높이를 준다 */
 @media (max-height:700px){
   .phead{margin-top:4px}.phead h1{font-size:22px}
@@ -941,9 +975,29 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .fold.cm{max-height:none}
   .fold.cm>.stage{flex:none}
   .fold.cm>.stage:not(.camon) .figb{flex:none;height:min(calc(var(--pw)/var(--ar,1.54)),56vh)}
+  /* 카메라가 인식하는 동안에는 이 높이에서도 가둔다(v7.1): 줄어드는 것이 내 모습이라 다 들어온다. 둥근 버튼이 테두리 바로 위에 오게(버튼 밑 글자는 화면 아래로 넘어간다: 지금까지와 같다) */
+  .fold.cm.oncam{--top:44px;max-height:calc(100vh - var(--top))}
+  .fold.cm.oncam>.stage{flex:0 1 auto}
+  @supports (height:1dvh){.fold.cm.oncam{max-height:calc(100dvh - var(--top))}}
+  /* 그 대신 줄들을 한 번 더 줄여 내 모습에 높이를 준다 (인식 표시 · 템포 칩 · 안내 줄 칸 · 작은 그림 · 가운데 버튼) */
+  .fold.cm .stage.camon:not(.lrn) .cam{min-height:72px}
+  .fold.cm .stage.camon:not(.lrn) .cst{min-height:36px;padding-bottom:2px}
+  .fold.cm .cst .sig{font-size:16px;padding:4px 12px}.fold.cm .cst .tempo{padding:4px 10px}.fold.cm .cst .tempo b{font-size:18px}.fold.cm .cst .tempo i{font-size:22px}
+  .fold.cm .stage.camon:not(.lrn) .fbz{min-height:46px;margin-top:2px}
+  .fold.cm .stage.camon:not(.lrn) .camrow{min-height:48px;padding:2px 0}
+  .fold.cm .stage.camon:not(.lrn) .figb canvas.pose.live{height:40px}.fold.cm .stage.camon:not(.lrn) .figb svg.pose.live{width:66px;max-height:40px}
+  .fold.cm .stage.camon:not(.lrn)~.timer{margin-top:4px}
+  .fold.cm.oncam .ctrl{margin-top:8px}.fold.cm.oncam .ctrl .main{width:64px;height:64px}
 }
-/* 낮은 화면의 카메라 화면은 그 위에 얹는 것들(인식 표시 · 템포 칩 · 큰 숫자 · 안내 줄)이 서로 겹치지 않는 높이로: 세로 화면의 가장 작은 폰과 같은 250px, 큰 숫자도 그 크기로 */
-@media (max-height:559px){
-  .cam{max-height:250px}
-  #pBig b{font-size:56px}
+/* 아주 낮은 화면(가로로 돌린 폰 등)은 카메라가 인식하는 동안에도 가둘 수 없다: 차례로 쌓고, 내 모습은 버튼 줄이 지금까지보다 아래로 밀리지 않는 높이로 */
+@media (max-height:547px),(max-width:374px) and (max-height:559px){
+  .fold.cm.oncam{max-height:none}
+  .fold.cm.oncam>.stage{flex:none}
+  .fold.cm .stage.camon:not(.lrn) .cam{flex:none;height:min(calc(var(--pw)*.75 - 60px),190px)}
 }
+/* v7.1 카메라가 이끄는 세트 (바른 동작일 때만 진행) */
+/* 반복 세트: 남은 시간 원 안에 시간 대신 인정된 횟수/목표(큰 숫자 칸과 같은 값). 글자가 많아 작게 */
+.ring.rp b{font-size:calc(var(--ring)*.27);letter-spacing:-.02em}
+/* 세트가 서 있는 동안: 지금 할 일을 안내 줄에 크게 띄운다 (작은 화면에서는 두 줄) */
+.fb.big{z-index:5}
+.fb.big.stk{padding:8px 12px}
