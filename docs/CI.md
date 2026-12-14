@@ -98,3 +98,14 @@ v7.0 앱을 브라우저에서 실제로 써서 남긴 저장본 한 줄이다(�
 | `FAIL …` | 아래 들여 쓴 줄의 파일:줄, 요청 주소, 알림 줄 |
 
 실패는 배포만 막는다. 고쳐서 다시 push하면 된다.
+
+## 7. 첫 실행 (2026-12-13)
+
+GitHub Actions에서 처음 돈 결과다(앱은 v7.0 그대로, 확인만 더한 커밋).
+
+- smoke 작업 전체 39초, 그 가운데 확인 스크립트가 24.3초. 49가지 모두 통과.
+- 러너: ubuntu-24.04, Node 22.23.5, 크롬 158(`CHROME_BIN=/usr/bin/google-chrome`).
+- `pnpm install`은 `Lockfile passes supply-chain policies`를 남겼다.
+- 그 뒤 build · deploy가 이어 돌았다.
+
+러너의 크롬과 Node는 러너 이미지와 함께 올라간다. 어느 날 이유 없이 실패하면 `브라우저를 엶:` 줄의 버전부터 본다.

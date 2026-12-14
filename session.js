@@ -46,8 +46,15 @@
     return prepSec(fresh) + T.RATE + h.sets * (h.sec * f + (ex.sides ? T.SWITCH : 0)) + (h.sets - 1) * restIn(h, lv);
   }
   const workSec = h => h.sets * h.sec * (EX[h.id].sides ? 2 : 1);
+  // 한 세트(한쪽)의 상한(초). 정적 스트레칭(템포 없이 가만히 늘리는 동작: 굴곡근 스트레치 · 손목 스트레치 · 차일드 포즈)은 60초까지다(v7.2):
+  //   50대 이상의 권장이 한 번에 30~60초(ACSM, docs/PLAN.md). 전에는 다른 동작과 같은 75초까지여서 '쉬움'이 쌓이면(체감 배율 ×1.6) 65~75초가 됐다.
+  //   체감 배율 · 난이도 배율 · 시간을 맞추는 5초 조정(tune · densify) · 단순 구성의 긴 세트(longest) 어디서도 이 값을 넘지 않는다. 그 밖의 동작은 75초 그대로
+  //   (SEC_MAX.stretch를 75로 되돌리면 일반 구성은 v6.1과 똑같은 결과다: tests/session.test.js가 그렇게 확인한다. 앱은 이 값을 바꾸지 않는다)
+  const SEC_MAX = { stretch: 60, other: 75 };
+  const isStretch = (id, lv) => !exAt(id, lv).tp && EX[id].goal !== 'strength';
+  const maxSec = (id, lv) => (isStretch(id, lv) ? SEC_MAX.stretch : SEC_MAX.other);
   // 유지 시간 = 기본 시간 × 체감 배율 (힘들면 짧게, 쉬우면 길게) × 난이도 배율 (보통 1.15, 하드 1.3, 운동별로 다를 수 있음)
-  const holdSec = (id, lv, prog = 1) => Math.max(15, Math.min(75, Math.round(EX[id].sec * prog * exAt(id, lv).hold / 5) * 5));
+  const holdSec = (id, lv, prog = 1) => Math.max(15, Math.min(maxSec(id, lv), Math.round(EX[id].sec * prog * exAt(id, lv).hold / 5) * 5));
   // 세트 수로 시간 예산을 채운다
   function fit(id, budget, prog = 1, lv) {
     const ex = EX[id], f = ex.sides ? 2 : 1, sw = ex.sides ? T.SWITCH : 0, rest = restOf(lv);
@@ -77,7 +84,7 @@
     return tune(steps, target, lv);
   }
   // 남는 차이는 유지 시간을 5초씩 조정해 ±3% 안으로 메운다.
-  // cap 한 운동의 세트 상한(일반 5, 단순은 6부터) / 한 세트는 75초까지, 단순 모드는 운동마다 더 낮은 상한(한 세트 h.hi, 세트 수 h.cap)을 둘 수 있다
+  // cap 한 운동의 세트 상한(일반 5, 단순은 6부터) / 한 세트는 75초까지(정적 스트레칭은 60초: maxSec), 단순 모드는 운동마다 더 낮은 상한(한 세트 h.hi, 세트 수 h.cap)을 둘 수 있다
   function tune(steps, target, lv, cap = 5) {
     const total = () => totalOf(steps, lv);
     // 먼저 배율 목표 ±10초 안에서
@@ -88,7 +95,7 @@
       let best = -1, bestErr = Math.abs(diff);
       steps.forEach((h, i) => {
         const s2 = h.sec + Math.sign(diff) * 5;
-        if (s2 < 15 || s2 > (h.hi || 75) || Math.abs(s2 - want[i]) > 10) return;
+        if (s2 < 15 || s2 > (h.hi || maxSec(h.id, lv)) || Math.abs(s2 - want[i]) > 10) return;
         const d = h.sets * (EX[h.id].sides ? 2 : 1) * 5, e = Math.abs(Math.abs(diff) - d);
         if (e < bestErr) { best = i; bestErr = e; }
       });
@@ -104,7 +111,7 @@
       let best = -1;
       steps.forEach((h, i) => {
         const s2 = h.sec + dir * 5, d = h.sets * (EX[h.id].sides ? 2 : 1) * 5;
-        if (s2 < 15 || s2 > (h.hi || 75) || d >= 2 * Math.abs(diff)) return; // 오차가 줄어드는 조정만
+        if (s2 < 15 || s2 > (h.hi || maxSec(h.id, lv)) || d >= 2 * Math.abs(diff)) return; // 오차가 줄어드는 조정만
         if (best < 0 || (h.sec - steps[best].sec) * dir < 0) best = i;
       });
       if (best >= 0) { steps[best].sec += dir * 5; continue; }
@@ -133,14 +140,14 @@
       steps.forEach((h, i) => {
         if (h.sets < 2) return;
         const c = steps.map(x => ({ ...x }));
-        c[i].sec = Math.min(h.hi || 75, Math.ceil(h.sets * h.sec / (h.sets - 1) / 5) * 5); c[i].sets = h.sets - 1;
+        c[i].sec = Math.min(h.hi || maxSec(h.id, lv), Math.ceil(h.sets * h.sec / (h.sets - 1) / 5) * 5); c[i].sets = h.sets - 1;
         tune(c, target, lv, cap);
         const d = density(c, lv);
         if (Math.abs(target - totalOf(c, lv)) <= target * 0.03 && d > bd + 1e-9) { best = c; bd = d; }
       });
       // 합칠 세트가 없으면(모두 1세트 = 줄일 휴식이 없음) 허용 범위 안에서 5초 더 움직인다
       if (!best) steps.forEach((h, i) => {
-        if (h.sec + 5 > (h.hi || 75)) return;
+        if (h.sec + 5 > (h.hi || maxSec(h.id, lv))) return;
         const c = steps.map(x => ({ ...x })); c[i].sec += 5;
         const d = density(c, lv);
         if (totalOf(c, lv) <= target * 1.03 && d > bd + 1e-9) { best = c; bd = d; }
@@ -472,9 +479,11 @@
    *     상한에 걸려 제 몫을 못 채우는 동작의 시간은 여유가 있는 동작들이 제 몫에 비례해 나눠 갖는다(simple 안의 share). 그것이 이 구성의 뜻이다:
    *     스트레칭·버티기·드릴은 권장량에서 멈추고, 남는 시간은 반복 동작이 채운다
    *  ② 그렇게 해도 고른 시간을 못 채우면(묶음에 상한이 낮은 동작이 많거나 체감 배율이 낮을 때) 반복 동작의 한 세트를 75초까지: 세트를 더 늘리기 전에 한 세트의 시간부터
-   *  ③ 그래도 못 채우면 세트 상한을 하나, 둘 올린다  ④ 마지막으로(체감 배율이 모두 바닥일 때) 버티기도 75초까지 */
+   *  ③ 그래도 못 채우면 세트 상한을 하나, 둘 올린다  ④ 마지막으로(체감 배율이 모두 바닥일 때) 버티기도 75초까지
+   *  세 난이도는 같은 단계를 쓴다(밀도 순서). 다만 ③ ④까지 간 것이 정적 스트레칭의 60초 상한 때문일 수 있으면, ① ②에서 이미 시간이 맞은 아래 난이도는 그 결과를 둔다
+   *  (v7.2: simple 안의 within. 조건은 거기에 적었다 — 60초 상한이 닿지 않는 묶음은 v7.0과 같은 결과다) */
   const LONG = [[6, 2], [6, 1], [7, 1], [8, 1], [8, 0]]; // [세트 상한(6 = 동작별 상한 그대로, 7 · 8 = 하나 · 둘 더), 한 세트 상한을 얼마나 지키는가(2 모두 · 1 버티기만 · 0 안 지킴)]
-  const longest = (id, lv, prog, bound) => { const b = holdSec(id, lv, prog), rep = !!exAt(id, lv).tp; return Math.min(75, bound > 1 && rep ? Math.round(b * 1.5 / 5) * 5 : bound && !rep ? b + 10 : 75); };
+  const longest = (id, lv, prog, bound) => { const b = holdSec(id, lv, prog), rep = !!exAt(id, lv).tp; return Math.min(maxSec(id, lv), bound > 1 && rep ? Math.round(b * 1.5 / 5) * 5 : bound && !rep ? b + 10 : 75); };
   const setCap = (id, lv, cap) => Math.min(SIMPLE_SETS[id] || 6, EX[id].sides || exAt(id, lv).variant ? 4 : 6) + cap - 6;
   const isHold = (id, lv) => !exAt(id, lv).tp && EX[id].goal === 'strength'; // 힘으로 버티는 동작
   // 세트 사이 휴식: 그 난이도의 휴식 + 덤(ease: 힘들다고 한 동작이 많을 때). 힘으로 버티는 동작은 한 세트 상한(hi)의 절반 이상
@@ -524,13 +533,33 @@
       };
       // 힘들다고 한 동작이 많을 때(ease > 0)는 한 세트를 늘리기 전에 쉬는 시간부터 더 늘려 본다(20초 더까지): 줄인 한 세트가 다시 길어지지 않게
       const tries = (ease ? [0, 5, 10, 15, 20].map(x => [6, 2, ease + x]) : [[6, 2, 0]]).concat(LONG.slice(1).map(([cap, bound]) => [cap, bound, ease]));
-      let all = null, used = ease;
+      // 세 난이도는 같은 단계로 함께 넘어간다(밀도 순서 때문에). 다만 정적 스트레칭의 60초 상한(v7.2) 뒤로 하드가 제 상한 안에서 시간을 못 채우는 일이 늘었고,
+      //   그때마다 스트레칭이 60초를 넘지 않던 이지 · 보통까지 스트레칭 4세트 · 드릴 5세트가 됐다 → 그럴 때 아래 난이도는 세트 상한 안의 결과를 둔다 (v7.2 검토)
+      //   within = 난이도별로, 세트 상한 안에서(① ②, 쉬는 시간은 마지막 단계와 같은 값) 시간이 맞은 첫 결과. 높은 난이도가 몫을 나눌 수 없어 그 단계를 건너뛸 때도 아래 난이도는 짜 본다
+      //   아래 난이도부터 이어진 데까지만 바꾼다. 쓰는 것은 다음이 모두 맞을 때뿐이고, 아니면 전처럼 함께 넘어간 결과 그대로다 (v7.2 재검토):
+      //   ⓐ 이 묶음에 60초 상한이 닿을 수 있을 때(bites: 어느 난이도에서든 스트레칭의 한 세트가 상한이 없다면 60초를 넘을 수 있다. 스트레칭만의 상한이 없으면 — 시험이 75초로 되돌렸을 때 — 늘 아니다).
+      //      닿지 않는 묶음이 ③ ④까지 간 것은 상한과 무관하다 — v7.0에서도 그랬던 것이라 그대로 둔다(전에는 이 경우에도 바꿔서, 이지가 하드보다 긴 70~75초 세트를 받았다)
+      //   ⓑ 힘들다고 한 동작(체감 배율 1 미만)의 한 세트가 함께 넘어간 결과보다 길어지지 않을 때(②는 반복 동작을 배율과 상관없이 75초까지 늘린다:
+      //      '못 끝냄'으로 줄인 브릿지가 6세트 · 30초에서 6세트 · 65초가 됐다)
+      //   ⓒ 그렇게 섞어도 밀도 순서(이지 < 보통 < 하드)가 지켜질 때
+      const LK = SC.LEVEL_KEYS, fits = (x, l) => Math.abs(goal - totalOf(x, l)) <= goal * 0.03, within = {};
+      let all = null, used = ease, capUsed = 6;
       tries.some(([cap, bound, e], q) => {
-        const F = {}; for (const l of SC.LEVEL_KEYS) F[l] = share(l, cap, bound, e);
-        if (q < tries.length - 1 && SC.LEVEL_KEYS.some(l => !F[l])) return false;
-        all = spread(ordered, l => F[l] || wts, pg, minutes, 'hard', cap, fitLong(bound, e), tune); used = e;
-        return SC.LEVEL_KEYS.every(l => Math.abs(goal - totalOf(all[l], l)) <= goal * 0.03);
+        const F = {}; for (const l of LK) F[l] = share(l, cap, bound, e);
+        const gap = q < tries.length - 1 ? LK.findIndex(l => !F[l]) : -1, top = gap < 0 ? LK.length : gap; // 몫을 나눌 수 있는 난이도까지 (마지막 단계는 모두)
+        if (!top || (top < LK.length && (cap > 6 || e !== ease))) return false;
+        const got = spread(ordered, l => F[l] || wts, pg, minutes, LK[top - 1], cap, fitLong(bound, e), tune);
+        if (cap === 6 && e === ease) for (const l of LK.slice(0, top)) if (!within[l] && fits(got[l], l)) within[l] = got[l];
+        if (top < LK.length) return false;
+        all = got; used = e; capUsed = cap;
+        return LK.every(l => fits(all[l], l));
       });
+      const bites = SEC_MAX.stretch < SEC_MAX.other && ordered.some(id => LK.some(l => isStretch(id, l) && Math.round(EX[id].sec * (pg[id] || 1) * exAt(id, l).hold / 5) * 5 + 10 > SEC_MAX.stretch));
+      if (capUsed > 6 && bites) {
+        const mix = { ...all }, softer = l => within[l] && !within[l].some((h, i) => (pg[h.id] || 1) < 1 && h.sec > all[l][i].sec); let k = 0;
+        while (k < LK.length && softer(LK[k])) { mix[LK[k]] = within[LK[k]]; k++; }
+        if (k && LK.every((l, i) => !i || density(mix[l], l) > density(mix[LK[i - 1]], LK[i - 1]) + 1e-9)) all = mix;
+      }
       // 마무리: ±3% 안이라도 5초 조정 몇 번으로 고른 시간에 더 가까이 (60분 루틴이 61분으로 적히지 않게). 난이도별 밀도 순서가 흐트러지면 하지 않는다
       const near = l => {
         const c = all[l].map(x => ({ ...x }));
@@ -544,6 +573,23 @@
       };
       const fine = {}; for (const l of SC.LEVEL_KEYS) fine[l] = near(l);
       if (SC.LEVEL_KEYS.every((l, i) => !i || density(fine[l], l) > density(fine[SC.LEVEL_KEYS[i - 1]], SC.LEVEL_KEYS[i - 1]) + 1e-9)) all = fine;
+      // (v7.2) 정적 스트레칭의 60초 상한 뒤로 생긴 드문 경우: 세트가 모두 상한에 닿은 묶음에서(체감 배율이 모두 ×1.6) 높은 난이도가 시간을 맞추려고
+      // 쉬는 시간이 긴 버티기(벽 앉기)에 한 세트를 더하면 아래 난이도보다 밀도가 낮아진다. 그때만 그 난이도를 고친다: 아래 난이도의 배분을 가져와(휴식만 짧아진다)
+      // 반복 동작 하나에 한 세트를 더한 것들 가운데(그 동작의 세트 상한 + 1까지) ±3% 안에서 밀도가 가장 높은 것. 아래 난이도보다 낮지 않을 때만 쓴다.
+      // 밀도가 같으면 몸을 푸는 드릴(세트 상한을 따로 둔 동작: SIMPLE_SETS)보다 힘쓰는 반복 동작에 더한다.
+      // 순서가 맞는 결과는 건드리지 않는다 → 상한이 생기기 전의 결과는 그대로다(시험으로 확인)
+      SC.LEVEL_KEYS.forEach((l, i) => {
+        const below = i && all[SC.LEVEL_KEYS[i - 1]], floor = i ? density(below, SC.LEVEL_KEYS[i - 1]) : 0;
+        if (!i || density(all[l], l) >= floor - 1e-9) return;
+        let best = null, bd = floor - 1e-9, bp = -1;
+        below.forEach((h, k) => {
+          if (!exAt(h.id, l).tp || h.sets + 1 > (h.cap || 6) + 1) return;
+          const c = below.map(x => ({ ...x })); c[k].sets++;
+          const d = density(c, l), p = SIMPLE_SETS[h.id] ? 0 : 1;
+          if (Math.abs(goal - totalOf(c, l)) <= goal * 0.03 && (d > bd + 1e-9 || (d >= bd - 1e-9 && p > bp))) { best = c; bd = d; bp = p; }
+        });
+        if (best) all[l] = best;
+      });
       return { steps: all[lv], ease: used };
     };
     const made = plan(prog, easeOf(ordered.reduce((s, id) => s + (prog[id] || 1), 0) / n)), got = made.steps, ease = made.ease;
@@ -577,7 +623,7 @@
     if (practice) reasons.push(`${name(practice)} 자세 점수가 ${lastForm[practice]}점이라 다시 연습해요.`);
     if (n > 2) reasons.push('자세를 덜 바꾸도록 같은 자세끼리 묶었어요.');
     const slow = steps.find(h => h.rest && isHold(h.id, lv));
-    if (slow) reasons.push(`${name(slow.id)}는 버티는 시간의 절반 넘게 쉬어야 다음 세트도 제대로 버텨요: 세트 사이 ${slow.rest}초.`);
+    if (slow) reasons.push(`${name(slow.id)}${josa(name(slow.id), '은', '는')} 버티는 시간의 절반 넘게 쉬어야 다음 세트도 제대로 버텨요: 세트 사이 ${slow.rest}초.`);
     if (lv !== 'easy') reasons.push(`${LEVELS[lv].name}: ${lv === 'hard' ? '템포를 더 늦추고 변형 동작을 넣었어요' : '템포를 늦추고 멈춤을 넣었어요'}. 세트 사이 휴식은 ${LEVELS[lv].rest + ease}초.`);
 
     const mix = { pelvis: 0, mobility: 0, strength: 0 };
@@ -591,6 +637,65 @@
     const m = { '-1': 1.1, '0': 1, '1': 0.9, '2': 0.8 }[d] ?? 1;
     return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
   }
+
+  /* ---------- 쉬워지면 한 번 알리기 (v7.2) ----------
+   * 고르는 것은 시간과 난이도뿐이라, 고른 난이도가 쉬워졌을 때는 앱이 알려 줘야 한다. '쉬움'은 한 세트를 길게 하지만 체감 배율이 상한(×1.6)에 닿으면
+   * 더는 달라지는 것이 없다(매일 10분이면 다섯 번 만에 닿고, 그 뒤로는 석 달째에도 같은 운동이다).
+   * 권할 때(levelUp) — 지금 난이도 · 지금 동작 구성으로 이어 온 기록이
+   *   ① 2주가 됐고(그 첫 운동이 13일 전이거나 더 전)  ② 오늘과 그 앞 14일 사이에 운동한 날이 4일 이상이고
+   *   ③ 그동안 한 동작이 모두 쉬움 · 적당이고(힘듦 · 못 끝냄 · 건너뜀 · 중간 종료가 하나라도 있으면 그다음 운동부터 다시 센다)
+   *   ④ 그 사이(②의 날들)에 한 동작의 절반 이상이 체감 배율의 상한에 닿아 있을 때.
+   *   ②가 '오늘까지 14일'이 아니라 하루 더 앞까지인 까닭(v7.2 재검토): 주 2회(사흘 · 나흘 간격)면 운동하는 날 아침에는 넷째 운동이 꼭 14일 전이다.
+   *     14일만 보면 그날 아침에만 알림이 사라졌다가 운동을 마치면 다시 떴다
+   * 권하는 것: 이지 → 보통 → 하드, 하드인데 단순 구성이면 일반 구성. 하드 · 일반이면 더 권할 것이 없다.
+   * 올리면(takeUp) 난이도(또는 구성)를 바꾸고 그 동작들 가운데 쉬움으로 늘어난 것(체감 배율 1 초과)을 처음으로 돌린다 → 새 난이도에서 다시 2주를 채워야 다음 단계를 권한다.
+   *   힘듦으로 줄여 둔 동작(1 미만)은 그대로 둔다(v7.2 재검토: 전에는 함께 돌려서, 줄여 둔 동작이 한 번에 기본 길이 + 더 센 변형이 됐다. 알림의 글도 '쉬움으로 늘어난 시간'만 말한다)
+   * 그대로 두면(keepUp: S.up = 그날) 4주 동안 다시 묻지 않는다. 예시 기록에는 권하지 않는다.
+   * 기록에는 동작 구성이 적혀 있지 않아 가짓수로 가린다(entryMode): 일반 3 · 6 · 9 · 18가지 / 단순 2 · 3 · 5 · 10가지. 일반의 중간 종료(partial)는 끝낸 것까지만 담겨 있다 */
+  const PROG_TOP = 1.6; // 체감 배율의 상한 (nextProg가 자르는 값. 시험이 짝을 확인한다)
+  const UP = { span: 14, days: 4, wait: 28 }; // 2주 · 운동한 날 4일 · '그대로' 뒤 4주
+  const NEXT_LV = { easy: 'normal', normal: 'hard' };
+  const entryMode = e => (e.partial || e.holes.length === STEPS[e.min] ? 'full' : 'simple');
+  const entryEasy = e => !e.partial && !e.cut && e.holes.length > 0 && e.holes.every(h => !(h.d > 0) && !h.skip);
+  // 돌려주는 값: null(권할 것 없음) 또는 { kind: 'level' | 'mode', to: 올릴 난이도('normal' · 'hard') 또는 'full', ids: 그 사이에 한 동작들(올리면 이 가운데 늘어난 것을 처음으로 돌린다) }
+  function levelUp(s, today) {
+    if (!s || s.demo || !Array.isArray(s.history)) return null;
+    const lv = okLevel(s.level), md = okMode(s.mode), to = NEXT_LV[lv] || (md === 'simple' ? 'full' : null);
+    if (!to) return null;
+    if (okDate(s.up) && s.up <= today && days(s.up, today) < UP.wait) return null;
+    const run = []; // 뒤에서부터: 지금 난이도 · 구성으로 한, 쉬움 · 적당뿐인 운동이 이어진 데까지
+    for (let i = s.history.length - 1; i >= 0; i--) {
+      const e = s.history[i];
+      if (lvKey(e.lv) !== lv || entryMode(e) !== md || !entryEasy(e)) break;
+      run.push(e);
+    }
+    if (!run.length || days(run[run.length - 1].date, today) < UP.span - 1) return null;
+    const win = run.filter(e => days(e.date, today) <= UP.span);
+    if (new Set(win.map(e => e.date)).size < UP.days) return null;
+    const ids = [...new Set(win.flatMap(e => e.holes.map(h => h.id)))].filter(known), prog = s.prog || {};
+    if (!ids.length || ids.filter(id => (prog[id] || 1) >= PROG_TOP).length * 2 < ids.length) return null;
+    return { kind: NEXT_LV[lv] ? 'level' : 'mode', to, ids };
+  }
+  // 올리기: 난이도(또는 동작 구성)를 바꾸고 그 동작들 가운데 쉬움으로 늘어난 것(1 초과)의 체감 배율을 처음으로. 그대로: 그날을 적어 둔다. 둘 다 상태를 고쳐서 돌려준다
+  function takeUp(s, o) {
+    if (o.kind === 'level') s.level = okLevel(o.to); else s.mode = okMode(o.to);
+    for (const id of o.ids) if (s.prog[id] > 1) delete s.prog[id];
+    s.up = '';
+    return s;
+  }
+  const keepUp = (s, today) => { s.up = today; return s; };
+  // 설정에서 동작 구성을 직접 고를 때, 그것을 '그대로'로 적을 것인가(앱이 keepUp을 부른다): 하드에서 일반 → 단순으로 돌아올 때만. '일반 구성으로 넓혀 볼까요?'를 4주 동안 묻지 않게.
+  //   이지 · 보통에서는 적지 않는다(v7.2 검토): 그 표시(S.up) 하나가 난이도 알림까지 막아서, 일반을 눌러 보고 돌아오기만 해도 답한 적 없는 '보통으로 올려 볼까요?'가 4주 동안 사라졌다
+  const backToSimple = (s, mode) => okMode(s.mode) === 'full' && okMode(mode) === 'simple' && okLevel(s.level) === 'hard';
+  // 알림의 글: head 굵은 한 줄 · ask 묻는 말 · more 올리면 함께 달라지는 것 · yes · no 버튼. mode = 지금 동작 구성
+  function upText(o, mode) {
+    const head = okMode(mode) === 'simple' ? '기본 동작이 쉬워졌어요' : '지금 동작이 쉬워졌어요', more = '쉬움으로 늘어난 시간은 처음으로 돌려요', no = '그대로';
+    if (o.kind === 'mode') return { head, ask: `${SC.MODES.full.name} 구성으로 넓혀 볼까요?`, more, yes: '넓히기', no };
+    const n = LEVELS[o.to].name;
+    return { head, ask: `${n}${josa(n, '으로', '로')} 올려 볼까요?`, more, yes: '올리기', no };
+  }
+  Object.assign(SC, { PROG_TOP, UP, levelUp, takeUp, keepUp, upText, entryMode });
+  Object.assign(SC, { backToSimple });
 
   /* ---------- 새 동작 (자세 익히기) ----------
    * 그 동작을 끝까지 한 적이 NEW_N번(2번) 미만이면 '새 동작'이다. 루틴에 표시하고, 시작 전에 미리 익힐 수 있고, 운동 중에는 준비 시간이 길다:
@@ -647,6 +752,76 @@
   }
   // 초 → '40초' · '3분' · '1분 30초' (더 걸리는 시간을 알릴 때)
   const durText = s => (s < 60 ? s + '초' : Math.floor(s / 60) + '분' + (s % 60 ? ' ' + (s % 60) + '초' : ''));
+
+  /* ---------- 화면의 문구 (v7.2 화면 간결화. 글자만 만든다: 어디에 보여 줄지는 app.js) ----------
+   * 배율(×) · 퍼센트 같은 엔진의 숫자를 화면에 그대로 내지 않고 말로 적는다 */
+  // 루틴 한 줄의 분량: 한 가지 단위로만 적는다 (전에는 '6세트 × 75초'와 '좌우 번갈아 10회' 두 줄이 서로 다른 단위였다)
+  //   횟수로 하는 동작(템포가 있는 동작) '6세트 · 한 세트 10회' · 좌우로 하면 '좌우 4번 · 한쪽 8회'
+  //   시간으로 하는 동작 '4세트 · 50초씩' · 좌우로 하는 스트레칭·버티기 '좌우 3번 · 65초씩'
+  //   횟수는 그 세트 시간에 템포대로 끝까지 마칠 수 있는 수(SC.repsIn). 세트 사이 휴식이 그 난이도의 값과 다른 동작(h.rest)은 그 초를 덧붙인다
+  //   (v7.2 검토) 좌우로 하는 동작은 횟수로 하든 시간으로 하든 '좌우 N번'으로 센다: 한 목록에 '좌우 2세트'와 '좌우 2번'이 섞여 나오지 않게.
+  //   본문(qtyMain)과 휴식(qtyRest)을 따로도 준다: 루틴 시트는 휴식을 다음 줄에 적는다('4세트 · 65초씩 ·' 뒤에서 줄이 갈려 가운뎃점이 매달리지 않게)
+  function qtyMain(h, lv) {
+    const side = !!EX[h.id].sides, n = SC.repsIn(h.id, lv, h.sec), many = h.sets > 1;
+    return n ? (many ? (side ? `좌우 ${h.sets}번 · 한쪽 ${n}회` : `${h.sets}세트 · 한 세트 ${n}회`) : side ? `좌우 ${n}회씩` : `${n}회`)
+      : side ? (many ? `좌우 ${h.sets}번 · ${h.sec}초씩` : `좌우 ${h.sec}초씩`) : many ? `${h.sets}세트 · ${h.sec}초씩` : `${h.sec}초`;
+  }
+  const qtyRest = h => (h.rest && h.sets > 1 ? `휴식 ${h.rest}초` : '');
+  const qtyText = (h, lv) => [qtyMain(h, lv), qtyRest(h)].filter(Boolean).join(' · ');
+  // 조사 고르기: 앞말의 마지막 한글에 받침이 있으면 a(을 · 과), 없으면 b(를 · 와). 괄호나 영문으로 끝나는 이름은 그 앞의 마지막 한글을 본다
+  const josa = (w, a, b) => { const m = String(w).match(/[가-힣](?=[^가-힣]*$)/); return m && (m[0].charCodeAt(0) - 0xAC00) % 28 === 0 ? b : a; };
+  // 결과 화면의 한 문장: 방금 고른 체감으로 다음 시간이 달라진 동작. changes = [[동작 이름, 전 배율, 새 배율]] → '다음엔 브릿지 한 세트를 조금 길게 해요'
+  //   동작 이름은 두 가지까지만 적는다: 한쪽(길게 또는 짧게)뿐이면 두 가지, 양쪽이 다 있으면 한 가지씩. 나머지는 '등 N가지는'. 달라진 것이 없으면 ''
+  //   짧아진 동작이 모두 '못 끝냄'만큼(15% 넘게) 줄었으면 '더 짧게' (체감 버튼의 글과 같은 말)
+  //   '한 세트를'이라고 짚는다(v7.2 검토): 체감은 한 세트의 길이를 바꾸고, 그만큼 세트 수가 줄어 전체는 그대로일 수 있다. 루틴 시트의 '한 세트 9회'와 같은 말이다.
+  //   무엇을 넘길지는 seenChanges가 고른다: 다음에 열릴 루틴에서 그 동작의 한 세트가 실제로 달라질 때만 적는다
+  function adjustText(changes) {
+    const ch = (changes || []).filter(c => c && c[1] > 0 && c[2] > 0 && c[2] !== c[1]), up = ch.filter(c => c[2] > c[1]), dn = ch.filter(c => c[2] < c[1]);
+    const max = up.length && dn.length ? 1 : 2;
+    const part = (list, word) => {
+      if (!list.length) return '';
+      const names = list.slice(0, max).map(c => c[0]), last = names[names.length - 1];
+      const head = names.length === 2 ? names[0] + josa(names[0], '과', '와') + ' ' + last : last;
+      return (list.length > names.length ? `${head} 등 ${list.length}가지는` : head) + ' 한 세트를 ' + word;
+    };
+    const parts = [part(up, '조금 길게'), part(dn, dn.every(c => c[2] / c[1] <= 0.86) ? '더 짧게' : '조금 짧게')].filter(Boolean);
+    return parts.length ? `다음엔 ${parts.join(', ')} 해요` : '';
+  }
+  // 방금 고른 체감으로 '다음 루틴에서 실제로 달라지는' 동작만 고른다 (v7.2 검토: 배율이 바뀌었다고 모두 적었더니, 다음 날 루틴이 그대로인 동작에도
+  //   '조금 길게 해요'라고 했다. 정적 스트레칭은 60초 상한에 닿아 있고, 단순 구성은 몫을 나누다 보면 그대로일 때가 많다)
+  //   done 방금 한 루틴(recommend의 결과: steps · level) / nexts 다음에 열릴 루틴들(nextRoutines) / before · after 체감 배율(운동 전 · 후)
+  //   방금 한 루틴의 한 세트 분량 — 루틴 시트에 적는 값: 횟수로 하는 동작은 회(SC.repsIn), 그 밖에는 초 — 과 다음 루틴의 것을 견줘,
+  //   다음 루틴마다 그 동작이 들어 있고 이 배율이 움직인 쪽으로 달라진 것만 남긴다. 휴식만 달라진 동작 · 세트 수만 달라진 동작 · 다음 루틴에 없는 동작은 적지 않는다
+  //   (v7.2 재검토: 전에는 방금 한 루틴을 같은 날 · 같은 기록으로 다시 짜서 견줬다. 일반 구성은 날마다 동작이 바뀌어 적힌 동작의 70%가 다음 날 루틴에 없었고,
+  //    단순 구성은 월요일에 묶음과 시간 가중치를 다시 정해 주의 마지막 운동 뒤에는 열에 하나꼴로 어긋났다)
+  //   돌려주는 값 [[동작 id, 전 배율, 새 배율]] (루틴 순서대로, 같은 동작은 한 번만)
+  function seenChanges(done, nexts, before, after) {
+    const p0 = before || {}, p1 = after || {}, out = [], unit = (h, lv) => SC.repsIn(h.id, lv, h.sec) || h.sec;
+    if (!done || !Array.isArray(nexts) || !nexts.length) return out;
+    for (const x of done.steps) {
+      const p = p0[x.id] || 1, q = p1[x.id] || 1;
+      if (p === q || out.some(c => c[0] === x.id)) continue;
+      if (nexts.every(b => { const y = b.steps.find(h => h.id === x.id); return !!y && Math.sign(unit(y, b.level) - unit(x, done.level)) === Math.sign(q - p); })) out.push([x.id, p, q]);
+    }
+    return out;
+  }
+  // 다음에 열릴 루틴들: 방금 한 운동을 기록에 넣은 상태(s: 기록 · 체감 배율 · 난이도 · 구성)로, 같은 시간을 골랐을 때 오늘부터 이레 뒤까지 날마다 추천되는 것.
+  //   다음에 여는 때가 운동을 마친 직후일지(홈의 '자세히') 내일일지 사흘 뒤일지는 알 수 없다(월 · 수 · 금에 하는 사람의 금요일 운동 다음은 월요일이다)
+  //   → 그 가운데 언제 열어도 맞는 말만 적는다. 일반 구성은 쉰 날수에 따라 동작이 달라져 날마다 짠다. 단순 구성은 한 주 동안 같은 루틴이고
+  //   월요일에 묶음과 시간 가중치를 다시 정하므로 주마다 한 번만 짠다(이번 주의 것과 다음 주 월요일의 것). date = 방금 한 운동의 날짜
+  const NEXT_DAYS = 7;
+  function nextRoutines(s, minutes, date) {
+    const all = Array.from({ length: NEXT_DAYS + 1 }, (_, i) => shift(date, i)), simple = s.mode === 'simple'; // recommend와 같은 기준: 'simple'이 아니면 일반
+    return all.filter((d, i) => !simple || !i || monOf(d) !== monOf(all[i - 1])).map(d => recommend(recInput(s, minutes, d)));
+  }
+  // 난이도 설명 줄의 바로 투어 성장: 배율 숫자(golf.js의 LVMUL: 이지 0.85 · 보통 1 · 하드 1.15) 대신 말로. 보통(1배)은 적지 않는다
+  const growText = mul => (mul < 1 ? '투어 성장은 조금 천천히' : mul > 1 ? '투어 성장은 조금 빨리' : '');
+  Object.assign(SC, { qtyText, josa, adjustText, growText });
+  // 홈 그림 줄에만 쓰는 이름(v7.2 검토): 칸(96px)의 두 줄에 안 들어가는 이름은 data.js에 짧은 이름(short)을 적어 둔다 — 다른 화면의 이름은 그대로다.
+  //   변형 동작은 제 short만 쓴다(기본 동작의 것을 물려받지 않는다: 이름이 다른 동작이다)
+  const stripName = (id, lv) => { const x = exAt(id, lv), s = x.variant && x.short === EX[id].short ? '' : x.short; return s || x.name; };
+  Object.assign(SC, { qtyMain, qtyRest, seenChanges, nextRoutines, stripName });
+  Object.assign(SC, { SEC_MAX, isStretch, maxSec });
 
   /* 단계별 보기의 자료와 문구 (화면 없이 시험할 수 있게 여기에 둔다. 그리기와 누르기는 app.js) */
   // 그림 쪽 자료(PoseArt.guide의 결과 g, 없으면 null)를 점검해 단계와 흔한 실수로. n = 그 운동의 설명 줄 수
@@ -716,8 +891,9 @@
 
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
-   * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, mode, plan, prog, history[], checks[], profile, golf?, draft?, tip? }
-   *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다) */
+   * 저장 상태 S = { v: 3, demo, voice, sound, cam, notified, min, level, mode, plan, bk, up, prog, history[], checks[], profile, golf?, draft?, tip? }
+   *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다)
+   *   bk 마지막으로 백업을 내보내거나 불러온 때(ms) / up 난이도를 올리자는 알림에 '그대로'를 고른 날 (v7.2, 아래 '백업 알림'과 위 '쉬워지면 한 번 알리기') */
   const { MINUTES, REGIONS } = SC;
   const LEGACY = { // v1 기록(코스 이름만 남아 있음)을 운동 목록으로
     pelvis: ['ppt', 'hipFlexor', 'bridge', 'deadbug', 'clamshell', 'birdDog', 'plank', 'catCow', 'child'],
@@ -748,6 +924,7 @@
   function fresh() {
     return { v: 3, demo: false, voice: false, sound: true, cam: false, notified: '', min: 30, level: 'normal', mode: 'simple',
       plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
+      bk: 0, up: '', // v7.2: bk 마지막으로 백업을 내보낸(또는 불러온) 때(ms, 0 = 한 번도 없음) / up 난이도를 올리자는 알림에 '그대로'를 고른 날('' = 없음)
       prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
   }
   function loadOf(holes) {
@@ -782,7 +959,7 @@
     const skip = { d: 2, form: null, reps: null, ...(cam ? { v: 0 } : {}), skip: true };
     return Object.assign(makeEntry(date, rec, rec.steps.map((h, i) => res[i] || skip), dur, t, cam), { cut: true });
   }
-  // v1·v2 저장본 → v3
+  // v1·v2 저장본 → v3 (v7.2의 bk · up은 옛 저장본에 없다: fresh()의 0 · '' 그대로)
   function migrate(s) {
     if (s.v === 3) return s;
     const n = fresh();
@@ -876,6 +1053,7 @@
       Object.assign(s, { demo: !!m.demo, voice: !!m.voice, sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
         min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), mode: okMode(d.mode), plan: okPlan(m.plan), history, checks, profile: okProfile(m.profile) });
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
+      s.bk = isNum(m.bk, 1, 1e14) ? Math.round(m.bk) : 0; s.up = okDate(m.up) ? m.up : ''; // v7.2: 백업한 때 · '그대로'를 고른 날 (모양이 틀리면 없는 것으로)
       const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;
       const dr = okDraft(m.draft); if (dr) s.draft = dr;
       // 동작 구성이 없던 저장본(v7 이전)에 내 운동 기록이 있으면: 단순으로 바뀌었다고 홈에서 한 번 알린다. 확인하기 전에 저장된 알림은 그대로 둔다
@@ -883,6 +1061,32 @@
       return { state: s, dropped: m.history.length - history.length + raw.length - checks.length };
     } catch (e) { return null; }
   }
+
+  /* ---------- 백업 알림 (v7.2) ----------
+   * 기록은 이 기기에만 있다. 마지막으로 백업을 내보낸 때(S.bk)를 적어 두고, 오래됐으면 결과 화면에 조용한 한 줄로 알린다(어디에 보여 줄지는 app.js):
+   *   내보낸 지 30일이 지났거나, 그 뒤로 운동을 20번 했거나, 한 번도 내보내지 않았는데 운동이 20번이 됐을 때. 예시 기록에는 알리지 않는다.
+   *   백업을 불러온 날도 '그날의 백업이 있는 것'으로 친다(app.js importBackup이 S.bk를 그날로 적는다).
+   * 그 뒤의 운동은 끝낸 시각(e.t)으로 센다: 내보낸 날 그 전에 한 운동은 백업에 들어 있고, 그 뒤에 한 운동은 들어 있지 않다 */
+  const BK = { days: 30, works: 20 };
+  const dayOf = ms => { const x = new Date(ms); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  // 백업한 때로 믿을 수 있는 값(ms). 없거나 모양이 틀리면 0. 앞날로 적혀 있어도 0(v7.2 검토): 기기 시계가 틀린 채 내보냈거나 손으로 고친 저장본이면
+  //   '백업한 지 N일'이 영영 차지 않아 알림이 뜨지 않았다 → 없는 것으로 치고 다시 내보내게 한다(내보내면 그때의 시각으로 고쳐진다)
+  const bkAt = (s, now) => (s && isNum(s.bk, 1, 1e14) && s.bk <= now ? s.bk : 0);
+  // 돌려주는 값: null(알릴 것 없음) · { never: true, works 운동 횟수 }(한 번도 안 함) · { days 마지막 백업 뒤 며칠, works 그 뒤의 운동 횟수 }
+  //   now 지금(ms) / did(e) 운동한 것으로 치는 기록인가 (앱은 바로 투어와 같은 기준을 넘긴다. 안 주면 끝낸 동작이 하나라도 있는 기록)
+  function backupDue(s, now, did = e => e.holes.some(h => h.d < 2)) {
+    if (!s || s.demo || !Array.isArray(s.history)) return null;
+    const list = s.history.filter(did), bk = bkAt(s, now);
+    if (!bk) return list.length >= BK.works ? { never: true, works: list.length } : null;
+    const d = days(dayOf(bk), dayOf(now)), works = list.filter(e => (e.t || 0) > bk).length;
+    return d >= BK.days || (works >= BK.works && d >= 1) ? { days: d, works } : null;
+  }
+  // 한 번도 적힌 적이 없을 때는 묻는 말로(v7.2 재검토): v7.0까지는 내보낸 때를 적지 않았으므로 '백업한 적이 없어요'라고는 앱이 알 수 없다
+  const backupText = b => (!b ? '' : b.never ? '기록을 백업해 둘까요?' : `백업한 지 ${b.days}일`);
+  // 두 탭이 저마다 적어 둔 값 합치기: 백업한 때와 '그대로'를 고른 날은 어느 탭에서 했든 나중 것이 맞다. now(ms)를 주면 그보다 앞날인 값은 버린다(틀린 시계로 적힌 값이 이기지 않게)
+  const laterMarks = (mine, theirs, now = 1e14) => ({ bk: Math.max(bkAt(mine, now), bkAt(theirs, now)), up: [mine.up, theirs.up].filter(d => okDate(d) && (now >= 1e14 || d <= dayOf(now))).sort().pop() || '' });
+  Object.assign(SC, { BK, backupDue, backupText, laterMarks });
+  Object.assign(SC, { bkAt });
 
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,

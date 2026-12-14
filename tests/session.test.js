@@ -216,12 +216,20 @@ const POOL = SC.SIMPLE, NS = SC.SIMPLE_N, idsOf = r => r.steps.map(h => h.id), t
 const simple = a => SC.recommend({ today, ...a, mode: 'simple' });
 // 씨앗이 정해진 난수 (시험마다 같은 입력)
 const lcg = seed => { let s = seed; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, int = k => Math.floor(rnd() * k); return { rnd, int, one: a => a[int(a.length)] }; };
+// (v7.2 재검토) 위의 lcg는 곱이 2^53을 넘어 반올림되므로 10,466번 뽑으면 같은 수가 되풀이된다(18번의 '씨앗 입력 480가지'는 서로 다른 입력이 38가지뿐이었다).
+// 옛 고리와 그 지문은 그대로 두고, 새로 쓰는 고리는 이 생성기(mulberry32: 정수 곱은 Math.imul)로 한다
+const rng32 = seed => { let a = seed >>> 0; const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, int = k => Math.floor(rnd() * k); return { rnd, int, one: x => x[int(x.length)] }; };
+// app.js의 함수 하나를 그 글자 그대로 가져와 돌린다(브라우저 없이). env = 그 함수가 바깥에서 쓰는 이름들: 함수가 바깥 변수에 값을 넣으면 env의 같은 이름에 들어간다
+//   (v7.2 재검토: app.js의 줄을 정규식으로만 확인했더니, 확인하는 글자는 그대로 두고 동작만 바꾼 변경을 시험이 몰랐다)
+const appSrc = require('fs').readFileSync(D + '/app.js', 'utf8');
+const appFn = (head, env, tail = '\n}') => { const i = appSrc.indexOf(head); if (i < 0) throw new Error('app.js에 없음: ' + head); const src = appSrc.slice(i, appSrc.indexOf(tail, i) + tail.length); return new Function('env', 'with (env) { return (' + src.replace(/^(async )?function \w+/, '$1function').replace(/;$/, '') + '); }')(env); };
+const later = []; // 기다려야 하는 시험(공유 시트처럼 약속으로 끝나는 것): 맨 끝에서 차례로 돌린다
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 // 18) 일반 모드는 단순 모드가 생기기 전과 똑같다: v6.1의 recommend를 씨앗 입력 480가지(기록·체크·체감 배율·시간·난이도·나이)로 돌려 둔 지문과 비교한다.
 //     mode를 안 주거나 'full'·모르는 값을 줘도 같은 결과이고, 루틴에 mode: 'full'만 더 붙는다
 {
-  const R = lcg(20261213), all = Object.keys(EX).concat(['gone']), cases = [];
-  for (let k = 0; k < 480; k++) {
+  const all = Object.keys(EX).concat(['gone']);
+  const make = R => { const cases = []; for (let k = 0; k < 480; k++) {
     const day = SC.shift('2026-01-01', R.int(700)), hist = [];
     for (let j = R.int(4) ? R.int(30) : 0; j > 0; j--) hist.push({ date: SC.shift(day, -R.int(R.int(3) ? 15 : 60)), t: R.int(1e6), min: R.one(SC.MINUTES), lv: R.one(['easy', 'normal', 'hard', undefined]), dur: R.int(3600),
       holes: Array.from({ length: 1 + R.int(12) }, () => ({ id: R.one(all), sets: 1 + R.int(5), sec: 15 + 5 * R.int(13), d: R.int(8) ? R.int(3) - 1 : 2, form: R.int(3) ? null : 40 + R.int(60), reps: null })) });
@@ -233,13 +241,36 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     const l = R.one(['easy', 'normal', 'hard', undefined, 'x']); if (l !== undefined) a.level = l;
     const b = R.one([null, null, 1976, 1960, 1990]); if (b) a.target = SC.targetFor(b, +day.slice(0, 4)).t;
     cases.push(a);
-  }
-  const print = extra => { const H = {}, crypto = require('crypto'); let modes = true;
-    for (const a of cases) { const r = SC.recommend({ ...a, ...extra }); modes = modes && r.mode === 'full'; delete r.mode; (H[a.minutes] = H[a.minutes] || crypto.createHash('sha256')).update(JSON.stringify(r)); }
+  } return cases; };
+  // (재검토) lcg로 뽑은 480가지는 수가 되풀이돼 서로 다른 입력이 38가지뿐이다. 그 지문(was · now)은 그대로 두고, 같은 방법으로 rng32에서 뽑은 480가지(모두 다르다)의 지문을 하나 더 견준다
+  const cases = make(lcg(20261213)), cases2 = make(rng32(20261213));
+  const print = (extra, list = cases) => { const H = {}, crypto = require('crypto'); let modes = true;
+    for (const a of list) { const r = SC.recommend({ ...a, ...extra }); modes = modes && r.mode === 'full'; delete r.mode; (H[a.minutes] = H[a.minutes] || crypto.createHash('sha256')).update(JSON.stringify(r)); }
     return SC.MINUTES.map(m => H[m].digest('hex').slice(0, 12)).join(' ') + (modes ? '' : ' (mode가 full이 아님)'); };
   const was = '16870693371a 06542e065eae a542e94d3dd4 8a21b3f0d1dd'; // 5 · 10 · 30 · 60분 (v6.1, 이 시험을 넣기 전의 코드로 만든 값)
-  ok(cases.filter(c => c.history.length).length > 300 && print({}) === was, '일반 모드 = v6.1과 같은 결과 (씨앗 입력 480가지, mode 없이): ' + print({}));
-  ok(print({ mode: 'full' }) === was && print({ mode: 'x' }) === was, "mode: 'full'·모르는 값도 같은 결과");
+  // v7.2: 정적 스트레칭의 한 세트 상한이 75 → 60초가 됐다(SC.SEC_MAX.stretch). 그 상한만 75로 되돌리면 지금도 v6.1과 똑같은 결과여야 한다 (달라진 것은 그 상한뿐)
+  //   (검토) 되돌릴 때 숫자 60을 써넣으면 엔진의 상한을 65 · 75 · 90으로 바꿔도 이 뒤의 시험이 모두 통과한다 → 바꾸기 전에 엔진의 값을 확인하고, 그 값으로 되돌린다
+  const cap0 = SC.SEC_MAX.stretch;
+  ok(cap0 === 60, '엔진의 정적 스트레칭 상한(session.js SEC_MAX.stretch)은 60초: ' + cap0);
+  SC.SEC_MAX.stretch = 75;
+  try {
+    ok(cases.filter(c => c.history.length).length > 300 && print({}) === was, '일반 모드 = v6.1과 같은 결과 (씨앗 입력 480가지, mode 없이, 스트레칭 상한을 75초로 되돌렸을 때): ' + print({}));
+    ok(print({ mode: 'full' }) === was && print({ mode: 'x' }) === was, "mode: 'full'·모르는 값도 같은 결과");
+    // 둘째 지문: v6.1의 session.js · data.js(git d06df9c)로 같은 480가지를 돌려 만든 값
+    const was2 = 'a2007cdd22c5 43f86d12d474 b0a50c42cbab 6f9dd547b91d', distinct = new Set(cases2.map(c => JSON.stringify(c))).size;
+    ok(distinct === 480 && new Set(cases.map(c => JSON.stringify(c))).size < 100 && cases2.filter(c => c.history.length).length > 300 && print({}, cases2) === was2 && print({ mode: 'full' }, cases2) === was2, `일반 모드 = v6.1과 같은 결과, 서로 다른 입력 ${distinct}가지로도 (스트레칭 상한을 75초로 되돌렸을 때): ` + print({}, cases2));
+  } finally { SC.SEC_MAX.stretch = cap0; }
+  // 그 480가지 가운데 60초 상한으로 달라지는 루틴. 대부분은 상한이 없을 때 60초를 넘는 정적 스트레칭이 있던 루틴이다
+  //   (늘 그런 것은 아니다: 시간을 맞추는 ±10초 조정이 낮아진 기본 시간을 가운데로 삼아, 60초이던 스트레칭이 50~55초가 되는 루틴도 드물게 있다 — 이 480가지에는 없다)
+  { let diff = 0, long = 0;
+    for (const a of cases2) { SC.SEC_MAX.stretch = 75; let x; try { x = SC.recommend(a); } finally { SC.SEC_MAX.stretch = cap0; } const y = SC.recommend(a); if (JSON.stringify(x.steps) !== JSON.stringify(y.steps)) { diff++; if (x.steps.some(h => SC.isStretch(h.id, a.level) && h.sec > 60)) long++; } if (y.steps.some(h => h.sec > SC.maxSec(h.id, a.level))) diff = -1e9; }
+    ok(SC.SEC_MAX.stretch === 60 && diff > 20 && long > 20 && long <= diff, `60초 상한으로 달라지는 것: 480가지 가운데 ${diff}가지 (그 가운데 60초를 넘는 스트레칭이 있던 루틴 ${long}가지), 어느 결과에도 상한을 넘는 세트는 없음`); }
+  // 60초 상한에서의 지문: 이 입력들 가운데 5분 · 30분 묶음만 달라진다. 10분 · 60분 묶음은 v6.1 그대로
+  //   (재검토) 달라지는 것은 스트레칭이 60초를 넘던 루틴만이 아니다: 시간을 맞추는 ±10초 조정(tune)이 낮아진 기본 시간(70 → 60초)을 가운데로 삼으므로,
+  //   60초이던 스트레칭이 50~55초가 되는 루틴도 있다(30~60초 권장 안이다). 상한을 75초로 되돌리면 모두 v6.1과 같다(위)
+  const now = 'a59fa692b8d9 06542e065eae aee936d56b16 8a21b3f0d1dd';
+  ok(SC.SEC_MAX.stretch === 60 && print({}) === now && print({ mode: 'full' }) === now && now.split(' ')[1] === was.split(' ')[1] && now.split(' ')[3] === was.split(' ')[3], '일반 모드, 스트레칭 60초 상한(v7.2): ' + print({}));
+  ok(cases.every(a => SC.recommend(a).steps.every(h => h.sec <= SC.maxSec(h.id, a.level))), '그 480가지 어디에도 60초를 넘는 정적 스트레칭이 없음');
 }
 // 19) 기본 동작 묶음: 도감에 있고 교체되지 않은 운동 10가지 안팎, 세 목적을 모두 덮고, 준비·마무리로 쓸 동작이 있고, 보통·하드로 올라갈 길이 있다
 {
@@ -434,7 +465,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // '새 동작'을 세는 법과 준비 시간은 session.js 한 곳에만 있다: 화면은 SC.newMoves · SC.isNew · SC.planned · SC.prepSec를 부르기만 한다
   const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); // 주석을 뺀 코드
   ok(['SC.isNew(', 'SC.isChanged(', 'SC.planned(', 'SC.prepSec(', 'SC.guideSteps(', 'SC.stepAt(', 'SC.stepName(', 'SC.introText('].every(x => code.includes(x)) && !/NEW_N|doneCount|doneAt|PREP_NEW|PREP_FIRST/.test(code), "새 동작 규칙과 준비 시간은 session.js의 것을 부름 (app.js에 따로 세는 코드 없음)");
-  ok(/새 동작이 있어 \$\{SC\.durText\(pl\.extra\)\}쯤 더 걸려요/.test(app) && /새 동작 \$\{nw\.length\}개 미리 익히기/.test(app) && /data-learn="0" data-from="home"><b>새 동작 \$\{pl\.fresh\.length\}개 미리 익히기/.test(app) && /\$\{recMeta\(r, planOf\(r\), true\)\}/.test(app), '루틴 요약에 더 걸리는 시간(분·초), 루틴 시트와 홈 카드에 미리 익히기 버튼');
+  // v7.2: 홈 카드와 루틴 시트가 같은 한 줄 버튼(learnBtn)을 쓴다 — 새 동작 수 + 더 걸리는 시간(분·초). 새 동작이 없으면 나오지 않는다
+  ok(/const learnBtn = \(pl, from\) => \(!pl\.extra \? '' : `<button class="xtra" data-learn="0" data-from="\$\{from\}"><b>새 동작 \$\{pl\.fresh\.length\}개 미리 익히기<\/b><span>운동이 \$\{SC\.durText\(pl\.extra\)\}쯤 길어져요<\/span>/.test(app) && /\$\{learnBtn\(pl, 'home'\)\}/.test(app) && /\$\{learnBtn\(pl, 'routine'\)\}/.test(app), "홈 카드와 루틴 시트에 미리 익히기 한 줄: 새 동작 수와 운동이 길어지는 시간('운동이 2분 5초쯤 길어져요')");
   /* 화면이 엔진·기록의 규칙을 그대로 쓰는가 (검토에서 이 줄들을 하나씩 망가뜨려도 시험이 모르고 지나갔다). 규칙 자체는 session.js의 순수 함수로 옮겨 state.test.js에서 시험하고,
      여기서는 app.js가 그 함수를 그 자리에서 부르는지만 본다 */
   const fn = (name, end) => { const a = code.indexOf(name); return a < 0 ? '' : code.slice(a, code.indexOf(end || '\n}', a)); };
@@ -652,6 +684,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(!keep.length, `뼈대는 16주 내내: 5분에 굴곡근 스트레치, 10분에 둔근 동작, 30분에 골반 드릴(또는 벽 호흡), 60분은 10가지 모두 (어긋난 주 ${keep.length}: ${keep.slice(0, 3).join(', ')})`);
   ok(!caps.length && n > 300, `세트 상한(${n}번의 루틴): 스트레칭 3 · 버티기와 몸 푸는 드릴 4 · 좌우 동작과 하드의 변형 4 · 그 밖 6 (넘은 것 ${caps.length}: ${caps.slice(0, 3).join(', ')})`);
   ok(!rests.length, `벽 앉기는 세트 사이에 버티는 시간의 절반 이상을 쉰다 (어긋난 것 ${rests.length}: ${rests.slice(0, 2).join(', ')})`);
+  // (재검토) 그 이유 줄의 조사: 이름의 마지막 한글에 받침이 있으면 '은' — '벽 기대 앉기 (월싯)는'이 아니라 '(월싯)은' (결과의 한 문장과 같은 SC.josa)
+  { const why = LV.map(level => simple({ minutes: 30, level }).reasons.find(x => /버티는 시간의 절반/.test(x)) || '');
+    ok(why.every(x => /^벽 기대 앉기 \(월싯\)은 버티는 시간의 절반 넘게 쉬어야/.test(x)) && SC.josa('벽 기대 앉기 (월싯)', '은', '는') === '은' && SC.josa('플랭크', '은', '는') === '는', '이유 줄의 조사: ' + why[0]); }
   ok(!order.length, `어느 주의 루틴이든 같은 자세끼리 붙어 있다: 자세를 바꾸는 횟수가 가장 적다 (어긋난 것 ${order.length}: ${order.slice(0, 2).join(' / ')})`);
   // 한 번에 하는 양: 30분 보통의 첫 루틴과 60분. 스트레칭은 한쪽 3번, 벽 앉기는 4번에 30초 쉬고, 한 동작이 8분을 넘지 않는다
   const by = r => Object.fromEntries(r.steps.map(h => [h.id, h])), a30 = by(simple({ minutes: 30, level: 'normal', target: tgt50 })), r60 = LV.map(lv => simple({ minutes: 60, level: lv, target: tgt50 }));
@@ -723,4 +758,577 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   }
   ok(simple({ minutes: 30, prog: { bridge: 0.6 } }).rest === 15 && simple({ minutes: 30, level: 'normal', prog: { bridge: 0.6, hipIR: 0.6, ppt: 0.6, wallSit: 0.6, hipFlexor: 0.9 } }).rest > 10, '한두 동작만 힘들면 그 동작의 몫만 줄이고 쉬는 시간은 그대로, 묶음의 평균 배율이 0.85 이하일 때만 더 쉰다');
 }
-process.exit(fail ? 1 : 0);
+
+/* ---------- v7.2 화면 간결화: 화면의 문구 (session.js '화면의 문구') ---------- */
+// 40) 루틴 한 줄의 분량(SC.qtyText): 한 가지 단위로만 적는다 — 횟수로 하는 동작은 '회', 시간으로 하는 동작은 '초'. 숫자는 엔진의 것(세트 · 초 · SC.repsIn)
+{
+  const q = SC.qtyText, live = Object.keys(EX).filter(id => !EX[id].retired), LV3 = SC.LEVEL_KEYS;
+  ok(q({ id: 'bridge', sets: 6, sec: 50 }, 'normal') === `6세트 · 한 세트 ${SC.repsIn('bridge', 'normal', 50)}회` && q({ id: 'bridge', sets: 1, sec: 50 }, 'normal') === `${SC.repsIn('bridge', 'normal', 50)}회`, '횟수로 하는 동작: ' + q({ id: 'bridge', sets: 6, sec: 50 }, 'normal') + ' (한 세트면 ' + q({ id: 'bridge', sets: 1, sec: 50 }, 'normal') + ')');
+  ok(q({ id: 'wallSit', sets: 4, sec: 50 }, 'normal') === '4세트 · 50초씩' && q({ id: 'wallSit', sets: 1, sec: 50 }, 'normal') === '50초', '버티는 동작: 4세트 · 50초씩 (한 세트면 50초)');
+  ok(q({ id: 'hipFlexor', sets: 3, sec: 65 }, 'normal') === '좌우 3번 · 65초씩' && q({ id: 'hipFlexor', sets: 1, sec: 50 }, 'easy') === '좌우 50초씩' && q({ id: 'sidePlank', sets: 2, sec: 30 }, 'easy') === '좌우 2번 · 30초씩', '좌우로 하는 스트레칭·버티기: 좌우 3번 · 65초씩');
+  ok(EX.sideAbd.sides && !!SC.exAt('sideAbd', 'normal').tp && q({ id: 'sideAbd', sets: 4, sec: 40 }, 'normal') === `좌우 4번 · 한쪽 ${SC.repsIn('sideAbd', 'normal', 40)}회` && q({ id: 'sideAbd', sets: 1, sec: 40 }, 'normal') === `좌우 ${SC.repsIn('sideAbd', 'normal', 40)}회씩`, '좌우로 하는 반복: ' + q({ id: 'sideAbd', sets: 4, sec: 40 }, 'normal'));
+  ok(q({ id: 'wallSit', sets: 4, sec: 50, rest: 30 }, 'normal') === '4세트 · 50초씩 · 휴식 30초' && q({ id: 'wallSit', sets: 1, sec: 50, rest: 30 }, 'normal') === '50초' && !/휴식/.test(q({ id: 'bridge', sets: 6, sec: 50 }, 'normal')), '세트 사이 휴식은 그 난이도의 값과 다른 동작(rest)에만 덧붙임 (한 세트면 쉴 일이 없다)');
+  // 모든 운동 × 난이도: 횟수 줄에는 초가 없고 시간 줄에는 회가 없다(휴식은 빼고). 횟수는 SC.repsIn 그대로, 템포가 없는 동작은 초
+  let bad = [];
+  for (const id of live) for (const lv of LV3) for (const sets of [1, 3]) {
+    const t = q({ id, sets, sec: 45 }, lv), n = SC.repsIn(id, lv, 45), body = t.replace(/ · 휴식 \d+초$/, '');
+    const good = n ? body.endsWith(n + '회' + (EX[id].sides && sets === 1 ? '씩' : '')) && !/초/.test(body) : /45초(씩)?$/.test(body) && !/회/.test(body);
+    if (!good || /[×%]/.test(t) || (!!EX[id].sides) !== /^좌우 /.test(t) || (sets > 1) !== new RegExp(EX[id].sides ? '^좌우 ' + sets + '번 · ' : '^' + sets + '세트 · ').test(t)) bad.push(`${id}@${lv}×${sets}: ${t}`);
+  }
+  ok(!bad.length, `모든 운동 × 난이도 × (1 · 3세트) ${live.length * 6}가지: 한 줄에 단위 하나, 좌우 동작은 '좌우 N번' · 그 밖에는 'N세트' (어긋난 것 ${bad.length}: ${bad.slice(0, 3).join(' / ')})`);
+  // 추천 루틴의 줄: 단순 구성의 버티기(벽 앉기)는 더 쉬므로 그 초가 붙는다
+  const r = SC.recommend({ minutes: 30, today, level: 'normal', mode: 'simple' }), ws = r.steps.find(h => h.id === 'wallSit');
+  ok(!!ws && ws.rest > SC.restOf('normal') && q(ws, 'normal') === `${ws.sets}세트 · ${ws.sec}초씩 · 휴식 ${ws.rest}초` && r.steps.filter(h => !h.rest).every(h => !/휴식/.test(q(h, 'normal'))), '단순 30분 보통의 벽 앉기: ' + (ws ? q(ws, 'normal') : '없음'));
+}
+// 41) 결과 화면의 한 문장(SC.adjustText): 체감으로 다음 시간이 달라진 동작을 배율 없이 말로. 이름은 두 가지까지
+{
+  const a = SC.adjustText, j = SC.josa;
+  ok(j('브릿지', '을', '를') === '를' && j('오픈북', '을', '를') === '을' && j('누워서 고관절 내회전 (와이퍼)', '을', '를') === '를' && j('벽 기대 앉기 (월싯)', '을', '를') === '을' && j('90/90 벽 호흡', '과', '와') === '과' && j('캣카우', '과', '와') === '와' && j('RDL', '을', '를') === '을', '조사: 마지막 한글의 받침을 본다 (괄호·영문으로 끝나면 그 앞의 한글)');
+  // (검토 반영) '한 세트를'이라고 짚는다: 체감은 한 세트의 길이를 바꾸고 세트 수는 그만큼 줄 수 있다. 무엇을 넘길지는 SC.seenChanges(47번)
+  ok(a([['글루트 브릿지', 1, 1.1]]) === '다음엔 글루트 브릿지 한 세트를 조금 길게 해요' && a([['오픈북', 1.1, 0.99]]) === '다음엔 오픈북 한 세트를 조금 짧게 해요', '한 가지: ' + a([['글루트 브릿지', 1, 1.1]]));
+  ok(a([['90/90 벽 호흡', 1, 1.1], ['글루트 브릿지', 1, 1.1]]) === '다음엔 90/90 벽 호흡과 글루트 브릿지 한 세트를 조금 길게 해요', '같은 쪽 두 가지: ' + a([['90/90 벽 호흡', 1, 1.1], ['글루트 브릿지', 1, 1.1]]));
+  ok(a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 1.1]]) === '다음엔 캣카우와 버드독 등 3가지는 한 세트를 조금 길게 해요', '같은 쪽 세 가지부터는 두 가지만 적고 등 N가지: ' + a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 1.1]]));
+  ok(a([['캣카우', 1, 1.1], ['벽 기대 앉기 (월싯)', 1, 0.9]]) === '다음엔 캣카우 한 세트를 조금 길게, 벽 기대 앉기 (월싯) 한 세트를 조금 짧게 해요' && a([['캣카우', 1, 1.1], ['버드독', 1, 1.1], ['오픈북', 1, 0.9], ['브릿지', 1, 0.9]]) === '다음엔 캣카우 등 2가지는 한 세트를 조금 길게, 오픈북 등 2가지는 한 세트를 조금 짧게 해요', '길게 · 짧게가 다 있으면 한 가지씩: ' + a([['캣카우', 1, 1.1], ['벽 기대 앉기 (월싯)', 1, 0.9]]));
+  ok(a([['플랭크', 1, 0.8]]) === '다음엔 플랭크 한 세트를 더 짧게 해요' && a([['플랭크', 1, 0.8], ['브릿지', 1, 0.9]]) === '다음엔 플랭크와 브릿지 한 세트를 조금 짧게 해요', "'못 끝냄'만큼 줄었으면 '더 짧게' (체감 버튼의 글과 같은 말)");
+  ok(a([]) === '' && a(null) === '' && a([['브릿지', 1.6, 1.6], ['플랭크', 0.6, 0.6]]) === '', '달라진 것이 없으면(상한 · 하한에 닿음) 문장도 없음');
+  // 실제 배율로: 쉬움 +10% · 힘듦 −10% · 못 끝냄 −20%, 건너뜀은 그대로
+  const step = (d, skip) => a([['브릿지', 1, SC.nextProg(1, d, skip)]]);
+  ok(step(-1) === '다음엔 브릿지 한 세트를 조금 길게 해요' && step(0) === '' && step(1) === '다음엔 브릿지 한 세트를 조금 짧게 해요' && step(2) === '다음엔 브릿지 한 세트를 더 짧게 해요' && step(2, true) === '', '체감 네 가지 → 쉬움 조금 길게 · 적당 없음 · 힘듦 조금 짧게 · 못 끝냄 더 짧게 · 건너뜀 없음');
+  ok([a([['브릿지', 1, 1.1], ['캣카우', 1, 0.9]]), a([['a', 1, 1.1], ['b', 1, 1.1], ['c', 1, 1.1]])].every(t => !/[×%]|배율/.test(t)), '문장에 ×, %, 배율이 없음');
+}
+// 42) 배율 · 퍼센트를 말로 (docs의 v7.2 '문구'): 체감 버튼, 난이도 설명 줄, 결과, 기록 탭. 난이도 줄의 템포 말과 '휴식 N초'는 그대로다
+{
+  ok(SC.growText(0.85) === '투어 성장은 조금 천천히' && SC.growText(1) === '' && SC.growText(1.15) === '투어 성장은 조금 빨리', '난이도 줄의 투어 성장: 이지 조금 천천히 · 보통은 적지 않음 · 하드 조금 빨리');
+  ok(SC.LEVELS.easy.desc === '편한 템포 · 휴식 15초' && SC.LEVELS.normal.desc === '느린 템포 · 휴식 10초' && SC.LEVELS.hard.desc === '더 느리게 · 변형 동작 · 휴식 8초', '난이도 줄의 템포 말과 휴식 초는 그대로');
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const rate = fn('const RATE = [', '];');
+  ok(["{ d: -1, name: '쉬움', label: '다음엔 조금 길게' }", "{ d: 0, name: '적당', label: '그대로' }", "{ d: 1, name: '힘듦', label: '다음엔 조금 짧게' }", "{ d: 2, name: '못 끝냄', label: '다음엔 더 짧게' }"].every(x => rate.includes(x)) && !/[%×]|\d/.test(rate.replace(/d: -?\d/g, '')), '체감 버튼: 쉬움 · 다음엔 조금 길게 / 적당 · 그대로 / 힘듦 · 다음엔 조금 짧게 / 못 끝냄 · 다음엔 더 짧게');
+  const ld = fn('const lvDesc = ', '\n');
+  ok(/SC\.growText\(Golf\.LVMUL\[lv\]\)/.test(ld) && !/성장 ×|×\$\{/.test(code), '난이도 설명 줄: 성장 배율 숫자 대신 SC.growText(그 난이도의 배율)');
+  const res = fn('function renderResult('), sv = fn('function statsView(');
+  ok(/const adj = SC\.adjustText\(seenAdj\(\)\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(res) && !/×|배율|LVMUL/.test(res), '결과 화면: 달라진 시간은 SC.adjustText의 한 문장으로(적을 동작은 seenAdj가 고른다), 배율(×)은 적지 않음');
+  ok(!/배율|>×\$\{/.test(sv) && /동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요<\/small>/.test(sv) && /id="resetProg">되돌리기</.test(sv), "기록 탭: 표에 시간 배율 칸이 없고, 설정은 '동작별 시간 조절 되돌리기'");
+}
+// 43) 화면의 차례 (v7.2). 브라우저 없이 app.js의 글자만 본다: 무엇이 어느 화면의 어디에 있는가
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const inOrder = (src, list) => list.every((x, i) => src.indexOf(x) >= 0 && (!i || src.indexOf(x) > src.indexOf(list[i - 1])));
+  // 홈: 인사 → 수평계 한 줄 → 시간 · 난이도 → 한 번 보는 알림 → 루틴 카드(제목 · 칩 하나 · 그림 줄 · 미리 익히기 · 카메라 코치 · 자세히 · 시작) → 나머지
+  const hv = fn('function homeView(');
+  ok(inOrder(hv, ['class="hello"', '${levelRow()}', '오늘 몇 분 할까요?', '${timeSeg(S.min)}', '${lvPick()}', '${homeNote()}', '<div class="rec${pl.extra ? \' lrn\' : \'\'}">', '${recChip(r)}', 'class="strip"', "${learnBtn(pl, 'home')}", "${camSwitch('camQuick', !!pl.extra)}", 'data-routine>자세히</button>${startBtn()}', '${nextCard()}', '${weekCard()}']), '홈의 차례: 인사 → 수평계 한 줄 → 시간 · 난이도 → 알림 자리 → 루틴 카드 → 나머지');
+  ok(!/mixBar|whyd|이렇게 짠 이유|class="gs"|다음 체크|checkcta/.test(hv), '홈 카드에는 비율 막대 · 이렇게 짠 이유가 없고, 세 가지 점수와 다음 체크는 기록 탭으로');
+  const lr = fn('function levelRow(');
+  ok(/level\(c, true\)/.test(lr) && /return due \? `<button class="hero lvrow" data-check>\$\{body\}<\/button>` : `<a class="hero lvrow" href="#stats">/.test(lr) && /1분 주간 체크로 시작/.test(lr) && /const homeNote = \(\) => /.test(code), '수평계 한 줄: 체크할 때면 주간 체크를 열고 아니면 기록 탭으로 (첫 체크의 입구도 이 줄)');
+  // 루틴 시트: 제목 한 줄 → 미리 익히기 → 목록 → 접힌 두 줄(난이도 · 카메라 코치 / 이렇게 짠 이유 안에 비율 막대) → 시작
+  const rs = fn('function routineSheet(');
+  ok(inOrder(rs, ['<h2 class="rtitle">오늘 루틴 · ${minLabel(r.min)} · ${r.steps.length}가지 · ${MODES[okMode(r.mode)].name}</h2>', "${learnBtn(pl, 'routine')}", '<ol class="steplist">', "${fold('opt', '난이도 · 카메라 코치', `${lvPick()}${camSwitch('camSheet')}`)}", "${fold('why', '이렇게 짠 이유', `${mixBar(r)}<ul class=\"why\">", '<div class="go2 stick">${startBtn()}</div>']), '루틴 시트의 차례: 제목 → 미리 익히기 → 목록 → 접힌 난이도·카메라 → 접힌 이유(비율 막대) → 시작');
+  ok(/<details class="whyd shd" data-sh="\$\{k\}"\$\{shOpen\[k\] \? ' open' : ''\}><summary>/.test(rs) && /if \(!restore\) shOpen = \{\};/.test(rs) && /if \(!d \|\| !d\.dataset \|\| !d\.dataset\.sh\) return;\s+const now = d\.open && !shOpen\[d\.dataset\.sh\];\s+shOpen\[d\.dataset\.sh\] = d\.open;/.test(code), '접힌 줄은 details/summary: 새로 열면 접혀 있고, 시트 안에서 다시 그릴 때는 펼친 그대로');
+  ok(/<span>\$\{nbsp\(SC\.qtyMain\(h, lv\)\)\}<\/span>\$\{SC\.qtyRest\(h\) \? `<span>\$\{nbsp\(SC\.qtyRest\(h\)\)\}<\/span>` : ''\}/.test(rs) && !/gTag|repText|stepInfo/.test(rs) && /some = nw\.length > 0 && nw\.length < new Set\(r\.steps\.map\(h => h\.id\)\)\.size/.test(rs) && /newTag\(some && nw\.includes\(h\.id\)\)/.test(rs), "루틴의 한 줄: 분량 한 줄(SC.qtyMain) + 그 난이도와 다른 휴식은 다음 줄(SC.qtyRest), 목적 칩 없음, '새 동작' 표시는 일부만 새 동작일 때");
+  // 결과: 타일 → 바로 투어 두 줄 → 한 문장 → (체크할 때만) 주간 체크 → 알림 자리 → 홈으로 → 접힌 '오늘 운동 자세히'
+  const rr = fn('function renderResult(');
+  ok(inOrder(rr, ['오늘 운동 끝', '<div class="tiles', '운동 시간', '완료', '연속', '카메라 인정', 'class="golfcta" data-golf', '<p class="dim adj">', 'data-check>1분 체크', '${resultNote()}', 'id="home">홈으로', '<details class="resd"><summary>오늘 운동 자세히</summary>', '<div class="gw dark">', '<div class="bm dark">', 'class="dim lrnr"', '</details>']), '결과의 차례: 타일 → 바로 투어 → 한 문장 → 주간 체크 → 알림 자리 → 홈으로 → 접힌 자세히(목적 막대 · 몸 지도 · 익히기 문장)');
+  ok(!/data-plan|다음 운동|class="rl"|∞|grow/.test(rr) && /\$\{checkDue\(\) \? `<div class="nextplan">/.test(rr) && /!S\.golf\.test/.test(rr), "결과에서 뺀 것: 다음 운동 줄 · 부위별 시간 목록 · 운동 점수 줄 · 테스트 모드의 '지금 공 ∞개'. 주간 체크는 할 때만");
+  ok(/const upTxt = ups\.map\(u => `\$\{GOALS\[STAT_FROM\[u\.k\]\]\} → \$\{STAT_NAME\[u\.k\]\} \+\$\{u\.to - u\.from\}`\);/.test(rr), '바로 투어 둘째 줄: 어느 목적의 운동이 어느 능력치가 됐는지 (v6.1의 약속)');
+}
+
+/* ---------- v7.2: 정적 스트레칭 60초 상한 · 쉬워지면 한 번 알리기 · 기록 탭 ---------- */
+// 44) 정적 스트레칭은 한 세트(한쪽) 60초까지: 체감 배율 · 난이도 배율 · 시간을 맞추는 조정 어디서도 넘지 않는다. 그 밖의 동작은 75초 그대로이고 시간 목표 ±3%와 밀도 순서도 그대로
+{
+  const live = Object.keys(EX).filter(id => !EX[id].retired), LV3 = SC.LEVEL_KEYS, st = live.filter(id => SC.isStretch(id, 'easy'));
+  ok(st.join() === 'hipFlexor,wrist,child' && LV3.every(l => live.every(id => SC.isStretch(id, l) === st.includes(id))) && SC.SEC_MAX.stretch === 60 && SC.SEC_MAX.other === 75, '정적 스트레칭 = 템포 없이 늘리는 동작 셋(굴곡근 스트레치 · 손목 스트레치 · 차일드 포즈), 난이도와 무관');
+  ok(st.every(id => LV3.every(l => [1, 1.21, 1.6, 10].every(p => SC.holdSec(id, l, p) <= 60))) && SC.holdSec('hipFlexor', 'easy', 1.6) === 60 && SC.holdSec('hipFlexor', 'normal', 1.6) === 60 && SC.holdSec('hipFlexor', 'hard') === 60 && SC.holdSec('child', 'normal', 1.6) === 60,
+    '굴곡근 스트레치 ×1.6: 이지 ' + SC.holdSec('hipFlexor', 'easy', 1.6) + ' · 보통 ' + SC.holdSec('hipFlexor', 'normal', 1.6) + ' · 하드 ' + SC.holdSec('hipFlexor', 'hard', 1.6) + '초 (전에는 70 · 75 · 75초)');
+  ok(SC.holdSec('hipFlexor', 'easy') === 45 && SC.holdSec('hipFlexor', 'normal') === 50 && SC.holdSec('hipFlexor', 'hard', 0.81) === 45 && SC.holdSec('wrist', 'hard', 1.6) === 60 && SC.holdSec('wrist', 'easy') === 30, '60초 아래의 값은 그대로 (굴곡근 이지 45 · 보통 50초, 힘듦으로 줄인 값도)');
+  ok(SC.holdSec('wallSit', 'normal', 1.6) === 75 && SC.holdSec('plank', 'normal', 1.6) === 75 && SC.holdSec('bridge', 'hard', 1.6) === 75 && SC.maxSec('wallSit', 'hard') === 75 && SC.maxSec('bridge', 'easy') === 75, '버티기 · 반복 동작의 상한은 75초 그대로');
+  // 두 구성 × 네 시간 × 세 난이도 × 체감 배율(없음 · 모두 ×1.6 · 섞임) × 주가 다른 기록: 스트레칭 60초, 전체 시간 ±3%, 밀도가 거꾸로 가지 않음
+  const R = lcg(72), progs = [{}, Object.fromEntries(live.map(id => [id, 1.6])), Object.fromEntries(live.map((id, i) => [id, [1.6, 1, 1.33, 1.6, 0.81][i % 5]]))];
+  let n = 0, long = 0, worst = 0, inv = 0, seen = 0;
+  for (const mode of ['simple', 'full']) for (let k = 0; k < 24; k++) {
+    const day = SC.shift('2026-03-02', R.int(200)), hist = [];
+    for (let w = R.int(5); w > 0; w--) for (const off of [0, 2, 4]) { const d = SC.shift(day, -7 * w + off - 7), r = SC.recommend({ history: hist, minutes: R.one([10, 30]), today: d, level: 'normal', mode }); hist.push(SC.makeEntry(d, r, r.steps.map(() => ({ d: R.int(3) - 1, form: null, reps: null })), r.est, 1, false)); }
+    for (const prog of progs) for (const m of SC.MINUTES) {
+      const X = LV3.map(level => SC.recommend({ history: hist, prog, minutes: m, today: day, level, mode, target: tgt50 })), d = X.map(dens);
+      X.forEach(r => { n++; worst = Math.max(worst, Math.abs(r.est - m * 60) / (m * 60)); for (const h of r.steps) if (st.includes(h.id)) { seen++; if (h.sec > 60) long++; } });
+      if (d[1] < d[0] - 1e-9 || d[2] < d[1] - 1e-9) inv++;
+    }
+  }
+  ok(long === 0 && seen > 500 && worst <= 0.03 + 1e-9 && inv === 0, `루틴 ${n}가지(단순 · 일반): 60초 넘는 스트레칭 ${long}/${seen}, 시간 오차 최대 ${(worst * 100).toFixed(2)}%, 밀도 역전 ${inv}`);
+  // 상한 때문에 생기는 드문 경우: 지난주에 10분만 세 번 한 사람의 30분 묶음(골반 드릴 · 브릿지 · 캣카우 · 벽 앉기 · 굴곡근 스트레치)은 체감 배율이 모두 ×1.6이면 세트가 다 상한에 닿는다.
+  //   굴곡근 스트레치를 65~70초로 늘릴 수 없게 되자 하드가 벽 앉기(쉬는 시간 40초)에 한 세트를 더해 보통보다 밀도가 낮아졌다 → 반복 동작에 한 세트를 더하는 쪽으로 고친다
+  const h3 = []; [0, 2, 4].forEach(o => { const d = SC.shift('2026-10-05', o), r = simple({ history: h3, minutes: 10, today: d, level: 'normal' }); h3.push(SC.makeEntry(d, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, 1, false)); });
+  const all16 = Object.fromEntries(POOL.map(id => [id, 1.6])), C = LV3.map(level => simple({ history: h3, prog: all16, minutes: 30, today: '2026-10-18', level })), cd = C.map(dens), ws = C.map(r => r.steps.find(h => h.id === 'wallSit'));
+  ok(idsOf(C[2]).join() === 'ppt,bridge,catCow,wallSit,hipFlexor' && cd[0] < cd[1] && cd[1] < cd[2] && C.every(r => Math.abs(r.est - 1800) <= 54) && ws.every(h => h.sets === 3) && C[2].steps.find(h => h.id === 'bridge').sets === 5 && C.every(r => r.steps.find(h => h.id === 'hipFlexor').sec === 60 && r.steps.every(h => h.sets <= 6)),
+    '세트가 모두 상한인 30분 묶음(×1.6): 밀도 ' + cd.map(x => (x * 100).toFixed(1) + '%').join(' < ') + ' · 하드는 ' + C[2].steps.map(h => h.sets + '×' + h.sec).join(' ') + ' (벽 앉기 3세트 그대로, 한 발 브릿지에 한 세트)');
+  const cap0 = SC.SEC_MAX.stretch; // 엔진의 값(위에서 60임을 확인했다)으로 되돌린다: 숫자를 써넣지 않는다
+  SC.SEC_MAX.stretch = 75;
+  try { const O = LV3.map(level => simple({ history: h3, prog: all16, minutes: 30, today: '2026-10-18', level })), od = O.map(dens); ok(od[0] < od[1] && od[1] < od[2] && O[2].steps.find(h => h.id === 'bridge').sets === 4 && O[2].steps.find(h => h.id === 'hipFlexor').sec === 70, '상한을 75초로 되돌리면 그 묶음은 전과 같다: 하드 ' + O[2].steps.map(h => h.sets + '×' + h.sec).join(' ')); }
+  finally { SC.SEC_MAX.stretch = cap0; }
+  // 새로 시작한 사람(체감 배율 없음)의 단순 30분: 이지 · 보통은 그대로이고, 하드만 70 → 60초
+  const f30 = LV3.map(level => simple({ minutes: 30, level }).steps.find(h => h.id === 'hipFlexor'));
+  ok(f30.map(h => h.sets + '×' + h.sec).join(' · ') === '3×55 · 3×60 · 3×60', '단순 30분 굴곡근 스트레치(새로 시작): ' + f30.map(h => h.sets + '×' + h.sec).join(' · ') + ' (하드는 전에 3×70)');
+}
+// 45) 쉬워지면 한 번 알리기 (session.js '쉬워지면 한 번 알리기'): 2주 · 운동한 날 4일 · 모두 쉬움·적당 · 절반 이상이 체감 배율 상한일 때 다음 단계를 권한다
+{
+  ok(SC.PROG_TOP === 1.6 && SC.nextProg(SC.PROG_TOP, -1) === SC.PROG_TOP && SC.nextProg(1.46, -1) === SC.PROG_TOP && SC.UP.span === 14 && SC.UP.days === 4 && SC.UP.wait === 28, "체감 배율의 상한 ×1.6 = nextProg가 자르는 값 ('쉬움' 다섯 번에 닿는다), 2주 · 4일 · 4주");
+  const D0 = '2026-09-07'; // 월요일
+  // 실제 엔진으로 하루씩: sched(d) 그날 운동하는가 / rate(h, i, k) 체감(-1 쉬움 · 0 적당 · 1 힘듦 · 2 못 끝냄 · 'skip') / 홈을 열 때마다 묻고 pick('yes' · 'no' · 없으면 두기)대로 답한다
+  const sim = ({ level = 'easy', mode = 'simple', minutes = 10, days = 84, sched = () => true, rate = () => -1, pick, at = {} }) => {
+    const s = Object.assign(SC.fresh(), { level, mode }), ev = []; let k = 0, open = false;
+    const ask = (d, day) => { const o = SC.levelUp(s, day); if (!o) { open = false; return; } if (!open) ev.push([d + 1, s.level + '/' + s.mode, o.kind + ':' + o.to, o]); open = true; if (pick === 'yes') { SC.takeUp(s, o); open = false; } else if (pick === 'no') { SC.keepUp(s, day); open = false; } };
+    for (let d = 0; d < days; d++) {
+      const day = SC.shift(D0, d); if (at[d]) at[d](s, day);
+      ask(d, day);
+      if (!sched(d)) continue;
+      const r = SC.recommend(SC.recInput(s, minutes, day)), res = r.steps.map((h, i) => { const x = rate(h, i, k, d); return x === 'skip' ? { d: 2, form: null, reps: null, skip: true } : { d: x, form: null, reps: null }; });
+      res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d, x.skip); });
+      s.history.push(SC.makeEntry(day, r, res, r.est, Date.parse(day + 'T08:00:00') + r.est * 1000, false)); k++;
+      ask(d, day);
+    }
+    return { ev, s, days: ev.map(e => e[0]), asks: ev.map(e => e[2]) };
+  };
+  // 12주 동안 모두 쉬움, 매일: 단순은 14일째에 처음 권하고, 올리면 새 난이도에서 다시 2주
+  const yes = sim({ pick: 'yes' }), no = sim({ pick: 'no' }), idle = sim({});
+  ok(yes.days.join() === '14,27,40' && yes.asks.join() === 'level:normal,level:hard,mode:full' && yes.s.level === 'hard' && yes.s.mode === 'full', '단순 · 이지 · 매일 10분, 늘 올리기: ' + yes.ev.map(e => `${e[0]}일째 ${e[2]}`).join(' → ') + ' → 하드 · 일반에서 끝');
+  ok(no.days.join() === '14,42,70' && no.asks.every(a => a === 'level:normal') && no.s.level === 'easy' && no.s.up === SC.shift(D0, 69) && Object.values(no.s.prog).every(v => v === 1.6), '늘 그대로: ' + no.days.join(' · ') + '일째 (4주에 한 번), 난이도와 시간 조절은 그대로');
+  ok(idle.days.join() === '14' && SC.levelUp(idle.s, SC.shift(D0, 84)) !== null, '누르지 않고 두면: 14일째에 한 번 뜬 채로 있다 (새로 뜨는 일은 없음)');
+  const t0 = yes.ev[0][3];
+  ok(t0.kind === 'level' && t0.to === 'normal' && t0.ids.length >= 3 && t0.ids.every(id => POOL.includes(id)), '권하는 것: { kind: level, to: normal, ids: 최근 2주에 한 동작 ' + t0.ids.length + '가지 }');
+  // 올리기 · 그대로가 상태에 하는 일
+  { const s = Object.assign(SC.fresh(), { level: 'easy', prog: { bridge: 1.6, hipFlexor: 1.6, hipIR: 1.33, plank: 1.21 }, up: '2026-01-01' });
+    SC.takeUp(s, { kind: 'level', to: 'normal', ids: ['bridge', 'hipFlexor', 'hipIR'] });
+    ok(s.level === 'normal' && s.mode === 'simple' && JSON.stringify(s.prog) === '{"plank":1.21}' && s.up === '', '올리기: 난이도를 바꾸고 그 동작들의 시간 조절만 처음으로 (다른 동작은 그대로)');
+    SC.takeUp(s, { kind: 'mode', to: 'full', ids: ['plank'] });
+    ok(s.mode === 'full' && s.level === 'normal' && JSON.stringify(s.prog) === '{}', '넓히기: 동작 구성을 일반으로');
+    ok(SC.keepUp(s, '2026-12-13').up === '2026-12-13' && s.level === 'normal' && s.mode === 'full', '그대로: 그날만 적는다'); }
+  // 구성 · 난이도마다: 처음 권하는 날과 권하는 것
+  const first = (level, mode, minutes) => { const r = sim({ level, mode, minutes, pick: 'yes' }); return [r.days, r.asks]; };
+  ok(first('normal', 'simple', 30)[1].join() === 'level:hard,mode:full' && first('hard', 'simple', 30)[1].join() === 'mode:full' && first('hard', 'simple', 30)[0][0] === 14, '단순 30분: 보통 → 하드 → 일반 구성, 하드에서는 일반 구성 하나만');
+  const fe = first('easy', 'full', 30), fh = first('hard', 'full', 30);
+  ok(fe[1].join() === 'level:normal,level:hard' && fe[0][0] >= 14 && fe[0][0] <= 21 && fh[0].length === 0, `일반 30분 이지: ${fe[0].join(' · ')}일째 (동작이 많아 절반이 상한에 닿는 날) · 하드 · 일반은 권할 것이 없음(${fh[0].length})`);
+  // 힘듦 · 못 끝냄 · 건너뜀
+  ok(sim({ rate: (h, i) => (i === 1 ? 1 : -1) }).days.length === 0 && sim({ rate: (h, i) => (i === 2 ? 'skip' : -1) }).days.length === 0 && sim({ rate: (h, i, k) => (k % 10 === 9 && !i ? 2 : -1) }).days.length === 0, '한 동작을 늘 힘듦으로 고르거나, 늘 하나를 건너뛰거나, 열흘에 한 번 못 끝내면: 12주 동안 한 번도 권하지 않음');
+  const once = sim({ rate: (h, i, k) => (k === 9 && i === 1 ? 1 : -1), pick: 'no' }), skip1 = sim({ rate: (h, i, k) => (k === 11 && i === 2 ? 'skip' : -1), pick: 'no' });
+  ok(once.days[0] === 24 && skip1.days[0] === 26, `10일째에 한 번 힘듦 → ${once.days[0]}일째(그다음 운동부터 2주), 12일째에 한 번 건너뜀 → ${skip1.days[0]}일째`);
+  ok(sim({ rate: () => 0 }).days.length === 0, '모두 적당(쉬움 없음): 시간 조절이 그대로라 권하지 않음');
+  // 주 2회 · 주 1회
+  const twice = sim({ minutes: 30, sched: d => [0, 3].includes(d % 7), pick: 'yes' }), weekly = sim({ minutes: 30, sched: d => d % 7 === 0 });
+  ok(twice.days.join() === '15,32,50' && twice.asks.join() === 'level:normal,level:hard,mode:full' && weekly.days.length === 0, `주 2회(월 · 목) 30분: ${twice.days.join(' · ')}일째 (운동 5번에 상한) · 주 1회는 2주에 4일을 못 채워 권하지 않음`);
+  // 중간에 끝낸 운동 · 난이도나 구성이 다른 기록에서 다시 센다. 예시 기록 · 모양이 틀린 값
+  const base = sim({ days: 20 }).s, today = SC.shift(D0, 20), cl = () => JSON.parse(JSON.stringify(base));
+  ok(SC.levelUp(base, today) !== null && SC.levelUp({ ...cl(), demo: true }, today) === null && SC.levelUp(null, today) === null && SC.levelUp({ ...cl(), history: 'x' }, today) === null, '20일 동안 모두 쉬움: 권함 / 예시 기록 · 빈 값에는 권하지 않음');
+  { const a = cl(); a.history[a.history.length - 1].cut = true; const b = cl(); b.history[b.history.length - 3].lv = 'normal'; const c = cl(); c.level = 'normal'; const d = cl(); d.mode = 'full'; const e = cl(); e.prog = {};
+    ok(SC.levelUp(a, today) === null && SC.levelUp(b, today) === null && SC.levelUp(c, today) === null && SC.levelUp(d, today) === null && SC.levelUp(e, today) === null, '마지막 운동이 중간 종료 · 사흘 전 운동이 다른 난이도 · 지금 난이도나 구성이 기록과 다름 · 시간 조절이 처음 그대로 → 권하지 않음'); }
+  { const a = cl(); a.up = SC.shift(today, -27); const b = cl(); b.up = SC.shift(today, -28); const c = cl(); c.up = SC.shift(today, 5); const d = cl(); d.up = '<b>';
+    ok(SC.levelUp(a, today) === null && SC.levelUp(b, today) !== null && SC.levelUp(c, today) !== null && SC.levelUp(d, today) !== null, "'그대로'를 고른 지 27일이면 묻지 않고 28일이면 다시 묻는다 (앞날의 날짜 · 엉뚱한 값은 없는 것으로)"); }
+  ok(SC.entryMode({ min: 30, holes: Array(5) }) === 'simple' && SC.entryMode({ min: 30, holes: Array(9) }) === 'full' && SC.entryMode({ min: 30, holes: Array(3), partial: true }) === 'full' && SC.MINUTES.every(m => SC.STEPS[m] !== NS[m]), '기록의 동작 구성은 가짓수로 가린다 (일반 3 · 6 · 9 · 18 / 단순 2 · 3 · 5 · 10: 겹치지 않음)');
+  // 올린 뒤 손으로 되돌린 사람: 되돌린 난이도에서 다시 2주
+  const back = sim({ pick: 'yes', at: { 20: s => { s.level = 'easy'; } } });
+  ok(back.days[0] === 14 && back.days[1] === 34 && back.asks[1] === 'level:normal', '올린 뒤 21일째에 손으로 이지로 되돌리면: 이지에서 다시 2주(34일째)');
+  // 알림의 글
+  const T = (kind, to, mode) => SC.upText({ kind, to }, mode);
+  ok(T('level', 'normal', 'simple').head === '기본 동작이 쉬워졌어요' && T('level', 'normal', 'simple').ask === '보통으로 올려 볼까요?' && T('level', 'hard', 'simple').ask === '하드로 올려 볼까요?' && T('mode', 'full', 'simple').ask === '일반 구성으로 넓혀 볼까요?' && T('level', 'hard', 'full').head === '지금 동작이 쉬워졌어요', '글: 기본 동작이 쉬워졌어요 · 보통으로 올려 볼까요? / 하드로 올려 볼까요? / 일반 구성으로 넓혀 볼까요?');
+  ok(T('level', 'normal').yes === '올리기' && T('mode', 'full').yes === '넓히기' && [T('level', 'normal'), T('level', 'hard'), T('mode', 'full')].every(t => t.no === '그대로' && !/[×%]|배율/.test(Object.values(t).join(' '))), '버튼: 올리기(구성은 넓히기) · 그대로. ×, %, 배율이 없음');
+  // (재검토) 주 2회(화 · 금)를 모두 쉬움으로, 답하지 않고 두기: 한 번 뜬 뒤로는 운동하는 날 아침에도 떠 있다
+  //   (고치기 전에는 운동하는 날 아침마다 사라졌다가 운동을 마치면 다시 떴다: 넷째 운동이 꼭 14일 전이라 '최근 14일에 4일'에서 빠졌다)
+  { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), seen = [];
+    for (let d = 0; d < 56; d++) { const day = SC.shift(D0, d), am = !!SC.levelUp(s, day);
+      if ([1, 4].includes(d % 7)) { const r = SC.recommend(SC.recInput(s, 10, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, Date.parse(day + 'T08:00:00'), false)); }
+      seen.push((am ? 'a' : '-') + (SC.levelUp(s, day) ? 'p' : '-')); }
+    const first = seen.findIndex(x => x !== '--'), after = seen.slice(first + 1);
+    ok(first === 15 && seen[first] === '-p' && after.length === 40 && after.every(x => x === 'ap'), `주 2회(화 · 금) 10분, 두기: ${first + 1}일째 운동을 마친 뒤 처음 뜨고, 그 뒤 ${after.length}일은 아침 · 저녁 모두 떠 있다 (운동하는 날 아침 포함: ${after.filter((x, i) => [1, 4].includes((first + 1 + i) % 7)).length}일)`); }
+  // 창의 끝: 넷째 운동일이 꼭 14일 전이면 센다, 15일 전이면 세지 않는다. 운동 다섯 번(배율은 상한)을 날짜만 달리해서
+  { const mk = offs => { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), t = SC.shift(D0, 30); for (const o of offs) { const day = SC.shift(t, -o), r = SC.recommend(SC.recInput(s, 10, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, 1, false)); } return [s, t]; };
+    const [a, ta] = mk([17, 14, 10, 7, 3]), [b, tb] = mk([18, 15, 10, 7, 3]), [c, tc] = mk([14, 14, 13, 12, 11]); // c: 운동한 날은 나흘(하루에 두 번)
+    ok(SC.levelUp(a, ta) !== null && SC.levelUp(b, tb) === null && Object.values(c.prog).every(v => v === 1.6) && SC.levelUp(c, tc) !== null && SC.levelUp(c, SC.shift(tc, 1)) === null, '운동한 날 세기: 오늘과 그 앞 14일(넷째 운동일이 14일 전이면 권하고 15일 전이면 권하지 않는다)'); }
+  // 절반: 최근에 한 동작의 꼭 절반이 상한이면 권한다(5분 = 두 가지 가운데 하나). 그보다 적으면 권하지 않는다
+  { const s5 = sim({ minutes: 5, days: 20 }).s, t5 = SC.shift(D0, 20), ids = SC.levelUp(s5, t5).ids, half = JSON.parse(JSON.stringify(s5)), none = JSON.parse(JSON.stringify(s5));
+    half.prog[ids[0]] = 1.46; none.prog[ids[0]] = 1.46; none.prog[ids[1]] = 1.46;
+    ok(ids.length === 2 && SC.levelUp(half, t5) !== null && SC.levelUp(none, t5) === null, '두 가지 가운데 하나만 상한(꼭 절반)이어도 권한다 · 하나도 아니면 권하지 않는다'); }
+  // 견주는 동작은 그 사이(오늘과 그 앞 14일)에 한 것만: 20일 전에 30분(다섯 가지)을 한 번 하고 그 뒤로 5분(두 가지)만 한 사람 — 두 가지가 상한이면 권한다
+  { const s = Object.assign(SC.fresh(), { level: 'easy', mode: 'simple' }), t = SC.shift(D0, 20);
+    for (let d = 0; d < 20; d++) { const day = SC.shift(D0, d), r = SC.recommend(SC.recInput(s, d ? 5 : 30, day)); r.steps.forEach(h => { s.prog[h.id] = SC.nextProg(s.prog[h.id], -1); }); s.history.push(SC.makeEntry(day, r, r.steps.map(() => ({ d: -1, form: null, reps: null })), r.est, 1, false)); }
+    const o = SC.levelUp(s, t), low = Object.keys(s.prog).filter(id => s.prog[id] < 1.6);
+    ok(!!o && o.ids.length === 2 && low.length === 3 && o.ids.every(id => s.prog[id] === 1.6) && !o.ids.some(id => low.includes(id)), '그 사이에 한 동작(두 가지)만 본다: 20일 전에 한 번 한 세 가지(×1.1)는 견주지도, 돌려놓지도 않는다'); }
+  // 올리기는 쉬움으로 늘어난 시간만 처음으로 돌린다. 힘듦으로 줄여 둔 동작은 그대로 (재검토: 알림은 '쉬움으로 늘어난 시간은 처음으로 돌려요'라고만 하는데 줄여 둔 동작까지 기본 길이로 되돌렸다)
+  { const s = sim({ days: 20 }).s, t = SC.shift(D0, 20), o0 = SC.levelUp(s, t); s.prog[o0.ids[1]] = 0.81; s.prog.plank = 0.9;
+    const o = SC.levelUp(s, t), was = { ...s.prog }; SC.takeUp(s, o);
+    ok(!!o && o.ids.includes(o0.ids[1]) && s.level === 'normal' && s.prog[o0.ids[1]] === 0.81 && s.prog.plank === 0.9 && o.ids.filter(id => was[id] > 1).length === o.ids.length - 1 && o.ids.length >= 3 && o.ids.every(id => was[id] > 1 ? !(id in s.prog) : s.prog[id] === was[id]) && T('level', 'normal', 'simple').more === '쉬움으로 늘어난 시간은 처음으로 돌려요',
+      '올리기: 늘어난 동작(×1.6)만 처음으로, 줄여 둔 동작(×0.81)은 그대로 — 알림의 글과 같다'); }
+}
+// 46) 기록 탭 · 알림 · 백업의 자리 (v7.2). 브라우저 없이 app.js의 글자만 본다
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const inOrder = (src, list) => list.every((x, i) => src.indexOf(x) >= 0 && (!i || src.indexOf(x) > src.indexOf(list[i - 1])));
+  const sv = fn('function statsView(');
+  ok(inOrder(sv, ['<h2>정렬 지수 추세</h2>', '<div class="gw sco">', 'data-check>주간 체크하기</button>', '다음 체크 ${md(SC.shift(c.date, 7))}', '${tourCard()}', '<div class="nums">', '<h2>최근 운동</h2>', "${stFold('more')}", '<h2>최근 4주</h2>', "<details class=\"card libd std\" ${stFold('det')}><summary><h2>자세한 기록</h2></summary>", '<h3>목적별 비중 · 이번 주</h3>', '<h3>단련 부위 · 이번 주 vs 지난주</h3>', '<h3>자세 점수 추세</h3>', '<h3>동작별 기록</h3>', '</div></details>\n  <section class="card"><h2>설정</h2>', '기록과 영상은 이 기기에만 남아요', '${libSection()}']),
+    '기록 탭의 차례: 정렬 지수 추세(세 가지 점수 · 다음 체크) → 바로 투어 → 숫자 셋 → 최근 운동(더 보기) → 최근 4주 → 접힌 자세한 기록(넷) → 설정 → 맺음말 → 도감');
+  ok(/rounds\.slice\(0, 3\)\.map\(round\)/.test(sv) && /rounds\.length > 3 \? `<details class="fold2" \$\{stFold\('more'\)\}><summary><span class="c">더 보기<\/span>/.test(sv) && /GKEYS\.map\(g => `<div><span>\$\{GOALS\[g\]\}<\/span><i><em class="\$\{g\}" style="width:\$\{sc\[g\] \|\| 0\}%"><\/em><\/i><b>\$\{sc\[g\] \?\? '–'\}<\/b><\/div>`\)/.test(sv), "최근 운동은 세 줄 + '더 보기', 정렬 지수 카드에 가장 최근 체크의 세 가지 점수");
+  ok(/used = Object\.keys\(REGIONS\)\.filter\(r => Math\.round\(\(wk\[r\] \|\| 0\) \/ 60\) \|\| Math\.round\(\(prev\[r\] \|\| 0\) \/ 60\)\)/.test(sv) && /\$\{used\.map\(r => /.test(sv) && !/Object\.keys\(REGIONS\)\.map/.test(sv), '단련 부위: 두 주 모두 0분인 부위는 줄을 만들지 않음');
+  const set = sv.slice(sv.indexOf('<h2>설정</h2>')), keep = set.slice(0, set.indexOf('<details')), mng = set.slice(set.indexOf('<details'), set.indexOf('</details>'));
+  ok(inOrder(keep, ['동작 구성', '출생 연도', '성별', '다음 운동 일정·알림', 'id="swSound"', 'id="swVoice"', 'id="swCam"']) && !/backupOut|resetProg|id="wipe"|tourReset|오프라인 사용/.test(keep), '설정에 남는 줄: 동작 구성 · 출생 연도 · 성별 · 일정·알림 · 비프음 · 음성 안내 · 카메라 코치 (카메라 스위치는 세 곳 그대로: V6 7절)');
+  ok(/<details class="fold2 mng" \$\{stFold\('mng', hasLost\(\) \|\| saveBad\)\}><summary>기록 관리 · 백업 · 지우기<\/summary>/.test(mng) && inOrder(mng, ['오프라인 사용', 'id="backupOut"', 'id="backupIn"', 'id="lostOut"', 'id="resetProg"', 'id="wipe"', 'id="tourReset"']), "접힌 '기록 관리 · 백업 · 지우기': 오프라인 사용 · 기록 백업 · 시간 조절 되돌리기 · 운동 기록 지우기 · 바로 투어 처음부터 (읽지 못한 기록이 있거나 저장이 안 되면 펼친 채)");
+  ok(/let stOpen = \{\};/.test(code) && /const stFold = \(k, force\) => `data-st="\$\{k\}"\$\{stOpen\[k\] \|\| force \? ' open' : ''\}`;/.test(code) && /if \(v\.dataset\.r !== r\) stOpen = \{\};/.test(fn('function route(')) && /if \(d && d\.dataset && d\.dataset\.st\) stOpen\[d\.dataset\.st\] = d\.open;/.test(code), '접힌 줄은 details/summary: 탭을 새로 열면 접혀 있고, 같은 탭에서 다시 그릴 때는 펼친 그대로');
+  // 홈의 알림 자리: 한 번에 하나 (동작 구성 알림이 먼저), 올리기 · 그대로
+  ok(/const homeNote = \(\) => tipNote\(\) \|\| upNote\(\);/.test(code) && /const o = SC\.levelUp\(S, today\(\)\); if \(!o\) return '';/.test(fn('const upNote = ', '\n')) && /id="upYes">\$\{t\.yes\}<\/button><button class="btn ghost" id="upNo">\$\{t\.no\}<\/button>/.test(code), '홈의 알림 자리: 동작 구성 알림이 없을 때 쉬워졌어요 알림 (SC.levelUp · SC.upText)');
+  ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp, 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
+  // 백업: 공유 시트 → 내려받기 링크, 둘 다 하지는 않는다. 결과 화면의 한 줄
+  const sf = fn('async function sendFile('), xb = fn('async function exportBackup(');
+  ok(/navigator\.canShare && navigator\.share && navigator\.canShare\(\{ files: \[file\] \}\)/.test(sf) && /try \{ await navigator\.share\(\{ files: \[file\] \}\); return 'shared'; \}/.test(sf) && /if \(e && e\.name === 'AbortError'\) return 'cancel';/.test(sf) && /return \(await saveFile\(name, text, type\)\) \? 'saved' : 'fail';/.test(sf), '내보내기: 공유할 수 있으면 공유 시트(닫으면 cancel), 아니면 내려받기 링크');
+  ok(/if \(S\.demo\) return 'none';/.test(xb) && /data: \{ \.\.\.S, bk: now \}/.test(xb) && /if \(how === 'shared' \|\| how === 'saved'\) \{ S\.bk = now; save\(\); \}/.test(xb) && /case 'backupOut': case 'bkNow': \{/.test(code), '백업을 내보냈을 때만 그때를 적는다(파일에도 같은 값). 설정의 버튼과 결과의 한 줄이 같은 길');
+  ok(/const b = SC\.backupDue\(S, Date\.now\(\), didWork\); return b \? `<button class="bkn" id="bkNow">\$\{SC\.backupText\(b\)\} · <u>내보내기<\/u><\/button>` : '';/.test(fn('const resultNote = ', '\n')), '결과 화면의 한 줄: SC.backupDue가 알릴 때만, 줄 전체가 내보내기 버튼');
+  ok(/m\.bk = Date\.now\(\);/.test(fn('async function importBackup(')) && /const marks = SC\.laterMarks\(S, E, Date\.now\(\)\);/.test(fn('function mergeExt(')) && /Object\.assign\(S, marks\);/.test(fn('function mergeExt(')), '백업을 불러온 날 = 백업한 날, 두 탭을 합칠 때는 나중 것(SC.laterMarks)');
+  const css = require('fs').readFileSync(D + '/style.css', 'utf8');
+  ok(/\.fold2 summary\{[^}]*min-height:48px/.test(css) && /\.bkn\{[^}]*min-height:44px/.test(css) && /\.how summary\{min-height:0;padding:12px 0\}/.test(css) && /\.fold2 \.o,\.fold2\[open\] \.c\{display:none\}/.test(css), "누르는 자리: 접힌 줄 48px · 결과의 백업 줄 44px · '어떻게 계산하나요' 45px");
+}
+/* ---------- v7.2 검토 반영: 결과의 한 문장 · 루틴 한 줄 · 그림 줄 이름 · 구성을 눌러 보기 · 운동한 날 세기 · 누르는 자리 ---------- */
+// 47) 결과의 한 문장은 다음에 열릴 루틴에서 그 동작의 한 세트가 실제로 달라질 때만 적는다 (SC.seenChanges · SC.nextRoutines)
+//     (검토: 배율이 바뀐 동작을 모두 적었더니 다음 날 루틴이 그대로인 동작에도 '조금 길게 해요'라고 했다 — 60초 상한의 굴곡근 스트레치는 늘 그랬다)
+//     (재검토: 방금 한 루틴을 같은 날 · 같은 기록으로 다시 짜서 견줬더니, 일반 구성은 적힌 동작의 70%가 다음 날 루틴에 없었고
+//      단순 구성은 주의 마지막 운동 뒤에 열에 하나꼴로 어긋났다 → 이 운동을 기록에 넣은 뒤 오늘부터 이레 동안 실제로 추천될 루틴과 견준다)
+{
+  const unit = (h, lv) => SC.repsIn(h.id, lv, h.sec) || h.sec, R = rng32(4747), monOf = d => SC.shift(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
+  // 사람 하나: 구성 · 난이도 · 그 주(월요일 mon) 앞의 1~3주를 월 · 수 · 금으로 한 기록
+  const person = (mode, mon) => {
+    const s = Object.assign(SC.fresh(), { level: R.one(SC.LEVEL_KEYS), mode, profile: { birth: 1972, gender: 'm' } });
+    for (let w = R.int(3) + 1; w > 0; w--) for (const off of [0, 2, 4]) {
+      const d = SC.shift(mon, -7 * w + off), r = SC.recommend(SC.recInput(s, R.one([10, 30]), d)), res = r.steps.map(() => ({ d: R.int(3) - 1, form: null, reps: null }));
+      res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d); });
+      s.history.push(SC.makeEntry(d, r, res, r.est, 1, false));
+    }
+    return s;
+  };
+  // 그날 운동하고, 앱이 하는 대로(app.js finish → seenAdj) 문장에 적을 동작을 고른다. rate(h, i) = 체감
+  const work = (s, min, day, rate = () => R.one([-1, -1, 0, 1, 2])) => {
+    const r = SC.recommend(SC.recInput(s, min, day)), before = { ...s.prog }, res = r.steps.map((h, i) => ({ d: rate(h, i), form: null, reps: null }));
+    res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d); });
+    s.history.push(SC.makeEntry(day, r, res, r.est, 2, false));
+    return { r, min, day, before, seen: SC.seenChanges(r, SC.nextRoutines(s, min, day), before, s.prog).map(c => c[0]), changed: [...new Set(r.steps.map(h => h.id))].filter(id => (before[id] || 1) !== (s.prog[id] || 1)) };
+  };
+  // 그 뒤 어느 날에 실제로 추천되는 루틴(여기서 따로 짠다)에 그 동작이 있고, 한 세트가 체감대로 달라져 있는가
+  const holds = (w, s, day, id) => { const next = SC.recommend(SC.recInput(s, w.min, day)), x = w.r.steps.find(h => h.id === id), y = next.steps.find(h => h.id === id); return !!y && Math.sign(unit(y, next.level) - unit(x, w.r.level)) === Math.sign((s.prog[id] || 1) - (w.before[id] || 1)); };
+  // 단순 구성: 화 · 금 · 일요일에 운동한 사람 30명씩. 적힌 동작 = 이번 주의 남은 날(오늘 다시 열 때 포함)과 다음 주(월 · 수) 어느 날에 열어도 맞는 동작, 꼭 그것뿐
+  //   (다음 운동이 이번 주일지 다음 주일지는 모른다. 월요일에는 묶음과 시간 가중치를 다시 정한다)
+  {
+    let n = 0, listed = 0, quiet = 0, wrong = 0, capped = 0, weekOnly = 0; const by = {};
+    for (const off of [1, 4, 6]) for (let k = 0; k < 30; k++) {
+      const mon = SC.shift('2026-09-07', 7 * R.int(8)), s = person('simple', mon), day = SC.shift(mon, off), w = work(s, R.one(SC.MINUTES), day), next = SC.shift(mon, 7);
+      const days = [day, SC.shift(day, 1), next, SC.shift(next, 2)];
+      for (const id of w.changed) {
+        const on = days.map(d => holds(w, s, d, id)), all = on.every(Boolean), is = w.seen.includes(id), thisWeek = days.every((d, i) => monOf(d) !== mon || on[i]);
+        n++; if (is) { listed++; by[off] = (by[off] || 0) + 1; } else quiet++;
+        if (is !== all) wrong++;
+        if (thisWeek && !all) weekOnly++; // 이번 주 루틴에서는 맞지만 다음 주 월요일 루틴에서는 아닌 것: 적지 않는다
+        const h = w.r.steps.find(x => x.id === id); if (id === 'hipFlexor' && h.sec === 60 && s.prog[id] > w.before[id]) { capped++; if (is) wrong++; }
+      }
+      if (w.seen.some(id => !w.changed.includes(id))) wrong++;
+    }
+    ok(wrong === 0 && listed >= 60 && quiet >= 60 && [1, 4, 6].every(o => by[o] >= 10) && weekOnly >= 5 && capped >= 5, `단순 구성 90명(화 · 금 · 일요일 운동): 배율이 바뀐 동작 ${n}개 가운데 적는 것 ${listed} · 적지 않는 것 ${quiet} — 이번 주와 다음 주의 실제 루틴과 어긋난 것 ${wrong} (이번 주에만 맞아 적지 않는 것 ${weekOnly}, 60초에 닿은 굴곡근 스트레치를 쉬움으로 고른 ${capped}번은 모두 적지 않음)`);
+  }
+  // 일반 구성: 날마다 동작이 바뀐다. 적힌 동작 = 오늘부터 이레 뒤까지 어느 날에 열어도 그 루틴에 있고 한 세트가 체감대로 달라진 동작, 꼭 그것뿐
+  {
+    let n = 0, listed = 0, wrong = 0, gone = 0, later = 0;
+    for (let k = 0; k < 60; k++) {
+      const mon = SC.shift('2026-09-07', 7 * R.int(8)), s = person('full', mon), day = SC.shift(mon, R.int(7)), w = work(s, R.one(SC.MINUTES), day), tomorrow = SC.recommend(SC.recInput(s, w.min, SC.shift(day, 1)));
+      for (const id of w.changed) {
+        const on = [0, 1, 2, 3, 4, 5, 6, 7].map(d => holds(w, s, SC.shift(day, d), id)), is = w.seen.includes(id);
+        n++; if (is) listed++;
+        if (is !== on.every(Boolean)) wrong++;
+        if (!tomorrow.steps.some(h => h.id === id)) { gone++; if (is) wrong++; } // 내일 루틴에 없는 동작
+        else if (on[1] && !on.every(Boolean)) later++;                             // 내일은 맞지만 그 뒤 며칠 사이에 빠지거나 그대로인 동작
+      }
+    }
+    ok(wrong === 0 && listed >= 30 && gone >= 100 && later >= 10, `일반 구성 60명: 배율이 바뀐 동작 ${n}개 가운데 적는 것 ${listed} — 이레 동안의 실제 루틴과 어긋난 것 ${wrong} (내일 루틴에 없는 ${gone}개 · 내일만 맞는 ${later}개는 적지 않음)`);
+  }
+  // 검토가 본 경우 그대로. 일반 구성 · 5분을 새로 시작해 모두 쉬움: 방금 한 세 동작이 내일 루틴에 하나도 없다 → 적을 것이 없다(전에는 '90/90 고관절 전환 한 세트를 조금 길게'라고 했다)
+  {
+    const s = Object.assign(SC.fresh(), { mode: 'full', level: 'normal', profile: { birth: 1972, gender: 'm' } }), w = work(s, 5, '2026-12-09', () => -1), tom = SC.recommend(SC.recInput(s, 5, '2026-12-10'));
+    ok(idsOf(w.r).join() === 'breath9090,ppt,hip9090' && w.changed.length === 3 && !idsOf(tom).some(id => w.changed.includes(id)) && w.seen.length === 0, `일반 5분, 첫 운동을 모두 쉬움으로: 오늘 ${idsOf(w.r).join(' · ')} → 내일 ${idsOf(tom).join(' · ')} — 적는 동작 ${w.seen.length}개`);
+    const s2 = Object.assign(SC.fresh(), { mode: 'full', level: 'hard', profile: { birth: 1972, gender: 'm' } }), w2 = work(s2, 30, '2026-12-09', () => -1);
+    ok(w2.changed.length === 9 && w2.seen.join() === 'ppt' && [0, 1, 3, 7].every(d => holds(w2, s2, SC.shift('2026-12-09', d), 'ppt')), `일반 30분 하드, 모두 쉬움: 아홉 가지 가운데 이레 내내 루틴에 있는 ${w2.seen.join(' · ')}만 적는다`);
+  }
+  // 새로 시작한 사람이 단순 5분을 모두 쉬움으로 끝내면 브릿지(3세트 · 6회 → 2세트 · 9회)와 굴곡근 스트레치(55 → 60초)는 한 세트가 길어진다. 다음 날 또 쉬움이면 스트레칭은 60초에 닿아 더 적지 않는다
+  {
+    const s = Object.assign(SC.fresh(), { profile: { birth: 1972, gender: 'm' } }), a = work(s, 5, '2026-12-09', () => -1), b = work(s, 5, '2026-12-10', () => -1);
+    ok(a.seen.join() === 'bridge,hipFlexor' && b.changed.includes('hipFlexor') && !b.seen.includes('hipFlexor'), '새로 시작한 단순 5분, 모두 쉬움: 첫날은 ' + a.seen.join(' · ') + ' / 둘째 날은 ' + (b.seen.join(' · ') || '없음') + ' (스트레칭은 60초에 닿아 더 적지 않는다)');
+    const r = a.r, nx = SC.nextRoutines(s, 5, '2026-12-10');
+    ok(SC.seenChanges(r, nx, {}, {}).length === 0 && SC.seenChanges(r, nx, { bridge: 1.6 }, { bridge: 1.6 }).length === 0 && SC.seenChanges(r, nx, null, null).length === 0 && SC.seenChanges(r, nx, {}, { gone: 1.1, plank: 1.1 }).length === 0 && SC.seenChanges(r, [], {}, { bridge: 1.1 }).length === 0 && SC.seenChanges(null, nx, {}, { bridge: 1.1 }).length === 0, '배율이 그대로이거나 그 루틴에 없는 동작이면, 견줄 루틴이 없으면 적을 것이 없음');
+  }
+  // 견줄 루틴들(SC.nextRoutines): 일반은 오늘부터 이레 뒤까지 날마다(8개), 단순은 이번 주의 것과 다음 주 월요일의 것(2개). 방금 한 운동이 들어 있는 기록 · 지금의 배율 · 고른 시간으로 짠다
+  {
+    const s = person('simple', '2026-10-05'), f = person('full', '2026-10-05'), sg = r => r.steps.map(h => `${h.id}:${h.sets}x${h.sec}`).join(' '), at = (st, d) => sg(SC.recommend(SC.recInput(st, 30, d)));
+    for (const d of ['2026-10-06', '2026-10-09', '2026-10-11']) { // 화 · 금 · 일
+      const a = SC.nextRoutines(s, 30, d).map(sg), b = SC.nextRoutines(f, 30, d).map(sg);
+      if (!(a.length === 2 && a[0] === at(s, d) && a[1] === at(s, '2026-10-12') && b.length === 8 && b.every((x, i) => x === at(f, SC.shift(d, i))))) ok(false, '견줄 루틴들이 다름: ' + d);
+    }
+    ok(SC.nextRoutines(s, 30, '2026-10-12').length === 2 && sg(SC.nextRoutines(s, 30, '2026-10-12')[1]) === at(s, '2026-10-19') && SC.nextRoutines(s, 10, '2026-10-06').every(r => r.mode === 'simple' && r.min === 10 && r.level === s.level) && SC.nextRoutines({ ...s, mode: 'x' }, 10, '2026-10-06').length === 8 && SC.nextRoutines(f, 60, '2026-10-06').every(r => r.mode === 'full' && r.min === 60 && r.level === f.level),
+      "견줄 루틴들: 단순 2개(이번 주 · 다음 주 월요일) · 일반 8개(오늘 ~ 이레 뒤), 그 상태의 난이도 · 구성 · 고른 시간으로 (구성은 recommend와 같은 기준: 'simple'이 아니면 일반)");
+  }
+  // 화면 쪽(app.js의 seenAdj를 그 글자 그대로 돌린다): 방금 한 루틴(P.r)과 지금 상태(S)로 고르고, 한 번만 셈한다. 운동을 시작한 뒤 바뀐 난이도 · 구성은 쓰지 않는다
+  {
+    const run = (mode, min, day, patch) => {
+      const s = person(mode, monOf(day)), lv = s.level, w = work(s, min, day), changes = w.changed.map(id => [id, w.before[id] || 1, s.prog[id]]);
+      const env = { SC, S: Object.assign(s, patch || {}), P: { r: w.r, lv, result: { e: s.history[s.history.length - 1], changes } } };
+      let calls = 0; env.SC = { ...SC, nextRoutines: (...a) => { calls++; return SC.nextRoutines(...a); } };
+      const fn = appFn('function seenAdj(', env), got = fn(), again = fn();
+      return { w, got, again, calls, changes, s, lv };
+    };
+    let bad = 0, some = 0, empty = 0;
+    for (let k = 0; k < 24; k++) {
+      const x = run(k % 3 ? 'simple' : 'full', R.one(SC.MINUTES), SC.shift('2026-09-07', R.int(56)));
+      if (x.got.map(c => c[0]).join() !== x.w.seen.join() || x.again !== x.got || x.calls !== (x.changes.length ? 1 : 0)) bad++;
+      if (x.got.some(([id, p, q]) => { const c = x.changes.find(y => y[0] === id); return !c || c[1] !== p || c[2] !== q; })) bad++;
+      if (x.got.length) some++; if (x.got.length < x.changes.length) empty++;
+    }
+    ok(bad === 0 && some >= 6 && empty >= 6, `app.js seenAdj(실제 함수): 24번 모두 SC.seenChanges(방금 한 루틴, SC.nextRoutines(지금 상태))와 같은 동작 · 전 → 후 배율, 한 번만 셈함 (적을 것이 있는 ${some}번 · 바뀐 동작 일부만 적는 ${empty}번, 어긋난 것 ${bad})`);
+    // 운동 중에 다른 탭에서 난이도 · 구성이 바뀌었어도 시작할 때의 것으로 견준다
+    const y = run('simple', 30, '2026-10-06', null), z = (() => { const s = JSON.parse(JSON.stringify(y.s)), env = { SC, S: Object.assign(s, { level: y.lv === 'hard' ? 'easy' : 'hard', mode: 'full' }), P: { r: y.w.r, lv: y.lv, result: { e: s.history[s.history.length - 1], changes: y.changes } } }; return appFn('function seenAdj(', env)(); })();
+    ok(JSON.stringify(z) === JSON.stringify(y.got), '저장된 난이도 · 구성이 그 사이 바뀌었어도 시작할 때의 난이도 · 구성으로 견준다');
+    // 결과 화면은 그 목록을 이름으로 바꿔 SC.adjustText에 넘긴다
+    ok(/const adj = SC\.adjustText\(seenAdj\(\)\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(appSrc), '결과 화면의 문장은 seenAdj가 고른 동작으로만 만든다');
+    // 운동을 끝낼 때(finish) 적어 두는 것: [동작, 운동 전 배율, 운동 후 배율] 이 순서로 — 뒤집히면 문장이 거꾸로 나온다(운동 화면 쪽이라 돌려 보지 않고 그 줄만 본다)
+    ok(/const before = \{ \.\.\.S\.prog \}, changes = \[\];\s+e\.holes\.forEach\(h => \{ S\.prog\[h\.id\] = SC\.nextProg\(S\.prog\[h\.id\], h\.d, h\.skip\); \}\);\s+for \(const id of new Set\(e\.holes\.map\(h => h\.id\)\)\) if \(\(before\[id\] \|\| 1\) !== S\.prog\[id\]\) changes\.push\(\[id, before\[id\] \|\| 1, S\.prog\[id\]\]\);/.test(appSrc), '운동을 끝낼 때 달라진 배율을 [동작, 전, 후]로 적어 둔다');
+  }
+}
+// 48) 루틴 한 줄의 휴식은 따로(다음 줄), 좌우 동작은 '번', 홈 그림 줄의 짧은 이름
+{
+  const ws = { id: 'wallSit', sets: 4, sec: 65, rest: 35 };
+  ok(SC.qtyMain(ws, 'normal') === '4세트 · 65초씩' && SC.qtyRest(ws) === '휴식 35초' && SC.qtyText(ws, 'normal') === '4세트 · 65초씩 · 휴식 35초' && SC.qtyRest({ ...ws, sets: 1 }) === '' && SC.qtyRest({ id: 'bridge', sets: 6, sec: 50 }) === '', '분량과 휴식을 따로: ' + SC.qtyMain(ws, 'normal') + ' / ' + SC.qtyRest(ws) + ' (한 줄로 이으면 qtyText)');
+  const live = Object.keys(EX).filter(id => !EX[id].retired);
+  ok(live.every(id => SC.LEVEL_KEYS.every(l => [1, 3].every(sets => { const h = { id, sets, sec: 45, rest: 30 }; return SC.qtyText(h, l) === [SC.qtyMain(h, l), SC.qtyRest(h)].filter(Boolean).join(' · ') && !/휴식/.test(SC.qtyMain(h, l)); }))), '모든 운동 × 난이도: qtyText = qtyMain( · qtyRest), 분량 쪽에는 휴식이 없음');
+  ok(SC.qtyText({ id: 'openBook', sets: 3, sec: 40 }, 'hard') === `좌우 3번 · 한쪽 ${SC.repsIn('openBook', 'hard', 40)}회` && SC.qtyText({ id: 'hipFlexor', sets: 2, sec: 60 }, 'hard') === '좌우 2번 · 60초씩' && live.every(id => SC.LEVEL_KEYS.every(l => !/좌우 \d+세트/.test(SC.qtyText({ id, sets: 3, sec: 45 }, l)))), "좌우 동작은 횟수로 하든 시간으로 하든 '좌우 N번' (검토: 한 목록에 '좌우 3세트'와 '좌우 2번'이 섞였다): " + SC.qtyText({ id: 'openBook', sets: 3, sec: 40 }, 'hard'));
+  // 그림 줄의 이름: 두 줄에 안 들어가던 세 가지(브라우저에서 잰 것: 칸 96px · 12px 글자에서 세 줄)만 짧게. 다른 화면의 이름(exAt.name)은 그대로
+  const N = (id, l) => SC.stripName(id, l);
+  ok(N('hipFlexor', 'normal') === '고관절 굴곡근 스트레치' && N('wgs', 'easy') === '그레이티스트 스트레치' && N('hip9090', 'hard') === '90/90 전환 (손 떼고)' && N('hip9090', 'normal') === '90/90 고관절 전환' && SC.exAt('hipFlexor', 'normal').name === '하프닐링 고관절 굴곡근 스트레치' && SC.exAt('hip9090', 'hard').name === '90/90 고관절 전환 (손 떼고)', '그림 줄의 짧은 이름: ' + [N('hipFlexor', 'normal'), N('wgs', 'easy'), N('hip9090', 'hard')].join(' · '));
+  const short = live.flatMap(id => SC.LEVEL_KEYS.map(l => [id, l])).filter(([id, l]) => N(id, l) !== SC.exAt(id, l).name).map(([id, l]) => id + '@' + l);
+  ok(short.slice().sort().join() === 'hip9090@hard,hipFlexor@easy,hipFlexor@hard,hipFlexor@normal,wgs@easy,wgs@hard,wgs@normal' && live.every(id => SC.LEVEL_KEYS.every(l => N(id, l).length <= 17)), '짧은 이름을 쓰는 것은 그 셋뿐(굴곡근 스트레치 · 그레이티스트 스트레치 · 하드의 90/90 전환), 그림 줄의 이름은 모두 17자 이하(가장 긴 와이퍼가 두 줄에 들어간다)');
+  { const keep = EX.bridge.short; EX.bridge.short = '브릿지'; SC.exAt('bridge', 'hard').short = '브릿지'; // 기본 동작에 short가 생겨도 이름이 다른 변형은 물려받지 않는다
+    const v = N('bridge', 'hard'); delete SC.exAt('bridge', 'hard').short; if (keep === undefined) delete EX.bridge.short; else EX.bridge.short = keep;
+    ok(SC.exAt('bridge', 'hard').variant && v === '한 발 브릿지', '변형 동작은 기본 동작의 짧은 이름을 물려받지 않음: ' + v); }
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  const hv = fn('function homeView(');
+  ok(/<span>\$\{i \+ 1\}\. \$\{SC\.stripName\(h\.id, r\.level\)\}<\/span>/.test(hv) && !/stripName/.test(fn('function routineSheet(')) && /<b>\$\{xName\(h\.id, lv\)\}<\/b>/.test(fn('function routineSheet(')), '짧은 이름은 홈의 그림 줄에만 (루틴 시트는 제 이름)');
+}
+// 49) 설정에서 동작 구성을 눌러 보기만 해도 난이도 알림이 사라지던 것 · 하루에 여러 번 운동한 날 세기
+{
+  const B = SC.backToSimple;
+  ok(B({ mode: 'full', level: 'hard' }, 'simple') === true && B({ mode: 'full', level: 'normal' }, 'simple') === false && B({ mode: 'full', level: 'easy' }, 'simple') === false && B({ mode: 'simple', level: 'hard' }, 'simple') === false && B({ mode: 'full', level: 'hard' }, 'full') === false && B({ mode: 'simple', level: 'hard' }, 'full') === false && B({ mode: 'full', level: 'x' }, 'simple') === false,
+    "'그대로'로 적는 것은 하드에서 일반 → 단순으로 돌아올 때만 (다음 단계가 구성 넓히기일 때)");
+  // 매일 10분, 모두 쉬움으로 n일 → 그날 홈을 연 상태
+  const D0 = '2026-09-07', run = (level, mode, days, per = () => 1) => {
+    const s = Object.assign(SC.fresh(), { level, mode });
+    for (let d = 0; d < days; d++) for (let j = per(d); j > 0; j--) { const day = SC.shift(D0, d), r = SC.recommend(SC.recInput(s, 10, day)), res = r.steps.map(() => ({ d: -1, form: null, reps: null })); res.forEach((x, i) => { s.prog[r.steps[i].id] = SC.nextProg(s.prog[r.steps[i].id], x.d); }); s.history.push(SC.makeEntry(day, r, res, r.est, Date.parse(day + 'T08:00:00') + j, false)); }
+    return s;
+  };
+  const press = (s, mode, day) => { if (B(s, mode)) SC.keepUp(s, day); s.mode = SC.okMode(mode); }; // 앱의 d.mode 처리와 같은 두 줄
+  for (const lv of ['easy', 'normal']) {
+    const s = run(lv, 'simple', 14), day = SC.shift(D0, 14), was = SC.levelUp(s, day);
+    press(s, 'full', day); press(s, 'simple', day);
+    const now = SC.levelUp(s, day);
+    ok(!!was && was.kind === 'level' && s.up === '' && !!now && now.to === was.to, `${lv} · 단순에서 알림이 떠 있을 때 설정에서 일반 → 단순을 눌러 봐도: 그대로를 고른 날은 비어 있고 알림(${was && was.to})은 남는다`);
+  }
+  { const s = run('hard', 'simple', 14), day = SC.shift(D0, 14), was = SC.levelUp(s, day);
+    press(s, 'full', day); const mid = s.up; press(s, 'simple', day);
+    ok(!!was && was.kind === 'mode' && mid === '' && s.up === day && SC.levelUp(s, day) === null && SC.levelUp(s, SC.shift(day, 27)) === null, '하드 · 단순에서는 전과 같다: 일반으로 갔다가 단순으로 돌아오면 그날을 적고 4주 동안 넓히자고 묻지 않음'); }
+  // 운동한 '날'을 센다(횟수가 아니다): 하루에 세 번씩 이틀 운동(여섯 번, 배율은 상한) → 2주에 4일을 못 채워 권하지 않는다. 같은 여섯 번을 엿새에 나눠 하면 권한다
+  const two = run('easy', 'simple', 2, () => 3), six = run('easy', 'simple', 6), day13 = SC.shift(D0, 13);
+  ok(two.history.length === 6 && six.history.length === 6 && Object.values(two.prog).every(v => v === 1.6) && SC.levelUp(two, day13) === null && SC.levelUp(six, day13) !== null, '하루에 세 번씩 이틀(운동 6번): 권하지 않음 / 엿새에 한 번씩(운동 6번): 권함');
+}
+// 50) 누르는 자리 · 시트의 접힌 줄 · 새 동작이 있는 날의 홈 카드 · 내보내기를 두 번 누를 때 (검토). 브라우저 없이 글자만 본다
+{
+  const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), css = require('fs').readFileSync(D + '/style.css', 'utf8');
+  const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
+  ok(/\.shd summary\{min-height:48px/.test(css) && /\.resd summary\{[^}]*min-height:56px/.test(css) && /\.lvrow\{[^}]*min-height:76px/.test(css) && /\.whyd summary\{[^}]*display:flex/.test(css), '누르는 자리: 시트의 접힌 줄 48px · 결과의 접힌 줄 56px · 홈의 수평계 한 줄 76px');
+  // 시트: 난이도를 누르면 누른 칸이 제자리에(스크롤을 맞춘다), 접힌 줄을 방금 펼쳤으면 안쪽이 시작 버튼 위로 올라온다
+  const kf = fn('function keepFocus(');
+  ok(/const sb = \$\('#sheetBody'\), y = sb\.contains\(t\) \? t\.getBoundingClientRect\(\)\.top : null;/.test(kf) && /if \(inSheet && y != null\) sb\.scrollTop \+= el\.getBoundingClientRect\(\)\.top - y;/.test(kf) && /if \(had\) el\.focus\(\{ preventScroll: true \}\);/.test(kf) && kf.indexOf('sb.scrollTop +=') > kf.indexOf('redraw();'), '시트 안에서 다시 그린 뒤 누른 버튼이 같은 높이에 남게 스크롤을 맞춘다 (초점이 버튼에 없어도)');
+  // 그 함수를 그대로 돌려 본다: 시트 안에서 난이도 칸을 누르면 다시 그린 뒤 같은 칸을 찾아 스크롤을 그만큼 옮기고(목록이 120px 길어졌다), 초점이 있었으면 초점도 준다
+  {
+    const run = (focused, data, inSheet = true) => { const t = { id: data.id || '', dataset: data, getBoundingClientRect: () => ({ top: 500 }) }, got = { asked: [], focus: [], redrawn: 0 };
+      const el = { getBoundingClientRect: () => ({ top: 620 }), focus: o => got.focus.push(o) }, sb = { scrollTop: 100, contains: x => inSheet && x === t, querySelector: k => { got.asked.push('sheet ' + k); return el; } }, view = { querySelector: k => { got.asked.push('view ' + k); return el; } };
+      appFn('function keepFocus(', { document: { activeElement: focused ? t : null }, $: q => (q === '#sheetBody' ? sb : q === '#view' ? view : { hidden: !inSheet }) })(t, () => { got.redrawn++; }); return { ...got, top: sb.scrollTop }; };
+    const a = run(true, { lv: 'hard' }), b = run(false, { lv: 'hard' }), c = run(true, { id: 'camSheet' }), d = run(true, { lv: 'easy' }, false), e = run(true, { plan: '' });
+    ok(a.redrawn === 1 && a.asked.join() === 'sheet button[data-lv="hard"]' && a.top === 220 && a.focus.length === 1 && !!a.focus[0] && a.focus[0].preventScroll === true && b.top === 220 && b.focus.length === 0 && c.asked.join() === 'sheet #camSheet' && c.top === 220 && d.asked.join() === 'view button[data-lv="easy"]' && d.top === 100 && d.focus.length === 1 && e.redrawn === 1 && e.asked.length === 0 && e.top === 100,
+      'app.js keepFocus(실제 함수): 난이도 칸 · 카메라 스위치를 다시 찾아 스크롤을 옮기고(500 → 620px이면 +120), 초점은 있었을 때만. 홈에서는 스크롤을 건드리지 않는다');
+  }
+  // 첫 화면에 들어오는지는 브라우저에서 잰다(배포 전 브라우저 확인). 여기서는 그 크기를 만든 규칙이 지워지거나 바뀌지 않았는지만 본다
+  ok(/\.today \.rec\.lrn\{padding-top:12px\}/.test(css) && /\.rec \.strip div\{width:96px;padding:6px 6px 8px\}/.test(css) && /\.go2\.stick\{position:sticky;bottom:calc\(-24px - env\(safe-area-inset-bottom,0px\)\);padding:12px 0/.test(css) && /\.rec\.lrn \.strip\{margin-top:8px;padding-bottom:2px\}/.test(css) && /\.rec\.lrn \.go2\{margin-top:10px\}/.test(css),
+    '크기를 만든 규칙: 새 동작이 있는 날의 카드 안쪽 여백 12px · 그림 줄의 칸 96px · 시트의 붙어 있는 시작 버튼 여백 12px');
+  ok(/const now = d\.open && !shOpen\[d\.dataset\.sh\];\s+shOpen\[d\.dataset\.sh\] = d\.open;\s+if \(now\) try \{ d\.scrollIntoView\(\{ block: 'nearest' \}\); \}/.test(code) && /\.sheet\{scroll-padding-bottom:calc\(96px \+ env\(safe-area-inset-bottom,0px\)\)\}/.test(css), '접힌 줄을 방금 펼쳤을 때만 보이는 자리로 올린다(붙어 있는 시작 버튼만큼은 뺀 자리)');
+  // 새 동작이 있는 날의 홈 카드: 미리 익히기 줄만큼 줄인다(카메라 코치의 작은 설명은 그날만 숨기되 스위치의 설명으로는 남는다)
+  { // 카메라 코치의 작은 설명: 그날의 홈 카드에서는 눈에 보이지 않게만(.sr) — 스위치의 설명(aria-describedby)으로는 읽혀야 하므로 display:none이 아니다(재검토). app.js의 camSwitch를 그대로 돌린다
+    const src = code.slice(code.indexOf('const camSwitch = '), code.indexOf('\n', code.indexOf('const camSwitch = '))), cs = new Function('env', 'with (env) { return (' + src.slice(src.indexOf('=') + 1).replace(/;\s*$/, '') + '); }')({ S: { cam: false } });
+    const quiet = cs('camQuick', true), plain = cs('camSheet');
+    ok(/<div class="rec\$\{pl\.extra \? ' lrn' : ''\}">/.test(fn('function homeView(')) && /\$\{camSwitch\('camQuick', !!pl\.extra\)\}/.test(fn('function homeView(')) && /<small id="camQuickD" class="sr">켜면 코인도 받아요 · 시작한 뒤엔 못 켜요<\/small>/.test(quiet) && /id="camQuick" aria-checked="false" aria-label="카메라 코치" aria-describedby="camQuickD"/.test(quiet) && /<small id="camSheetD">/.test(plain)
+      && /\.sr\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\);white-space:nowrap\}/.test(css) && !/\.camset small\{[^}]*display:none/.test(css) && /\.rec\.lrn button\.xtra\{[^}]*min-height:44px\}/.test(css),
+      '새 동작이 있는 날(.rec.lrn): 카메라 코치의 작은 설명은 눈에 보이지 않게만 하고(.sr — 스위치의 설명으로 읽힌다) 사이를 좁힘, 미리 익히기 줄은 44px. 루틴 시트의 설명은 그대로 보인다'); }
+  ok(/@media \(max-width:350px\)\{\.lvn>span\{flex-direction:column/.test(css), '폭 350px 아래: 변화 칩을 숫자 아래 줄로 (수평계가 줄어들지 않게)');
+  // 내보내기(app.js의 sendFile · saveFile · exportBackup을 그 글자 그대로 돌린다): 공유 시트가 떠 있는 동안 다시 눌리면 아무것도 하지 않는다
+  //   → 공유와 내려받기가 함께 나가지 않고, 닫은 시트가 백업으로 적히지 않는다. 답이 영영 오지 않아도 1분 뒤에는 다시 받는다(재검토: 앱을 다시 열 때까지 내보내기가 죽어 있었다)
+  later.push(async () => {
+    const hold = +(/const SEND_HOLD = (\d+);/.exec(code) || [])[1];
+    const mk = share => { const env = { SEND_HOLD: hold, sending: 0, now: 1e12, Date: { now: () => env.now }, File: function (parts, name, o) { this.name = name; this.type = o.type; }, shares: 0, saves: 0, saveOk: true, saveFile: async () => { env.saves++; return env.saveOk; } };
+      env.navigator = share === null ? {} : { canShare: () => true, share: d => { env.shares++; return share(env, d); } }; env.send = appFn('async function sendFile(', env); return env; };
+    const abort = () => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })), refuse = () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })), never = () => new Promise(() => {});
+    const A = mk(() => Promise.resolve()), a1 = await A.send('f', 't', 'application/json'), a2 = await A.send('f', 't', 'application/json');
+    ok(hold === 60000 && a1 === 'shared' && a2 === 'shared' && A.shares === 2 && A.saves === 0 && A.sending === 0, '공유 시트로 보냄: shared, 내려받기는 하지 않음, 끝나면 다시 받는다');
+    const B = mk(abort), C = mk(refuse), D2 = mk(null), E2 = mk(refuse); E2.saveOk = false;
+    ok(await B.send('f', 't', 'a') === 'cancel' && B.saves === 0 && await C.send('f', 't', 'a') === 'saved' && C.shares === 1 && C.saves === 1 && await D2.send('f', 't', 'a') === 'saved' && D2.saves === 1 && await E2.send('f', 't', 'a') === 'fail', '시트를 그냥 닫으면 cancel(내려받지 않음) · 다른 까닭으로 안 열리면 내려받기 링크 · 공유를 못 하는 브라우저도 내려받기 · 둘 다 안 되면 fail');
+    // 답이 오지 않는 공유: 떠 있는 동안(1분 안) 다시 눌러도 아무 일도 없다
+    let settle = null; const F = mk(env => new Promise((res, rej) => { settle = { res, rej }; })), first = F.send('f', 't', 'a');
+    F.now += 500; const again = [await F.send('f', 't', 'a'), await F.send('f', 't', 'a')]; F.now += hold - 501; const edge = await F.send('f', 't', 'a');
+    ok(again.join() === 'cancel,cancel' && edge === 'cancel' && F.shares === 1 && F.saves === 0, '공유 시트가 떠 있는 동안(59.999초까지) 다시 눌러도: 둘째 공유도 내려받기도 없음');
+    settle.rej(Object.assign(new Error('x'), { name: 'AbortError' }));
+    ok(await first === 'cancel' && F.sending === 0 && F.saves === 0, '그 시트를 닫으면 cancel이고 다시 받는다');
+    // 영영 답이 없는 공유: 1분이 지나면 다시 받는다. 먼저 것이 뒤늦게 끝나도 나중 것의 표시는 지우지 않는다
+    const G = mk(never); G.send('f', 't', 'a'); G.now += hold - 1; const g1 = await G.send('f', 't', 'a'); G.now += 1;
+    let late = null; G.navigator.share = () => { G.shares++; return new Promise(res => { late = res; }); };
+    const g2 = G.send('f', 't', 'a'), at = G.sending; G.now += 10; const g3 = await G.send('f', 't', 'a');
+    ok(g1 === 'cancel' && G.shares === 2 && at === 1e12 + hold && g3 === 'cancel', '답이 없는 공유: 1분이 되기 전에는 그대로, 1분이 지나면 새로 공유한다(그 공유가 떠 있는 동안은 다시 막는다)');
+    late(); ok(await g2 === 'shared' && G.sending === 0, '새 공유가 끝나면 표시를 지운다');
+    const H = mk(never); let h1 = null; H.navigator.share = () => new Promise((res, rej) => { h1 = rej; }); const hp = H.send('f', 't', 'a'); H.now += hold; H.navigator.share = never; H.send('f', 't', 'a'); const mark = H.sending;
+    h1(Object.assign(new Error('x'), { name: 'AbortError' })); await hp;
+    ok(mark === 1e12 + hold && H.sending === mark, '먼저 것이 뒤늦게 끝나도 나중에 시작한 내보내기의 표시는 그대로');
+    // 내려받기 링크: 누르는 데 실패하면 저장한 것으로 치지 않는다
+    const dom = fail => ({ document: { createElement: () => ({ click: () => { if (fail) throw new Error('no'); }, remove: () => {} }), body: { appendChild: () => {} } }, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, Blob: function () {}, setTimeout: () => 0 });
+    ok(await appFn('async function saveFile(', dom(false))('n', 't', 'a') === true && await appFn('async function saveFile(', dom(true))('n', 't', 'a') === false, '내려받기 링크를 누르지 못하면 saveFile은 false');
+    // 백업한 때는 보냈을 때만 적는다. 파일에도 같은 값
+    const xb = async (how, demo) => { const env = { S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
+    const x1 = await xb('shared'), x2 = await xb('saved'), x3 = await xb('cancel'), x4 = await xb('fail'), x5 = await xb('shared', true);
+    ok(x1.got === 'shared' && x1.env.S.bk > 5 && x1.env.file.data.bk === x1.env.S.bk && x1.env.file.app === 'baro' && x1.env.saved === 1 && x2.env.S.bk > 5 && x2.env.saved === 1 && x3.env.S.bk === 5 && x3.env.saved === 0 && x4.env.S.bk === 5 && x4.env.saved === 0 && x5.got === 'none' && x5.env.file === null,
+      '백업한 때: 공유했거나 내려받았을 때만 적고 저장(파일의 값과 같다). 시트를 닫았거나 실패했으면 그대로, 예시 기록은 내보내지 않음');
+  });
+  // 다른 탭이 저장해서 다시 그릴 때는 저장하지 않는다(app.js의 storage 처리 · save · pullExt를 그 글자 그대로 돌린다).
+  //   (재검토: 옛 버전 탭과 새 버전 탭이 둘 다 기록 탭이면 — 기록 탭은 그리면서 투어를 맞추고 저장한다 — 옛 탭은 bk · up을 빼고 쓰고 새 탭은 넣어 쓰며 끝없이 서로 다시 썼다)
+  {
+    const tabs = [], store = { v: null, writes: 0, getItem: () => store.v, set(who, raw) { store.v = raw; store.writes++; for (const t of tabs) if (t !== who) t.queue.push(raw); } };
+    const newTab = () => { const env = { KEY: 'baro.v1', S: null, lastRaw: null, dry: false, newer: false, saveBad: false, extPending: false, recCache: null, P: null, queue: [], renders: 0, dryAt: [], document: { hidden: false }, Golf: {}, tourOpen: () => false, markSynced: () => {}, renderTop: () => {}, mergeExt: () => {},
+        parse: raw => SC.readState(JSON.parse(raw), null), window: { addEventListener: (t, f) => { env.onStorage = f; } } };
+      env.localStorage = { getItem: () => store.v, setItem: (k, raw) => store.set(env, raw) };
+      env.save = appFn('function save(', env); env.pullExt = appFn('function pullExt(', env);
+      env.route = () => { env.renders++; env.dryAt.push(env.dry); env.save(); }; // 기록 탭을 그리면 투어를 맞추고 저장한다(tourCard → Golf.summary → save)
+      appFn("window.addEventListener('storage', e => {", env, '\n});');
+      env.deliver = raw => env.onStorage({ key: 'baro.v1', newValue: raw }); return env; };
+    const oldTab = () => { const t = { queue: [], last: null, deliver: raw => { if (raw === t.last) return; const d = JSON.parse(raw); delete d.bk; delete d.up; const mine = JSON.stringify(d); t.last = mine; if (mine !== store.v) store.set(t, mine); } }; return t; }; // v7.0: bk · up을 모른다. 받은 것을 그려 보고 제 모양으로 다시 쓴다
+    const pump = () => { let n = 0; for (let again = true; again && n < 200;) { again = false; for (const t of tabs) while (t.queue.length && n < 200) { n++; again = true; t.deliver(t.queue.shift()); } } return n; };
+    const st = Object.assign(SC.fresh(), { demo: false }); st.history.push(SC.makeEntry('2026-12-01', SC.recommend({ minutes: 5, today: '2026-12-01' }), [{ d: 0, form: null, reps: null }, { d: 0, form: null, reps: null }, { d: 0, form: null, reps: null }], 300, 5, false));
+    const A = newTab(), B = oldTab(); tabs.push(A, B);
+    store.v = JSON.stringify(st); A.S = SC.readState(JSON.parse(store.v), null).state; A.lastRaw = store.v; store.writes = 0;
+    B.deliver(store.v); const n1 = pump(), w1 = store.writes; // 옛 탭이 열려 제 모양으로 한 번 쓴다 → 새 탭이 받아 다시 그린다
+    ok(w1 === 1 && n1 === 1 && A.renders === 1 && A.dryAt.join() === 'true' && A.dry === false && A.lastRaw === store.v && !('bk' in JSON.parse(store.v)), `옛 버전 탭 + 새 버전 탭(둘 다 기록 탭): 옛 탭이 한 번 쓰고 끝 — 저장 ${w1}번, 새 탭은 저장 없이 ${A.renders}번 다시 그림 (고치기 전에는 끝없이 주고받았다)`);
+    // 그 뒤 새 탭에서 무언가 누르면(직접 저장) 저장되고, 옛 탭이 한 번 더 고쳐 쓴 뒤 멈춘다
+    A.S.sound = false; A.save(); const n2 = pump();
+    ok(store.writes === 3 && n2 === 2 && JSON.parse(store.v).sound === false && A.S.sound === false && A.renders === 2 && A.dryAt.every(Boolean), `새 탭에서 설정을 바꾸면: 저장되고(${store.writes - w1}번에서 멈춤) 값이 남는다`);
+    // 다시 그리다 오류가 나도 저장이 막힌 채로 남지 않는다 / 운동 중이면 미뤄 둔다
+    const C = newTab(); C.S = A.S; C.lastRaw = 'x'; C.route = () => { throw new Error('boom'); }; let threw = false; try { C.deliver(store.v); } catch (e) { threw = true; }
+    const D2 = newTab(); D2.S = A.S; D2.lastRaw = 'x'; D2.P = { phase: 'work' }; D2.deliver(store.v);
+    ok(threw && C.dry === false && D2.renders === 0 && D2.extPending === true && D2.lastRaw === 'x', '다시 그리다 오류가 나도 저장 막음은 풀린다 · 운동 중인 탭은 받지 않고 미뤄 둔다');
+  }
+  // (재검토) 운동 안내에서 키보드로 '루틴'으로 돌아오면 초점은 떠났던 그 줄에(app.js의 routineSheet를 그 글자 그대로 돌린다). 전에는 맨 위의 '닫기'로 갔다
+  {
+    const r = simple({ minutes: 10 }), asked = [], focused = [];
+    const env = { SC, MODES: SC.MODES, okMode: SC.okMode, shOpen: {}, routineTop: 321, opened: null, rec: () => r, planOf: () => ({ fresh: [], changed: [], extra: 0 }), minLabel: m => m + '분', learnBtn: () => '', newTag: () => '', chTag: () => '', poseFig: () => '', xName: id => id, nbsp: t => t, lvPick: () => '', camSwitch: () => '', mixBar: () => '', startBtn: () => '',
+      openSheet: (html, top) => { env.opened = { html, top }; }, $: sel => ({ querySelector: q => { asked.push(sel + ' ' + q); return q.includes('"bridge"') ? { focus: o => focused.push(o) } : null; } }) };
+    const sheet = appFn('function routineSheet(', env);
+    sheet(true, 'bridge'); const a = { top: env.opened.top, asked: asked.slice(), focused: focused.slice() };
+    sheet(true, ''); sheet(false); sheet(true, 'nope');
+    ok(a.top === 321 && a.asked.join() === '#sheetBody .sitem[data-ex="bridge"]' && a.focused.length === 1 && !!a.focused[0] && a.focused[0].preventScroll === true && focused.length === 1 && /data-ex="bridge" data-back="routine"/.test(env.opened.html), '운동 안내에서 돌아온 루틴 시트: 보던 위치 그대로, 초점은 떠났던 줄(.sitem[data-ex])에 스크롤 없이. 그 줄이 없거나 터치로 돌아오면 그대로');
+    ok(/<button class="back" data-routine="\$\{id\}" aria-label="루틴으로">/.test(fn('function exSheet(')) && /if \('routine' in d\) \{ routineSheet\(t\.classList\.contains\('back'\), document\.activeElement === t \? d\.routine : ''\); return; \}/.test(code), "운동 안내의 '루틴' 버튼은 그 동작의 id를 넘긴다(키보드 초점이 그 버튼에 있을 때만 초점을 옮긴다)");
+  }
+  // (재검토) 좁은 화면 · 움직임 줄이기 · 밝은 화면의 회색 글자
+  {
+    ok(/(^|\n)\.set>\.btn,\.set \.acts \.btn\{flex:none;white-space:nowrap\}/.test(css) && /@media \(max-width:349px\)\{\.set>\.btn\[data-sure\],\.set \.acts \.btn\[data-sure\]\{flex:0 1 auto;white-space:normal;word-break:keep-all\}\}/.test(css) && /case 'tourReset':\s+if \(t\.dataset\.sure\) \{[^}]*\}\s+else \{ t\.dataset\.sure = '1'; t\.textContent = '한 번 더 누르면 초기화'; \}/.test(code),
+      "설정 줄의 버튼은 한 줄로. 한 번 더 묻는 동안(data-sure)의 긴 글만 폭 350px 아래에서 띄어쓰기에서 줄을 바꾼다 (320px에서 '한 번 더 누르면 초기화'가 왼쪽 글을 낱말 가운데서 갈랐다)");
+    ok(/@media \(prefers-reduced-motion:reduce\)\{[^{}]*\.libd summary::after\{transition:none\}\}/.test(css) && /@media \(prefers-reduced-motion:reduce\)\{\.resd summary::after,\.whyd summary::after\{transition:none\}\}/.test(css), "움직임 줄이기: 접힌 줄의 화살표가 돌지 않는다('자세한 기록' · 도감 포함)");
+    // 대비: 작은 회색 글자(--soft)가 카드색(--card) · 바탕 · 흰 면 위에서 4.5:1 이상 (밝은 화면 · 어두운 화면)
+    const lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const light = css.slice(css.indexOf(':root{'), css.indexOf('@media (prefers-color-scheme:dark)')), dark = css.slice(css.indexOf('@media (prefers-color-scheme:dark)')).split('\n')[0], tok = (src, k) => (new RegExp('--' + k + ':(#[0-9a-f]{6})').exec(src) || [])[1];
+    const pairs = [light, dark].flatMap(src => ['card', 'bg', 'surface'].map(k => ratio(tok(src, 'soft'), tok(src, k))));
+    ok(pairs.length === 6 && pairs.every(x => x >= 4.5), '작은 회색 글자의 대비(밝은 화면 카드 · 바탕 · 흰 면, 어두운 화면 같은 셋): ' + pairs.map(x => x.toFixed(2)).join(' · ') + ' (모두 4.5 이상. 고치기 전에는 밝은 화면의 카드 위가 4.25)');
+  }
+  // 기록 탭: 수평계가 무엇을 뜻하는지 한 줄 (홈의 한 줄에는 글자가 없다)
+  const sv = fn('function statsView(');
+  ok(/const tilt = c && c\.wall \? `<p class="tilt">\$\{level\(c, true\)\}<span><b>/.test(sv) && /골반이 앞으로 조금 기울었어요/.test(sv) && /<\/b>가운데가 중립 · 왼쪽은 전방경사<\/span>/.test(sv) && sv.indexOf('${tilt}') > sv.indexOf('<div class="gw sco">') && sv.indexOf('${tilt}') < sv.indexOf('data-check>주간 체크하기'), '기록 탭 정렬 지수 카드: 세 가지 점수 아래에 수평계의 뜻 한 줄 (벽 테스트를 한 체크가 있을 때)');
+  ok(/const bk = S\.demo \? 0 : SC\.bkAt\(S, Date\.now\(\)\);/.test(fn('const bkLine = ', '\n')), "설정의 '마지막 백업': 앞날로 적힌 값은 적지 않음(SC.bkAt)");
+}
+// 51) 정적 스트레칭의 60초 상한 때문에 높은 난이도가 세트 상한을 올리는 단계로 넘어갈 때, 제 상한 안에서 시간이 맞는 아래 난이도는 그 결과를 둔다
+//     (검토: 60초 상한 뒤로 하드가 시간을 못 채워 세 난이도가 함께 '세트 상한 + 1' 단계로 넘어가는 일이 3배쯤 늘었다 → 스트레칭이 60초를 넘지 않던 이지 · 보통까지 스트레칭 4세트 · 드릴 5세트)
+//     (재검토: 그 규칙이 60초 상한과 무관한 묶음도 바꿨고 — 이지가 하드보다 긴 70~75초 세트 — '못 끝냄'으로 줄인 동작의 한 세트를 두 배로 늘렸다
+//      → 상한이 닿을 수 있는 묶음에서만, 힘들다고 한 동작이 길어지지 않을 때만, 밀도 순서가 지켜질 때만 쓴다. 그 밖에는 함께 넘어간 결과 그대로다)
+{
+  const LV3 = SC.LEVEL_KEYS, sig = r => r.steps.map(h => `${h.id}:${h.sets}x${h.sec}`).join(' ');
+  const capOf = (id, lv) => Math.min(SC.SIMPLE_SETS[id] || 6, EX[id].sides || SC.exAt(id, lv).variant ? 4 : 6), over = r => r.steps.filter(h => h.sets > capOf(h.id, r.level)).map(h => h.id);
+  // 44번의 그 묶음(지난주에 10분만 세 번 한 사람의 30분: 골반 드릴 · 브릿지 · 캣카우 · 벽 앉기 · 굴곡근 스트레치), 체감 배율 없이
+  const h3 = []; [0, 2, 4].forEach(o => { const d = SC.shift('2026-10-05', o), r = simple({ history: h3, minutes: 10, today: d, level: 'normal' }); h3.push(SC.makeEntry(d, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, 1, false)); });
+  const C = LV3.map(level => simple({ history: h3, minutes: 30, today: '2026-10-18', level })), cd = C.map(dens);
+  ok(sig(C[0]) === 'ppt:4x75 bridge:6x55 catCow:4x75 wallSit:4x50 hipFlexor:3x55' && sig(C[1]) === 'ppt:4x75 bridge:6x55 catCow:4x75 wallSit:4x55 hipFlexor:3x60' && !over(C[0]).length && !over(C[1]).length,
+    '그 묶음의 이지 · 보통은 상한 안(스트레칭 3 · 드릴 4 · 버티기 4세트)에서 그대로: ' + sig(C[1]) + ' (고치기 전에는 ppt:5x50 bridge:5x50 catCow:5x60 wallSit:4x50 hipFlexor:4x60)');
+  ok(sig(C[2]) === 'ppt:5x50 bridge:5x50 catCow:5x65 wallSit:4x50 hipFlexor:4x60' && over(C[2]).join() === 'ppt,bridge,catCow,hipFlexor' && cd[0] < cd[1] && cd[1] < cd[2] && C.every(r => Math.abs(r.est - 1800) <= 54),
+    '하드만 세트 상한 + 1 (굴곡근 스트레치를 70초로 늘릴 수 없어 제 상한 안에서는 30분을 못 채운다): ' + sig(C[2]) + ' · 밀도 ' + cd.map(x => (x * 100).toFixed(1) + '%').join(' < '));
+  // 그 묶음에 체감 배율 하나씩: 규칙을 쓰는 조건 셋(재검토). at75 = 60초 상한이 없을 때(75초)의 결과 = v7.0의 결과
+  const at = prog => LV3.map(level => simple({ history: h3, prog, minutes: 30, today: '2026-10-18', level })), sg3 = X => X.map(sig).join(' | ');
+  const at75 = prog => { const keep = SC.SEC_MAX.stretch; SC.SEC_MAX.stretch = 75; try { return at(prog); } finally { SC.SEC_MAX.stretch = keep; } };
+  // ⓐ 굴곡근 스트레치를 힘듦으로 줄여 둔 사람(×0.72): 어느 난이도에서도 60초에 닿지 않는다 → 60초 상한과 무관하게 넘어간 것이므로 v7.0과 똑같다
+  //   (고치기 전에는 이지가 ppt:4x75 bridge:6x70 catCow:4x75 — 하드의 5x60 · 5x60 · 5x65보다 긴 세트 — 가 됐다)
+  { const X = at({ hipFlexor: 0.72 });
+    ok(sig(X[0]) === 'ppt:5x50 bridge:6x45 catCow:5x60 wallSit:5x45 hipFlexor:4x40' && sig(X[1]) === 'ppt:5x55 bridge:6x50 catCow:5x60 wallSit:5x40 hipFlexor:4x45' && sig(X[2]) === 'ppt:5x60 bridge:5x60 catCow:5x65 wallSit:4x55 hipFlexor:4x45' && sg3(X) === sg3(at75({ hipFlexor: 0.72 })),
+      '60초 상한이 닿지 않는 묶음(굴곡근 스트레치 ×0.72)은 세 난이도 모두 상한이 없을 때와 같은 결과: 이지 ' + sig(X[0])); }
+  { const R2 = rng32(5151); let n = 0, diff = 0, up = 0; // 굴곡근 스트레치가 ×0.85 이하면(하드의 기본 시간 50초 + 10초 = 60초) 다른 동작의 배율이 무엇이든 60초 상한은 아무것도 바꾸지 않는다
+    for (let k = 0; k < 40; k++) { const prog = { hipFlexor: R2.one([0.6, 0.72, 0.81, 0.85]) }; for (let j = R2.int(3); j > 0; j--) prog[R2.one(['ppt', 'bridge', 'catCow', 'wallSit'])] = R2.one([0.72, 0.9, 1.1, 1.33, 1.6]);
+      const X = at(prog); n++; if (sg3(X) !== sg3(at75(prog))) diff++; if (over(X[2]).length) up++; }
+    ok(diff === 0 && up >= 10, `굴곡근 스트레치가 60초에 닿지 않는 40가지: 60초 상한이 있든 없든 같은 루틴 (다른 것 ${diff}, 하드가 세트 상한을 넘는 ${up}가지 포함)`); }
+  // ⓑ 브릿지를 못 끝냄으로 줄여 둔 사람(×0.8): 상한 안의 결과는 반복 동작을 75초까지 늘리는 단계의 것이라 브릿지가 6세트 · 55초가 된다 → 쓰지 않는다(함께 넘어간 결과: 6세트 · 30초)
+  { const X = at({ bridge: 0.8 }), b = X.map(r => r.steps.find(h => h.id === 'bridge'));
+    ok(sig(X[0]) === 'ppt:5x50 bridge:6x30 catCow:5x60 wallSit:5x40 hipFlexor:4x55' && sig(X[1]) === 'ppt:5x50 bridge:5x40 catCow:5x65 wallSit:4x55 hipFlexor:4x60' && b.every(h => h.sec <= 40) && dens(X[0]) < dens(X[1]) && dens(X[1]) < dens(X[2]),
+      "힘들다고 한 동작(브릿지 ×0.8)이 길어지는 '상한 안의 결과'는 쓰지 않는다: 이지 " + sig(X[0]) + ' (고치기 전에는 bridge:6x55)'); }
+  // 아래 난이도부터 이어진 데까지만: 이지가 바뀌지 않으면(벽 앉기 ×0.8이 길어진다) 보통도 바꾸지 않는다
+  { const X = at({ hipFlexor: 0.9, wallSit: 0.8 });
+    ok(sig(X[0]) === 'ppt:5x55 bridge:6x40 catCow:5x60 wallSit:5x35 hipFlexor:4x50' && sig(X[1]) === 'ppt:5x55 bridge:6x45 catCow:5x65 wallSit:4x45 hipFlexor:4x55' && over(X[1]).length > 0, '이지를 바꾸지 않으면 보통도 그대로(아래 난이도부터 이어진 데까지만): 보통 ' + sig(X[1])); }
+  // ⓒ 섞으면 밀도 순서가 어긋나는 경우(벽 앉기 ×1.1): 섞지 않는다
+  { const X = at({ wallSit: 1.1 }), d = X.map(dens);
+    ok(sig(X[0]) === 'ppt:5x45 bridge:5x45 catCow:5x60 wallSit:4x55 hipFlexor:4x55' && sig(X[1]) === 'ppt:5x45 bridge:5x50 catCow:5x60 wallSit:4x55 hipFlexor:4x60' && sig(X[2]) === 'ppt:5x50 bridge:5x50 catCow:5x65 wallSit:4x45 hipFlexor:4x60' && d[0] < d[1] && d[1] < d[2] && X.every(r => r.steps.every(h => h.sets <= capOf(h.id, r.level) + 1)),
+      '섞으면 밀도 순서가 어긋나는 묶음(벽 앉기 ×1.1)은 함께 넘어간 결과 그대로: 밀도 ' + d.map(x => (x * 100).toFixed(1) + '%').join(' < ')); }
+  // 상한 안의 결과는 시간이 맞은 첫 단계의 것(한 세트를 기본 시간의 1.5배까지만 늘린 ①이 맞으면 75초까지 늘리는 ②는 쓰지 않는다)
+  { const X = at({ bridge: 1.46 });
+    ok(sig(X[0]) === 'ppt:4x60 bridge:6x75 catCow:4x60 wallSit:4x50 hipFlexor:3x55' && sig(X[1]) === 'ppt:4x65 bridge:6x65 catCow:4x70 wallSit:4x50 hipFlexor:3x60' && !over(X[0]).length && !over(X[1]).length && over(X[2]).length > 0, '상한 안의 결과는 시간이 맞은 첫 단계의 것(브릿지 ×1.46): 이지 ' + sig(X[0])); }
+  // 단순 구성도 달라진 것은 60초 상한과 그 뒤처리뿐이다: 스트레칭 상한을 75초로 되돌리면 v7.0(git 220cc31의 session.js · data.js)과 같은 루틴.
+  //   입력 150가지(엔진을 쓰지 않고 만든 기록 · 체크 · 체감 배율 · 시간 · 나이) × 세 난이도의 지문. 스트레칭만의 상한이 없으면 위의 규칙도 쓰지 않는다
+  {
+    const R3 = rng32(72070), cases = [];
+    for (let k = 0; k < 150; k++) {
+      const day = SC.shift('2026-03-02', R3.int(300)), hist = [];
+      for (let w = R3.int(6); w > 0; w--) for (const off of R3.one([[0, 2, 4], [1, 4], [0, 1, 2, 3, 4, 5, 6]])) { if (!R3.int(5)) continue; const n = R3.one([2, 3, 5, 10]); hist.push({ date: SC.shift(day, -7 * w - ((new Date(day + 'T12:00:00').getDay() + 6) % 7) + off), t: 1, min: { 2: 5, 3: 10, 5: 30, 10: 60 }[n], lv: R3.one(LV3), dur: 600, holes: POOL.slice().sort(() => R3.rnd() - 0.5).slice(0, n).map(id => ({ id, sets: 1 + R3.int(5), sec: 20 + 5 * R3.int(10), d: R3.int(6) ? R3.int(3) - 1 : 2, form: R3.int(4) ? null : 50 + R3.int(50), reps: null })) }); }
+      hist.sort(byDate);
+      const prog = {}; if (R3.int(4)) for (const id of POOL) if (R3.int(2)) prog[id] = R3.one([0.6, 0.66, 0.73, 0.81, 0.9, 1.1, 1.21, 1.33, 1.46, 1.6]);
+      const checks = R3.int(2) ? [{ date: SC.shift(day, -R3.int(20)), wall: 1 + R3.int(3), rot: 1 + R3.int(3), core: 1 + R3.int(3) }] : [];
+      const b = R3.one([null, 1976, 1960]); cases.push({ history: hist, checks, prog, minutes: R3.one(SC.MINUTES), today: day, mode: 'simple', ...(b ? { born: { birth: b }, target: SC.targetFor(b, +day.slice(0, 4)).t } : {}) });
+    }
+    const print = () => { const H = require('crypto').createHash('sha256'); for (const a of cases) for (const level of LV3) { const r = SC.recommend({ ...a, level }); H.update(JSON.stringify([r.steps, r.est, r.rest, r.level, r.mode])); } return H.digest('hex').slice(0, 16); };
+    const keep = SC.SEC_MAX.stretch; let at75; SC.SEC_MAX.stretch = 75; try { at75 = print(); } finally { SC.SEC_MAX.stretch = keep; }
+    ok(keep === 60 && new Set(cases.map(c => JSON.stringify(c))).size === 150 && at75 === 'f7d67585af9cf9ed' && print() !== at75, '단순 구성 = v7.0과 같은 결과 (입력 150가지 × 세 난이도, 스트레칭 상한을 75초로 되돌렸을 때): ' + at75);
+  }
+  // 날마다 시간을 바꿔 가며 하는 사람들: 이지 · 보통이 상한을 넘는 30분 루틴은 드물고(전에는 이 흉내에서 이지 6/806 · 보통 16/724), 시간 ±3%와 밀도 순서는 그대로
+  const R = lcg(777); let n = 0, ov = { easy: 0, normal: 0, hard: 0 }, worst = 0, inv = 0;
+  for (let k = 0; k < 60; k++) {
+    const mset = R.one([[10, 30], [5, 10, 30], [30, 60], [10, 30, 60]]), sched = R.one([[0, 2, 4], [0, 1, 2, 3, 4, 5, 6], [1, 4]]), weeks = 1 + R.int(5), bias = R.int(3), lvU = R.one(LV3), hist = [], prog = {};
+    for (let d = 0; d < weeks * 7; d++) {
+      if (!sched.includes(d % 7)) continue;
+      const m = R.one(mset), day = SC.shift('2026-09-07', d), X = LV3.map(level => simple({ history: hist, prog, minutes: m, today: day, level })), dd = X.map(dens);
+      if (m === 30) { n++; X.forEach(r => { if (over(r).length) ov[r.level]++; }); }
+      X.forEach(r => { worst = Math.max(worst, Math.abs(r.est - m * 60) / (m * 60)); });
+      if (dd[1] < dd[0] - 1e-9 || dd[2] < dd[1] - 1e-9) inv++;
+      const r = X[LV3.indexOf(lvU)], res = r.steps.map(() => ({ d: bias === 0 ? 0 : bias === 1 ? -1 : R.int(3) - 1, form: null, reps: null }));
+      res.forEach((x, i) => { prog[r.steps[i].id] = SC.nextProg(prog[r.steps[i].id], x.d); });
+      hist.push(SC.makeEntry(day, r, res, r.est, 1, false));
+    }
+  }
+  ok(n > 150 && ov.easy + ov.normal <= n * 0.02 && worst <= 0.03 + 1e-9 && inv === 0, `시간을 바꿔 가며 하는 60명의 30분 루틴 ${n}가지: 세트 상한을 넘는 것 이지 ${ov.easy} · 보통 ${ov.normal} · 하드 ${ov.hard}, 시간 오차 최대 ${(worst * 100).toFixed(2)}%, 밀도 역전 ${inv}`);
+}
+// 기다리는 시험이 끝나지 않으면(답이 오지 않는 약속을 기다리게 되면) node는 할 일이 없어 0으로 끝난다 → 끝까지 갔는지 확인하고, 아니면 실패로 끝낸다
+let finished = false;
+process.on('exit', () => { if (!finished) { console.log('FAIL 기다리는 시험이 끝나지 않음(답이 오지 않는 약속을 기다렸다)'); process.exitCode = 1; } });
+(async () => { for (const f of later) await f(); finished = true; process.exit(fail ? 1 : 0); })().catch(e => { finished = true; console.log('FAIL 기다리는 시험이 멈춤: ' + ((e && e.stack) || e)); process.exit(1); });

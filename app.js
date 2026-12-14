@@ -6,10 +6,10 @@ const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 const RATE = [
-  { d: -1, name: '쉬움', label: '다음엔 +10%' },
+  { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
-  { d: 1, name: '힘듦', label: '다음엔 −10%' },
-  { d: 2, name: '못 끝냄', label: '다음엔 −20%' }
+  { d: 1, name: '힘듦', label: '다음엔 조금 짧게' },
+  { d: 2, name: '못 끝냄', label: '다음엔 더 짧게' }
 ];
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAYS_ICS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -109,11 +109,13 @@ function mergeExt(raw) {
   const golf = tourOpen() || !E.golf ? S.golf : E.golf;
   // 끊긴 운동의 임시 기록: 이 탭이 운동 중이면 이 탭 것, 아니면 그쪽 것을 그대로 둔다(그쪽 탭이 운동 중일 수 있다). 이 탭이 방금 지운 제 것이 되살아나지는 않게
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
+  const marks = SC.laterMarks(S, E, Date.now()); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것 (앞날로 적힌 값은 버린다)
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
   delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode);
   S = Object.assign(E, prefs, { notified: S.notified, prog: S.prog }, golf ? { golf } : {});
   if (draft) S.draft = draft; else delete S.draft;
   if (tip) S.tip = tip; else delete S.tip;
+  Object.assign(S, marks);
   recCache = null;
 }
 // 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
@@ -482,11 +484,12 @@ function updTempo() {
 }
 
 /* ---------- 수평계 (골반 기울기) ---------- */
-function level(c) {
+// mini = 홈의 수평계 한 줄에 넣는 작은 것: 아래 글자(앞으로 · 중립 · 뒤로) 없이 통만 그린다
+function level(c, mini) {
   const off = !c || !c.wall ? 0 : { 1: 0, 2: -0.42, 3: -0.78 }[c.wall];
   const x = 170 + off * 92, dim = !c || !c.wall;
   const ticks = [-1, -0.5, 0, 0.5, 1].map(t => `<line x1="${170 + t * 92}" y1="${t === 0 ? 20 : 25}" x2="${170 + t * 92}" y2="${t === 0 ? 62 : 57}" class="tk${t === 0 ? ' c' : ''}"/>`).join('');
-  return `<svg class="level" viewBox="0 0 340 96" role="img" aria-label="골반 기울기 수평계: ${dim ? '아직 체크 전' : ['', '중립에 가까움', '앞으로 조금 기울어짐', '앞으로 많이 기울어짐'][c.wall]}">
+  return `<svg class="level${mini ? ' mini' : ''}" viewBox="${mini ? '0 6 340 70' : '0 0 340 96'}" role="img" aria-label="골반 기울기 수평계: ${dim ? '아직 체크 전' : ['', '중립에 가까움', '앞으로 조금 기울어짐', '앞으로 많이 기울어짐'][c.wall]}">
     <defs><linearGradient id="vl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f78a"/><stop offset="1" stop-color="#b9d52a"/></linearGradient>
     <linearGradient id="fr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fr1"/><stop offset="1" class="fr2"/></linearGradient></defs>
     <rect x="2" y="8" width="336" height="66" rx="12" fill="url(#fr)"/>
@@ -494,7 +497,7 @@ function level(c) {
     <rect x="60" y="22" width="220" height="38" rx="19" fill="url(#vl)" stroke="#8aa31a" stroke-width="1.5"/>
     ${ticks}
     <g opacity="${dim ? 0.35 : 1}"><ellipse cx="${x}" cy="41" rx="24" ry="12" fill="#fbfff0" stroke="#9cb522" stroke-width="1.2"/><ellipse cx="${x - 7}" cy="36" rx="9" ry="3.4" fill="#fff"/></g>
-    <text x="64" y="90" class="lb">앞으로 (전방경사)</text><text x="170" y="90" text-anchor="middle" class="lb">중립</text><text x="276" y="90" text-anchor="end" class="lb">뒤로</text></svg>`;
+    ${mini ? '' : '<text x="64" y="90" class="lb">앞으로 (전방경사)</text><text x="170" y="90" text-anchor="middle" class="lb">중립</text><text x="276" y="90" text-anchor="end" class="lb">뒤로</text>'}</svg>`;
 }
 
 /* ---------- 몸 지도 ---------- */
@@ -631,6 +634,39 @@ async function saveFile(name, text, type) {
     return true;
   } catch (e) { return false; }
 }
+// 파일을 기기 밖으로 보낸다(v7.2). 공유 시트를 쓸 수 있으면 그쪽으로(파일 앱에 저장 · AirDrop · 나에게 메일), 아니면 지금까지의 내려받기 링크로. 둘 다 하지는 않는다.
+//   홈 화면에 설치한 앱에서는 내려받기 링크가 잘 듣지 않는 기기가 있어 공유 시트가 먼저다. 공유할 수 있는 파일인지는 브라우저가 정한다(canShare)
+//   돌려주는 값: 'shared' 공유 시트로 보냄 · 'saved' 내려받기 링크 · 'cancel' 공유 시트를 그냥 닫음(오류가 아니다: 아무것도 하지 않는다) · 'fail' 어느 쪽도 안 됨
+//   공유 시트가 닫힘 말고 다른 까닭으로 안 열리면(권한 · 형식) 아무것도 보내지 않은 것이므로 내려받기 링크로 넘어간다
+//   공유 시트가 떠 있는 동안 한 번 더 눌리면 아무것도 하지 않는다('cancel'): 둘째 공유는 브라우저가 거절하는데(InvalidStateError), 그것을 내려받기 링크로 넘기면
+//   공유와 내려받기가 함께 나가고 시트를 그냥 닫아도 백업한 것으로 적힌다 (v7.2 검토)
+//   다만 1분(SEND_HOLD)이 지나면 다시 받는다(v7.2 재검토): 공유가 끝났다는 답이 영영 오지 않으면(시트를 닫아도 답하지 않는 기기) 앱을 다시 열 때까지 내보내기가 죽어 있었다.
+//   sending = 내보내기를 시작한 때(ms, 0 = 하고 있지 않음). 나중에 시작한 내보내기가 있으면 먼저 것이 끝나도 그 표시를 지우지 않는다
+const SEND_HOLD = 60000;
+let sending = 0;
+async function sendFile(name, text, type) {
+  const t0 = Date.now();
+  if (sending && t0 - sending < SEND_HOLD) return 'cancel';
+  sending = t0;
+  try {
+    let file = null;
+    try { file = new File([text], name, { type }); if (!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] }))) file = null; } catch (e) { file = null; }
+    if (file) {
+      try { await navigator.share({ files: [file] }); return 'shared'; }
+      catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+    }
+    return (await saveFile(name, text, type)) ? 'saved' : 'fail';
+  } finally { if (sending === t0) sending = 0; }
+}
+// 기록 백업 내보내기 (설정의 '내보내기'와 결과 화면의 한 줄이 함께 쓴다). 내보냈으면 그때를 적어 둔다(S.bk): 백업 파일에도 같은 값이 들어간다.
+//   공유 시트를 그냥 닫았으면 적지 않는다. 돌려주는 값은 sendFile과 같고, 예시 기록이면 'none'
+async function exportBackup() {
+  if (S.demo) return 'none';
+  const now = Date.now(), how = await sendFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S, bk: now } }), 'application/json');
+  if (how === 'shared' || how === 'saved') { S.bk = now; save(); }
+  return how;
+}
+const SENT = { shared: '내보냈어요', saved: '내보냈어요', fail: '이 화면에선 저장할 수 없어요', none: '아직 내 기록이 없어요' }; // 버튼에 적는 결과 ('cancel'은 그대로 둔다)
 
 /* ---------- 온/오프라인 ---------- */
 let offlineReady = 'checking';
@@ -680,23 +716,27 @@ const planOf = r => SC.planned(myHist(), r.steps, r.level);
 const newTag = on => (on ? '<i class="nt">새 동작</i>' : '');
 // 아는 동작인데 이 난이도에서 하는 법이 달라졌다(session.js의 '달라진 점'): 새 동작보다 옅은 표시
 const chTag = on => (on ? '<i class="nt ch">달라진 점</i>' : '');
-// 루틴 요약 줄: 시간 · 가짓수와 동작 구성(단순 · 일반). 새 동작이 있으면 준비가 길어져 더 걸리는 시간을 그 아래에 적는다
-// (위의 'N분'은 익히기 덤을 뺀 루틴 시간이다: 고른 시간 ±3%의 약속은 그 값에 대한 것)
-// 홈의 카드(home)에서는 그 줄이 '새 동작 미리 익히기'로 가는 버튼이다: '시작'만 누르는 사람도 익히기를 지나치지 않게. 루틴 시트에는 따로 칸이 있어 글만 적는다
-const recMeta = (r, pl = planOf(r), home) => `<div class="meta"><span>${Math.round(r.est / 60)}분</span><span>${r.steps.length}가지 동작 · ${MODES[okMode(r.mode)].name}</span></div>${!pl.extra ? '' : home
-  ? `<button class="xtra" data-learn="0" data-from="home"><b>새 동작 ${pl.fresh.length}개 미리 익히기</b><span>준비가 길어 ${SC.durText(pl.extra)}쯤 더 걸려요</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`
-  : `<p class="xtra">새 동작이 있어 ${SC.durText(pl.extra)}쯤 더 걸려요</p>`}`;
+// 루틴의 칩 하나: 가짓수와 동작 구성(단순 · 일반). 고른 시간은 바로 위의 시간 칸에 있으므로 되풀이하지 않는다 (홈 카드)
+const recChip = r => `<div class="meta"><span>${r.steps.length}가지 동작 · ${MODES[okMode(r.mode)].name}</span></div>`;
+// '새 동작 미리 익히기'로 가는 한 줄 버튼 (홈 카드 · 루틴 시트 공통, from = 어디서 열었는가): 새 동작이 있을 때만 나온다. '시작'만 누르는 사람도 익히기를 지나치지 않게.
+// 새 동작은 준비가 길어 루틴이 그만큼 더 걸린다: 그 시간도 이 줄에 적는다 (고른 시간 ±3%의 약속은 익히기 덤을 뺀 루틴 시간에 대한 것)
+// 무엇이 길어지는지 적는다(v7.2 재검토: '2분 5초쯤 더 걸려요'만 적으니 미리 익히기가 그만큼 걸리는 것으로 읽혔다). 390px에서 한 줄에 들어가는 길이로
+const learnBtn = (pl, from) => (!pl.extra ? '' : `<button class="xtra" data-learn="0" data-from="${from}"><b>새 동작 ${pl.fresh.length}개 미리 익히기</b><span>운동이 ${SC.durText(pl.extra)}쯤 길어져요</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`);
 // 쓰던 사람이 v7을 처음 열었을 때 홈에 한 번 보이는 알림(S.tip): 동작 구성이 단순으로 바뀌었고 어디서 되돌리는지.
 // 여기서 바로 되돌릴 수도 있다(설정의 그 칸은 기록 탭의 한참 아래에 있다). '확인'을 누르거나, 되돌리거나, 설정에서 직접 고르면 사라진다
 const tipNote = () => (S.tip === 'mode' && !S.demo ? `<div class="tipn" role="status"><p><b>동작 가짓수를 줄였어요</b>쉬운 기본 동작 몇 가지를 반복해요. 나중에 바꾸려면 기록 탭 설정의 '동작 구성'에서 골라요.</p><div class="tipb"><button class="btn ghost" id="tipFull">일반으로 되돌리기</button><button class="btn ghost" id="tipOk">확인</button></div></div>` : '');
+// 홈의 한 번 보는 알림이 놓이는 자리(v7.2): 시간·난이도 칸과 루틴 카드 사이. 한 번에 하나만 보여 주고, 알림마다 제 버튼으로 닫는다
+// 쉬워졌을 때 다음 단계를 권하는 알림(v7.2, 규칙과 글은 session.js의 '쉬워지면 한 번 알리기'): 올리기(난이도 또는 동작 구성을 바꾸고 그 동작들의 시간 조절을 처음으로) · 그대로(4주 동안 다시 묻지 않는다)
+const upNote = () => { const o = SC.levelUp(S, today()); if (!o) return ''; const t = SC.upText(o, S.mode); return `<div class="tipn" role="status"><p><b>${t.head}</b>${t.ask} ${t.more}.</p><div class="tipb"><button class="btn ghost" id="upYes">${t.yes}</button><button class="btn ghost" id="upNo">${t.no}</button></div></div>`; };
+const homeNote = () => tipNote() || upNote();
 // 난이도 3칸 선택: 홈·루틴 시트·운동 안내 어디서 바꿔도 같은 설정(S.level)이 바뀐다
 const lvSeg = (extra = '') => `<div class="seg lv" role="radiogroup" aria-label="난이도">${SC.LEVEL_KEYS.map(l => `<button ${rad(l === S.level)} data-lv="${l}"${extra}>${LEVELS[l].name}</button>`).join('')}</div>`;
-// 난이도 설명 한 줄: 무엇이 달라지는지 + 바로 투어 성장 배율(이지 ×0.85 · 보통 ×1 · 하드 ×1.15, 숫자는 golf.js의 LVMUL)
+// 난이도 설명 한 줄: 무엇이 달라지는지 + 바로 투어 성장이 빠른지 느린지(SC.growText: golf.js의 LVMUL 숫자를 말로. 보통은 적지 않는다)
 // 난이도가 생기기 전(v5까지)의 기록이 있는 사람에게는 이지가 예전 그 강도임을 알려 준다 (기본이 보통으로 바뀌어 전보다 세게 느껴지므로)
 // 휴식은 그 난이도의 기본값이 아니라 지금 추천된 루틴의 값을 적는다: 단순 구성은 버티기 뒤에 더 쉬고, 힘들었던 동작이 많으면 모든 동작에서 더 쉰다
 // (줄에는 '휴식 10초'인데 루틴의 모든 줄이 '휴식 20초'인 일이 없게). 세트가 둘 이상인 운동들의 값이 모두 같으면 '휴식 20초', 다르면 '휴식 20~25초'
 const restText = r => { const v = r.steps.filter(h => h.sets > 1).map(h => SC.restIn(h, r.level)), a = Math.min(...v), b = Math.max(...v); return !v.length ? '' : a === b ? `휴식 ${a}초` : `휴식 ${a}~${b}초`; };
-const lvDesc = lv => { const r = rec(), rt = SC.lvKey(r.level) === lv ? restText(r) : ''; return `${rt ? LEVELS[lv].desc.replace(/휴식 \d+초/, rt) : LEVELS[lv].desc} · 성장 ×${Golf.LVMUL[lv]}${lv === 'easy' && S.history.some(h => !h.lv) ? ' · 예전과 같은 강도' : ''}`; };
+const lvDesc = lv => { const r = rec(), rt = SC.lvKey(r.level) === lv ? restText(r) : ''; return [rt ? LEVELS[lv].desc.replace(/휴식 \d+초/, rt) : LEVELS[lv].desc, SC.growText(Golf.LVMUL[lv]), lv === 'easy' && S.history.some(h => !h.lv) ? '예전과 같은 강도' : ''].filter(Boolean).join(' · '); };
 const lvPick = () => `${lvSeg()}<p class="lvd">${lvDesc(S.level)}</p>`;
 const lvTag = lv => `<i class="lvb ${SC.lvKey(lv)}">${LEVELS[SC.lvKey(lv)].name}</i>`;
 const xName = (id, lv) => SC.exAt(id, lv).name; // 그 난이도에서의 이름 (변형 동작이면 변형 이름)
@@ -711,7 +751,9 @@ const mixBar = r => { // 목적별 실제 운동 시간 비율 (막대 안에 �
 
 // 카메라 모드 스위치 (홈 카드·루틴 시트 공통, S.cam): 시작할 때 정하고 운동 중에는 켤 수 없다.
 // 켜면 무엇이 달라지는지(바른 자세만 인정 → 인정된 만큼 바로 투어 코인)와 되돌릴 수 없다는 점을 한 줄로
-const camSwitch = id => `<div class="camset"><span>카메라 코치<small id="${id}D">${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span><button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="${id}D"></button></div>`;
+// quiet = 그 한 줄을 눈에 보이지 않게만 한다(.sr: 새 동작이 있는 날의 홈 카드 — 미리 익히기 줄만큼 자리를 줄인다). 스위치의 설명(aria-describedby)으로는 그대로 읽힌다.
+//   (v7.2 재검토: display:none으로 숨겼더니 화면 읽기 프로그램에 따라 설명이 읽히지 않을 수 있었다)
+const camSwitch = (id, quiet) => `<div class="camset"><span>카메라 코치<small id="${id}D"${quiet ? ' class="sr"' : ''}>${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span><button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="${id}D"></button></div>`;
 // 시작 버튼: 카메라 모드로 시작하는지 버튼에서도 보이게 (시작한 뒤에는 바꿀 수 없으므로)
 const startBtn = () => `<button class="btn big" data-start>${S.cam ? '카메라로 시작' : '시작'}</button>`;
 
@@ -732,31 +774,33 @@ function nextCard() {
   if (r) return `<section class="next hot"><div><small>${r.state === 'now' ? '지금 운동 시간이에요' : untilText(r.n - new Date()) + ' 시작'}</small><h3>${minLabel(S.plan.min)} 루틴이 준비됐어요</h3><p>${dayLabel(r.n)}</p></div><div class="acts"><button class="btn" data-planstart>바로 시작</button></div></section>`;
   return `<section class="next"><div><small>다음 운동 · ${untilText(n - new Date())}</small><h3>${dayLabel(n)} · ${minLabel(S.plan.min)}</h3><p>${S.plan.days.map(d => DAYS[d]).join('·')} ${S.plan.time}</p></div><div class="acts"><button class="btn ghost" data-plan>변경</button></div></section>`;
 }
+// 홈의 수평계 한 줄(v7.2): 수평계 · 정렬 지수 · 처음 체크보다 얼마나 달라졌는지. 앱의 얼굴(수평계)은 맨 위에 두되 한 줄로 줄여, 시간 · 난이도 · 시작이 첫 화면에 들어오게 한다.
+// 줄 전체가 누르는 자리다: 주간 체크할 때가 됐으면(한 번도 안 했을 때 포함) 체크를 열고, 아니면 기록 탭으로 간다.
+// 세 가지 점수(골반 정렬 · 유연성 · 하체·코어)와 '다음 체크' 날짜는 기록 탭의 정렬 지수 카드에서 본다
+function levelRow() {
+  const c = lastCheck(), first = S.checks[0], idx = SC.alignIndex(c), d0 = first && first !== c ? SC.alignIndex(first) : null, due = checkDue();
+  const chg = idx != null && d0 != null ? `<i class="${idx >= d0 ? 'up' : 'down'}">처음보다 ${idx >= d0 ? '+' : ''}${idx - d0}</i>` : '';
+  const body = `<span class="lvn"><small>정렬 지수</small><span><b${idx == null ? ' class="none"' : ''}>${idx ?? '–'}</b>${chg}</span></span>
+    <span class="lvg">${level(c, true)}${due ? `<em>${c ? '주간 체크하기' : '1분 주간 체크로 시작'}</em>` : ''}</span>
+    <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
+  return due ? `<button class="hero lvrow" data-check>${body}</button>` : `<a class="hero lvrow" href="#stats">${body}<span class="sr">기록 보기</span></a>`;
+}
 function homeView() {
-  const c = lastCheck(), first = S.checks[0], idx = SC.alignIndex(c), sc = SC.checkScores(c);
-  const d0 = first && first !== c ? SC.alignIndex(first) : null;
-  const r = rec(), wk = regionLoad(ago(6), today());
+  const r = rec(), pl = planOf(r), wk = regionLoad(ago(6), today());
   const now = new Date();
   return `
   <div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
-  <section class="hero">
-    <div class="idx"><div><small>정렬 지수</small><b>${idx ?? '–'}</b>${idx != null && d0 != null ? `<span class="${idx >= d0 ? 'up' : 'down'}">${md(first.date)}보다 ${idx >= d0 ? '+' : ''}${idx - d0}</span>` : ''}</div>
-      <div class="gs">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div></div>
-    ${level(c)}
-    ${checkDue() ? `<button class="checkcta" data-check>${c ? '주간 체크하기' : '1분 주간 체크로 시작'}</button>` : `<p class="cap">다음 체크 ${md(SC.shift(c.date, 7))}</p>`}
-  </section>
+  ${levelRow()}
   <section class="today">
     <h2>오늘 몇 분 할까요?</h2>
-    ${tipNote()}
     ${timeSeg(S.min)}
     ${lvPick()}
-    <div class="rec">
-      <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-        ${recMeta(r, planOf(r), true)}</div>
-      ${mixBar(r)}
-      <div class="strip">${r.steps.map((h, i) => `<div>${poseFig(h.id, false, r.level)}<span>${i + 1}. ${xName(h.id, r.level)}</span></div>`).join('')}</div>
-      <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-      ${camSwitch('camQuick')}
+    ${homeNote()}
+    <div class="rec${pl.extra ? ' lrn' : ''}">
+      <div class="rh"><small>오늘 루틴</small><h3>${GOALS[r.focus]} 중심</h3>${recChip(r)}</div>
+      <div class="strip">${r.steps.map((h, i) => `<div>${poseFig(h.id, false, r.level)}<span>${i + 1}. ${SC.stripName(h.id, r.level)}</span></div>`).join('')}</div>
+      ${learnBtn(pl, 'home')}
+      ${camSwitch('camQuick', !!pl.extra)}
       <div class="go2"><button class="btn ghost" data-routine>자세히</button>${startBtn()}</div>
     </div>
   </section>
@@ -773,19 +817,25 @@ function goalWeek() {
 }
 
 /* ---------- 루틴 ---------- */
-// 오늘 루틴 전체 순서 (홈의 '자세히'에서 아래로부터 올라오는 시트)
-function routineSheet(restore) {
-  const r = rec(), lv = r.level, pl = planOf(r), nw = pl.fresh;
+// 오늘 루틴 전체 순서 (홈의 '자세히'에서 아래로부터 올라오는 시트). v7.2: 목록이 먼저다 — 무엇을 · 어떤 순서로 · 얼마나.
+//   제목 한 줄 → (새 동작이 있을 때만) 미리 익히기 한 줄 → 목록 → 아래에 접힌 두 줄(난이도 · 카메라 코치 / 이렇게 짠 이유) → 붙어 있는 시작 버튼
+//   한 줄에는 분량 한 가지만(SC.qtyMain). 세트 사이 휴식이 그 난이도의 값과 다른 동작은 그 초를 다음 줄에(SC.qtyRest). '새 동작' 표시는 일부만 새 동작일 때 붙인다: 모두 새 동작이면 위의 한 줄이 이미 말한다
+// 접힌 줄을 펼쳤는지는 시트를 새로 열 때(restore 아님) 잊는다. 시트 안에서 난이도 · 카메라를 바꾸거나 운동 안내에서 돌아올 때는 펼친 그대로 다시 그린다
+let shOpen = {};
+const nbsp = t => t.split(' · ').map(x => x.replace(/ /g, '\u00a0')).join(' · '); // 줄이 바뀔 때는 가운뎃점에서만 ('휴식 / 35초'로 갈리지 않게)
+function routineSheet(restore, from) {
+  const r = rec(), lv = r.level, pl = planOf(r), nw = pl.fresh, some = nw.length > 0 && nw.length < new Set(r.steps.map(h => h.id)).size;
+  if (!restore) shOpen = {};
+  const fold = (k, title, body) => `<details class="whyd shd" data-sh="${k}"${shOpen[k] ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
-  <div class="rh"><small>오늘의 추천 루틴</small><h3>${GOALS[r.focus]} 중심</h3>
-    ${recMeta(r, pl)}</div>
-  ${lvPick()}
-  ${camSwitch('camSheet')}
-  ${mixBar(r)}
-  <details class="whyd"><summary>이렇게 짠 이유</summary><ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul></details>
-  ${nw.length ? `<div class="lrnc"><p>${pl.first ? '<b>처음 하는 동작이 있어요</b>시작하기 전에 그림으로 한 번 보고 가요.' : '<b>아직 낯선 동작이 있어요</b>시작 전에 그림으로 한 번 더 봐요.'}</p><button class="btn ghost" data-learn="0" data-from="routine">새 동작 ${nw.length}개 미리 익히기</button></div>` : ''}
-  <ol class="steplist">${r.steps.map((h, i) => `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${stepInfo(h, true)}</span>${lv === 'easy' ? '' : `<span class="rp">${SC.repText(h.id, lv, h.sec)}</span>`}<span>${gTag(h.id)}${newTag(nw.includes(h.id))}${chTag(pl.changed.includes(h.id))}</span></div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`).join('')}</ol>
+  <h2 class="rtitle">오늘 루틴 · ${minLabel(r.min)} · ${r.steps.length}가지 · ${MODES[okMode(r.mode)].name}</h2>
+  ${learnBtn(pl, 'routine')}
+  <ol class="steplist">${r.steps.map((h, i) => { const tags = newTag(some && nw.includes(h.id)) + chTag(pl.changed.includes(h.id)); return `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${nbsp(SC.qtyMain(h, lv))}</span>${SC.qtyRest(h) ? `<span>${nbsp(SC.qtyRest(h))}</span>` : ''}${tags ? `<span>${tags}</span>` : ''}</div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`; }).join('')}</ol>
+  ${fold('opt', '난이도 · 카메라 코치', `${lvPick()}${camSwitch('camSheet')}`)}
+  ${fold('why', '이렇게 짠 이유', `${mixBar(r)}<ul class="why">${r.reasons.map(x => `<li>${x}</li>`).join('')}</ul>`)}
   <div class="go2 stick">${startBtn()}</div>`, restore ? routineTop : 0);
+  // 운동 안내에서 키보드로 돌아왔으면 초점을 떠났던 그 줄에 둔다(전에는 맨 위의 '닫기'로 갔다: 목록이 내려가 있으면 보이지 않는 자리이고, 다음 탭 키에 목록이 맨 위로 튀었다)
+  const row = from ? $('#sheetBody').querySelector(`.sitem[data-ex="${from}"]`) : null; if (row) try { row.focus({ preventScroll: true }); } catch (e) {}
 }
 /* ---------- 자세 익히기 ----------
  * 단계별 보기(lrnView): 큰 그림 아래 단계 ①②③. 단계를 누르면 그 자세에서 멈추고 그 설명 줄이 밝아진다. '움직여 보기'(또는 같은 단계를 한 번 더)를 누르면 다시 움직인다.
@@ -887,7 +937,7 @@ function exSheet(id, back) {
   const lv = S.level, e = SC.exAt(id, lv), step = back ? rec().steps.find(h => h.id === id) : null;
   const sec = step ? step.sec : SC.holdSec(id, lv, S.prog[id] || 1); // 루틴에서 열었으면 그 루틴의 시간, 아니면 내 체감 배율 기준
   // 순서: 그림 → 단계 → 설명 → (흔한 실수) → 나머지(반복·폰 위치·왜 하는지·근거)
-  openSheet(`${back ? '<button class="back" data-routine aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button>' : ''}<button class="close" data-close aria-label="닫기">닫기</button>
+  openSheet(`${back ? `<button class="back" data-routine="${id}" aria-label="루틴으로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>루틴</button>` : ''}<button class="close" data-close aria-label="닫기">닫기</button>
     ${gTag(id)}${vTag(id)}${newTag(!!step && SC.isNew(myHist(), id, lv))}${chTag(!!step && SC.isChanged(myHist(), id, lv))}<h2 style="margin:8px 0 0">${e.name}</h2>${e.variant ? `<p class="vof">${e.base} · ${LEVELS[lv].name} 변형</p>` : ''}
     ${lvSeg(` data-ex="${id}"${back ? ' data-back="routine"' : ''}`)}
     ${lrnView(id, lv)}
@@ -916,6 +966,14 @@ function tourCard() {
   const rs = Golf.resumeOf(t.round); // 투어 홈의 '이어하기 · N번 홀'과 같은 값 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
   return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${rs ? (rs.done ? '라운드 결과 보기' : `${rs.hole}번 홀 이어하기`) : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
 }
+// 기록 탭 (v7.2): 펼쳐진 채로 보이는 것은 '어떻게 하고 있나' — 정렬 지수 추세(세 가지 점수 · 다음 체크) · 바로 투어 · 숫자 셋 · 최근 운동(세 줄, 그다음은 '더 보기') · 최근 4주.
+//   그 아래 접힌 한 줄 '자세한 기록'에 목적별 비중 · 단련 부위(0분인 부위는 뺀다) · 자세 점수 추세 · 동작별 기록.
+//   설정에는 자주 바꾸는 것만 두고, 기록을 내보내고 지우는 줄은 접힌 '기록 관리 · 백업 · 지우기'에. 차례는 그대로 설정 → 맺음말 → 도감(맨 끝, 접힌 채)
+// 접힌 줄을 펼쳤는지(stOpen)는 탭을 새로 열 때 잊는다(route). 같은 탭 안에서 다시 그릴 때(시트를 닫음 · 출생 연도)는 펼친 그대로
+let stOpen = {};
+const stFold = (k, force) => `data-st="${k}"${stOpen[k] || force ? ' open' : ''}`;
+// 설정의 '기록 백업' 줄 아래 작은 글: 마지막으로 내보내거나 불러온 날 (없으면 적지 않는다)
+const bkLine = () => { const bk = S.demo ? 0 : SC.bkAt(S, Date.now()); return bk ? `마지막 백업 ${md(ymd(new Date(bk)))}` : ''; };
 function statsView() {
   const wk = regionLoad(ago(6), today()), prev = regionLoad(ago(13), ago(7));
   const maxR = Math.max(1, ...Object.values(wk), ...Object.values(prev));
@@ -933,11 +991,19 @@ function statsView() {
   const start = -27 - ((dayOff(-27).getDay() + 6) % 7), cells = [];
   for (let i = start; i <= 0; i++) { const d = dayOff(i), k = ymd(d); cells.push(`<div class="${byDate[k] || ''}${i === 0 ? ' today' : ''}">${d.getDate()}</div>`); }
   const ch = S.checks.slice(-8);
+  // 가장 최근 체크의 세 가지 점수와 처음 체크보다 달라진 만큼, 다음 체크 날짜 (v7.2: 홈의 큰 카드에 있던 것. 홈에는 수평계 한 줄만 남았다)
+  const c = lastCheck(), sc = SC.checkScores(c), first = S.checks[0], idx = SC.alignIndex(c), d0 = first && first !== c ? SC.alignIndex(first) : null;
+  // 수평계의 뜻: 홈의 한 줄에는 방향 글자가 없어서 여기에 한 번 적는다 — 방울이 어디에 있고(벽 테스트 결과) 어느 쪽이 무슨 뜻인지
+  const tilt = c && c.wall ? `<p class="tilt">${level(c, true)}<span><b>${['', '골반이 중립에 가까워요', '골반이 앞으로 조금 기울었어요', '골반이 앞으로 많이 기울었어요'][c.wall]}</b>가운데가 중립 · 왼쪽은 전방경사</span></p>` : '';
+  const round = h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; };
+  const rounds = recent.slice().reverse(), used = Object.keys(REGIONS).filter(r => Math.round((wk[r] || 0) / 60) || Math.round((prev[r] || 0) / 60)); // 두 주 모두 0분인 부위는 줄을 만들지 않는다
   return `<h1 style="margin-top:14px">기록</h1>
   <section class="card"><h2>정렬 지수 추세</h2>
   ${ch.length ? `<div class="trend">${ch.map(c => { const v = SC.alignIndex(c), s = SC.checkScores(c); return `<div><b>${v}</b><span class="tri">${GKEYS.map(g => `<i class="${g}" style="height:${s[g] || 0}%"></i>`).join('')}</span><small>${md(c.date)}</small></div>`; }).join('')}</div>
-  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
-  <button class="btn ghost" data-check style="margin-top:12px">주간 체크하기</button>
+  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>
+  <h3 class="sub3">최근 체크 ${md(c.date)}${d0 != null ? `<small>처음(${md(first.date)})보다 ${idx >= d0 ? '+' : ''}${idx - d0}</small>` : ''}</h3>
+  <div class="gw sco">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div>${tilt}` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
+  <div class="ckrow"><button class="btn ghost" data-check>주간 체크하기</button>${c ? `<span>${checkDue() ? '이번 주 체크가 아직이에요' : `다음 체크 ${md(SC.shift(c.date, 7))}`}</span>` : ''}</div>
   <details class="how"><summary>정렬 지수는 어떻게 계산하나요?</summary><p>주간 체크 세 가지(벽 테스트 = 골반 정렬, 앉아서 회전 = 유연성, 골반 말고 플랭크 = 하체·코어)를 각각 좋음 90 · 보통 65 · 부족 35점으로 바꿔 평균 낸 값이에요. 자가 체크라 대략적인 추세로 봐 주세요.</p></details>
   </section>
   ${tourCard()}
@@ -946,41 +1012,46 @@ function statsView() {
     <div><b>${S.history.filter(didWork).length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
-  <section class="card"><h2>목적별 비중 · 이번 주</h2>
-  ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
-  </section>
-  <section class="card"><h2>단련 부위 · 이번 주 vs 지난주</h2>
-  <div class="bm bmb">${bodyMap(wk)}<div class="bars rg">${Object.keys(REGIONS).map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
-    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>
-  </section>
-  <section class="card"><h2>자세 점수 추세</h2>
-  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
-  </section>
   <section class="card"><h2>최근 운동</h2>
-  <div class="rounds">${S.history.slice(-6).reverse().map(h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; }).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
-  </section>
-  <section class="card"><h2>운동별 기록</h2>
-  <div class="scroll"><table class="extbl"><thead><tr><th>운동</th><th>횟수</th><th>시간</th><th>최고<br>자세</th><th>시간<br>배율</th></tr></thead>
-  <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td><td>×${S.prog[id] || 1}</td></tr>`).join('')}</tbody></table></div>
+  <div class="rounds">${rounds.slice(0, 3).map(round).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
+  ${rounds.length > 3 ? `<details class="fold2" ${stFold('more')}><summary><span class="c">더 보기</span><span class="o">접기</span></summary><div class="rounds">${rounds.slice(3).map(round).join('')}</div></details>` : ''}
   </section>
   <section class="card"><h2>최근 4주</h2>
   <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
   <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
   </section>
+  <details class="card libd std" ${stFold('det')}><summary><h2>자세한 기록</h2></summary><div class="stb">
+  <section><h3>목적별 비중 · 이번 주</h3>
+  ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
+  </section>
+  <section><h3>단련 부위 · 이번 주 vs 지난주</h3>
+  ${used.length ? `<div class="bm bmb">${bodyMap(wk)}<div class="bars rg">${used.map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
+    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>` : '<p class="note">최근 2주 기록이 없어요.</p>'}
+  </section>
+  <section><h3>자세 점수 추세</h3>
+  ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}
+  </section>
+  <section><h3>동작별 기록</h3>
+  ${perRows.length ? `<div class="scroll"><table class="extbl"><thead><tr><th>동작</th><th>횟수</th><th>시간</th><th>최고<br>자세</th></tr></thead>
+  <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 운동 기록이 없어요.</p>'}
+  </section>
+  </div></details>
   <section class="card"><h2>설정</h2>
   <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">${S.mode === 'simple' && (S.profile.ch || []).some(c => c.until > today()) ? '다음 주 월요일부터 반영해요 · 이번 주 루틴은 그대로' : '나이에 맞춘 목표 비중'}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
-  <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
   <div class="set"><span>음성 안내</span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내"></button></div>
+  <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
+  <details class="fold2 mng" ${stFold('mng', hasLost() || saveBad)}><summary>기록 관리 · 백업 · 지우기</summary>
   <div class="set"><span>오프라인 사용<small class="st">${{ ready: '준비 완료 · 인터넷 없이 카메라 코치까지 가능', partial: '앱은 준비됨 · 자세 인식 모델 받는 중', pending: '처음 열 때 저장 중', checking: '확인 중', unsupported: '이 화면에선 지원 안 됨 (설치한 앱에서 가능)' }[offlineReady]}</small></span></div>
-  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
-  <div class="set"><span>운동 시간 배율 초기화</span><button class="btn ghost" id="resetProg">초기화</button></div>
+  <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
   <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
   <div class="set"><span>바로 투어 처음부터<small class="st">코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
+  </details>
   </section>
   <p class="note">기록과 영상은 이 기기에만 남아요.</p>
   ${libSection()}`;
@@ -1059,6 +1130,7 @@ function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
   if (v.dataset.r !== r) libOpen = false; // 탭을 새로 열면 도감은 접힌 채로
+  if (v.dataset.r !== r) stOpen = {};     // 기록 탭의 접힌 줄(자세한 기록 · 더 보기 · 기록 관리)도
   let html;
   try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
   v.innerHTML = html;
@@ -1601,41 +1673,67 @@ function updBig() {
 }
 
 /* 결과 */
+// 결과 화면에 한 줄로 보이는 조용한 알림의 자리(v7.2): 홈으로 버튼 바로 위. 한 번에 한 줄만 (백업한 지 오래됐을 때의 알림이 여기에 온다)
+//   백업한 지 30일이 지났거나 그 뒤로 운동을 20번 했을 때(한 번도 안 했으면 운동 20번째부터): '백업한 지 N일 · 내보내기'. 줄 전체가 버튼이고 누르면 바로 내보낸다(SC.backupDue · exportBackup)
+const resultNote = () => { const b = SC.backupDue(S, Date.now(), didWork); return b ? `<button class="bkn" id="bkNow">${SC.backupText(b)} · <u>내보내기</u></button>` : ''; };
+// 결과의 한 문장에 적을 동작(v7.2 검토): 배율이 바뀐 동작 가운데 다음에 열릴 루틴에서 한 세트가 실제로 달라지는 것만(SC.seenChanges). 한 번만 셈해 둔다(P.result.seen)
+//   견주는 것은 방금 한 루틴(P.r)과, 이 운동을 기록에 넣은 지금 상태로 같은 시간을 골랐을 때 오늘부터 이레 뒤까지 추천될 루틴들(SC.nextRoutines)이다.
+//   난이도와 동작 구성은 운동을 시작할 때의 것으로 견준다
+function seenAdj() {
+  const R = P.result;
+  if (R.seen) return R.seen;
+  R.seen = [];
+  if (R.changes.length) try {
+    const before = { ...S.prog }; for (const [id, a] of R.changes) before[id] = a;
+    R.seen = SC.seenChanges(P.r, SC.nextRoutines({ ...S, demo: false, level: P.lv, mode: P.r.mode }, P.r.min, R.e.date), before, S.prog);
+  } catch (err) {}
+  return R.seen;
+}
+// v7.2: 첫 화면에 운동 시간 · 완료 · 연속(카메라 모드면 카메라 인정) · 바로 투어 두 줄 · 홈으로가 다 들어온다. 나머지는 그 아래 접힌 '오늘 운동 자세히'에.
+//   투어 카드 두 줄: 받은 것 / 어느 목적의 운동이 어느 능력치가 됐는지(v6.1의 약속) + 라운드 하러 가기. 운동 점수와 난이도 배율은 투어 안에서 본다
+//   체감으로 다음 루틴의 한 세트가 달라지는 동작은 배율 대신 한 문장으로(SC.adjustText, 무엇을 적을지는 위의 seenAdj). 다음 운동 일정은 홈에 있어 여기서는 뺐다. 주간 체크는 할 때가 됐을 때만
 function renderResult() {
-  const { e, f, changes, balls, coins, ups } = P.result;
+  const { e, f, balls, coins, ups } = P.result;
   const done = e.holes.filter(h => h.d < 2).length, reps = sum(e.holes.map(h => h.reps || 0));
   const got = [balls ? `공 ${balls}개` : '', coins ? `코인 ${coins}개` : ''].filter(Boolean).join(' · ');
-  const G = SC.goalSec(e), gt = sum(Object.values(G)) || 1;
-  // 운동이 투어에서 무엇이 됐는지 한 줄로: 이번 운동 점수(난이도 배율) · 그 주의 합계(주말 대회에서 겨루는 값). 능력치 칸에는 어느 목적의 운동에서 왔는지
-  const lv = SC.lvKey(e.lv), pt = Math.round(Golf.xpFor(e) * 10) / 10, wk = Math.round(Golf.weekStats(S.history, Golf.weekOf(e.date)).xp);
-  const grow = pt > 0 ? `운동 점수 +${pt}점${Golf.LVMUL[lv] !== 1 ? ` (${LEVELS[lv].name} ×${Golf.LVMUL[lv]})` : ''} · 이번 주 ${wk}점` : '';
-  const ballsNow = S.golf ? (S.golf.test ? '∞' : S.golf.balls) : balls; // 투어와 같은 표시 (테스트 모드면 ∞)
-  const nx = nextAt(S.plan, new Date());
-  $('#play').innerHTML = `<div class="in">
+  const G = SC.goalSec(e), gt = sum(Object.values(G)) || 1, lv = SC.lvKey(e.lv);
+  // 둘째 줄: 오른 능력치마다 '목적 → 능력치 +N'. 오른 것이 없거나 하나면 뒤에 '라운드 하러 가기'(오른 것이 없으면 그 앞에 지금 가진 공: 테스트 모드의 ∞는 적지 않는다)
+  const upTxt = ups.map(u => `${GOALS[STAT_FROM[u.k]]} → ${STAT_NAME[u.k]} +${u.to - u.from}`);
+  const have = !ups.length && S.golf && !S.golf.test && S.golf.balls > 0 ? `지금 공 ${S.golf.balls}개` : '';
+  const tour = [...upTxt, ...(ups.length < 2 ? [have, '라운드 하러 가기'] : [])].filter(Boolean).join(' · ');
+  const adj = SC.adjustText(seenAdj().map(([id, a, b]) => [xName(id, e.lv), a, b]));
+  const form = [f != null ? `자세 점수 ${f}점` : '', reps ? `${e.cam ? '인정된 반복' : '자동으로 센 반복'} ${reps}회` : ''].filter(Boolean).join(' · ');
+  $('#play').innerHTML = `<div class="in res">
     <h1 style="margin-top:20px">오늘 운동 끝</h1>
     <p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[lv].name} · ${e.date.replace(/-/g, '.')}</p>
     ${P.result.saved === false ? '<p class="savebad" role="alert">이 운동을 저장하지 못했어요 · 저장 공간을 확인하고, 기록 탭에서 백업을 내보내 주세요</p>' : ''}
-    <div class="tiles"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}${f != null ? `<div><b>${f}점</b>자세 점수</div>` : ''}${reps ? `<div><b>${reps}회</b>${e.cam ? '인정된 반복' : '자동 카운트'}</div>` : ''}<div><b>${streak()}일</b>연속</div></div>
-    ${P.result.learned > 0 ? `<p class="dim lrnr">새 동작 ${P.result.fresh}개를 익히느라 준비가 ${SC.durText(P.result.learned)} 길었어요 · 운동 시간에 들어 있어요</p>` : ''}
-    ${got || ups.length ? `<button class="golfcta" data-golf><span><small>바로 투어</small><b>${got ? got + ' 받음' : '능력치가 올랐어요'}</b>${ups.length ? `<span class="ups">${ups.map(u => `<i>${STAT_NAME[u.k]} ${u.from}<s>→</s>${u.to}<u>${GOALS[STAT_FROM[u.k]]}</u></i>`).join('')}</span>` : ''}${grow ? `<em class="grow">${grow}</em>` : ''}<em>지금 공 ${ballsNow}개 · 라운드 하러 가기</em></span><i aria-hidden="true">⛳</i></button>` : ''}
-    <h2>목적별로 쓴 시간</h2>
-    <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
-    <h2>오늘 단련한 부위</h2>
-    <div class="bm dark">${bodyMap(e.load)}<div><p class="lead">${topRegions(e.load, 4).join(' · ')}</p>${Object.entries(e.load).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<p class="rl"><span>${REGIONS[k]}</span><b>${mmss(v)}</b></p>`).join('')}</div></div>
-    ${changes.length ? `<h2>다음 추천에 반영돼요</h2><ul class="why dark">${changes.slice(0, 5).map(([id, a, b]) => `<li>${xName(id, e.lv)}: 시간 ×${a} → ×${b} (${b > a ? '늘림' : '줄임'})</li>`).join('')}</ul>` : ''}
+    <div class="tiles${e.cam ? ' t4' : ''}"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div><div><b>${streak()}일</b>연속</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}</div>
+    ${got || ups.length ? `<button class="golfcta" data-golf><span><b><span class="sr">바로 투어 · </span>${got ? got + ' 받음' : '능력치가 올랐어요'}</b><em>${tour}</em></span><i aria-hidden="true">⛳</i></button>` : ''}
+    ${adj ? `<p class="dim adj">${adj.replace(/한 세트를/g, '한&nbsp;세트를')}</p>` : ''}
     ${checkDue() ? `<div class="nextplan"><div><small>정렬 지수</small><b>이번 주 체크가 아직이에요</b></div><button class="btn" data-check>1분 체크</button></div>` : ''}
-    <div class="nextplan"><div><small>다음 운동</small><b>${nx ? dayLabel(nx) + ' · ' + minLabel(S.plan.min) : '아직 안 정했어요'}</b></div><button class="btn" data-plan>${nx ? '바꾸기' : '정하기'}</button></div>
-    <div class="ctrl" style="grid-template-columns:1fr"><button class="main" id="home">홈으로</button></div></div>`;
+    ${resultNote()}
+    <div class="ctrl" style="grid-template-columns:1fr"><button class="main" id="home">홈으로</button></div>
+    <details class="resd"><summary>오늘 운동 자세히</summary>
+      <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
+      <div class="bm dark">${bodyMap(e.load)}<div><p class="lead">${topRegions(e.load, 4).join(' · ') || '–'}</p>${form ? `<p class="dim">${form}</p>` : ''}</div></div>
+      ${P.result.learned > 0 ? `<p class="dim lrnr">새 동작 ${P.result.fresh}개를 익히느라 준비가 ${SC.durText(P.result.learned)} 길었어요 · 운동 시간에 들어 있어요</p>` : ''}
+    </details></div>`;
 }
 
 /* ---------- 이벤트 ---------- */
 // 다시 그린 뒤에도 키보드 초점이 그 자리에 남게: 누른 버튼이 초점을 갖고 있었으면 같은 버튼(같은 id 또는 data-*)을 다시 찾아 초점을 준다
+// (버튼만 찾는다: 루틴 시트에서는 목록의 그림(canvas[data-lv])이 난이도 칸보다 앞에 있다)
+// 시트 안에서는 누른 버튼이 화면의 같은 높이에 남게 스크롤도 맞춘다: 난이도를 바꾸면 위의 목록이 길어지거나 짧아져('새 동작 미리 익히기' 줄 · '달라진 점' 표시)
+// 방금 누른 칸과 바뀐 설명 줄이 화면 밖으로 밀려났다(v7.2 검토). 터치로 누르면 초점이 버튼에 없을 수 있으므로 초점과 따로 한다
 function keepFocus(t, redraw) {
-  const had = document.activeElement === t, key = t.id ? '#' + t.id : ['lv', 'min', 'libf'].map(k => (t.dataset[k] != null ? `[data-${k}="${t.dataset[k]}"]` : '')).join('');
+  const had = document.activeElement === t, at = ['lv', 'min', 'libf'].map(k => (t.dataset[k] != null ? `[data-${k}="${t.dataset[k]}"]` : '')).join(''), key = t.id ? '#' + t.id : at ? 'button' + at : '';
+  const sb = $('#sheetBody'), y = sb.contains(t) ? t.getBoundingClientRect().top : null;
   redraw();
-  if (!had || !key) return;
-  const el = ($('#sheet').hidden ? $('#view') : $('#sheetBody')).querySelector(key);
-  if (el) el.focus({ preventScroll: true });
+  if (!key) return;
+  const inSheet = !$('#sheet').hidden, el = (inSheet ? sb : $('#view')).querySelector(key);
+  if (!el) return;
+  if (inSheet && y != null) sb.scrollTop += el.getBoundingClientRect().top - y;
+  if (had) el.focus({ preventScroll: true });
 }
 // 다시 그리지 않는 3칸 선택(성별, 일정의 운동 길이): 고른 칸만 켜고 탭 순서도 그 칸으로
 function pickRadio(t) { for (const b of t.parentElement.children) { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; } }
@@ -1651,6 +1749,7 @@ document.addEventListener('click', async e => {
   }
   if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); figRefresh(); return; } // 안내 캐릭터도 바로 바뀐다 (펼쳐 둔 도감)
   if (d.mode) { // 동작 구성 바꾸기: 추천을 새로 짠다(홈으로 가면 바로 그 구성). 직접 골랐으니 '단순으로 바뀌었어요' 알림도 거둔다
+    if (SC.backToSimple(S, d.mode)) SC.keepUp(S, today()); // 하드에서 일반 → 단순으로 직접 돌아왔다: '일반 구성으로 넓혀 볼까요?'는 4주 동안 묻지 않는다 (v7.2. 이지 · 보통의 난이도 알림은 막지 않는다)
     S.mode = okMode(d.mode); delete S.tip; save(); recCache = null; pickRadio(t);
     const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
     if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
@@ -1672,7 +1771,7 @@ document.addEventListener('click', async e => {
   if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
   if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
-  if ('routine' in d) { routineSheet(t.classList.contains('back')); return; }
+  if ('routine' in d) { routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : ''); return; }
   if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
@@ -1699,6 +1798,14 @@ document.addEventListener('click', async e => {
     case 'warnOk': if (lost) lostSeen = true; notice = ''; renderTop(); break;
     case 'tipOk': delete S.tip; save(); route(); break;
     case 'tipFull': S.mode = 'full'; delete S.tip; save(); recCache = null; announce(`${MODES.full.name} · ${MODES.full.desc}`); route(); break; // 알림에서 바로 예전 구성으로
+    case 'upYes': { // 쉬워졌어요 → 올리기: 난이도(또는 동작 구성)를 바꾸고 그 동작들의 시간 조절을 처음으로. 초점은 바뀐 난이도 칸으로
+      const o = SC.levelUp(S, today()); if (!o) { route(); break; }
+      SC.takeUp(S, o); save(); recCache = null;
+      announce(o.kind === 'level' ? `${LEVELS[S.level].name} · ${lvDesc(S.level)}` : `${MODES[S.mode].name} · ${MODES[S.mode].desc}`); route();
+      const b = $('#view .seg.lv .on'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
+      break;
+    }
+    case 'upNo': SC.keepUp(S, today()); save(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
     case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
@@ -1737,13 +1844,14 @@ document.addEventListener('click', async e => {
     case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
     case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
     case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); say('음성 안내를 켰어요'); break;
-    case 'backupOut': {
-      if (S.demo) { t.textContent = '아직 내 기록이 없어요'; break; }
-      const ok = await saveFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date().toISOString(), data: S }), 'application/json');
-      t.textContent = ok ? '저장했어요' : '이 화면에선 저장할 수 없어요';
+    case 'backupOut': case 'bkNow': { // 설정의 '내보내기' · 결과 화면의 백업 한 줄(bkNow: 내보내고 나면 그 줄은 결과만 알리고 더 눌리지 않는다)
+      const how = await exportBackup();
+      if (!SENT[how]) break; // 공유 시트를 그냥 닫음: 그대로
+      if (t.id === 'bkNow') { const done = how === 'shared' || how === 'saved'; t.disabled = done; t.textContent = done ? '백업을 내보냈어요' : SENT[how]; }
+      else { t.textContent = SENT[how]; const el = $('#bkD'); if (el) el.textContent = bkLine(); }
       break;
     }
-    case 'resetProg': S.prog = {}; save(); t.textContent = '초기화했어요'; break;
+    case 'resetProg': S.prog = {}; save(); t.textContent = '되돌렸어요'; break;
     // 운동 기록 지우기: 운동·주간 체크 기록과 시간 배율만. 설정과 바로 투어(쌓은 능력치·코인·클럽)는 그대로 둔다 (V6 3.1 '기록이 지워져도 유지')
     case 'wipe':
       if (t.dataset.sure) { S = Object.assign(fresh(), keepPrefs()); save(); recCache = null; route(); }
@@ -1761,8 +1869,8 @@ document.addEventListener('click', async e => {
       break;
     case 'lostOut': {
       let raw = null; try { raw = localStorage.getItem(LOST_KEY); } catch (e) {}
-      const ok = raw != null && await saveFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
-      t.textContent = ok ? '저장했어요' : '이 화면에선 저장할 수 없어요';
+      const how = raw == null ? 'fail' : await sendFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
+      if (SENT[how]) t.textContent = SENT[how];
       break;
     }
     case 'lostDel':
@@ -1792,6 +1900,7 @@ async function importBackup(file, input) {
     if (!m.profile.gender) m.profile.gender = prev.profile.gender; // 백업에 캐릭터가 없으면 지금 것
     SC.importMode(m, d, prev); // 동작 구성이 없는 옛 백업: 지금 고른 구성 그대로. 알림은 결과가 단순일 때만(처음 쓰는 기기라면 단순으로 바뀌었다고 알린다)
     m.demo = false; delete m.draft;
+    m.bk = Date.now(); // 불러온 파일이 곧 오늘의 백업이다 (결과 화면의 '백업한 지 N일'은 오늘부터 센다)
     S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
     try { homeView(); statsView(); } finally { dry = false; }
     save(); route();
@@ -1808,6 +1917,16 @@ document.addEventListener('toggle', e => {
   libFill();
   if (!libOpen) figFree();
 }, true);
+// 루틴 시트의 접힌 줄(난이도 · 카메라 코치 / 이렇게 짠 이유)을 펼쳤는지 기억해 둔다: 시트 안에서 다시 그려도 펼친 그대로 (routineSheet)
+// 방금 펼친 줄이면(펼친 채로 다시 그려진 것이 아니면) 안쪽이 다 보이게 올린다: 시트 아래에 붙어 있는 시작 버튼에 가리지 않게(style.css의 .sheet scroll-padding-bottom)
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d || !d.dataset || !d.dataset.sh) return;
+  const now = d.open && !shOpen[d.dataset.sh];
+  shOpen[d.dataset.sh] = d.open;
+  if (now) try { d.scrollIntoView({ block: 'nearest' }); } catch (err) {}
+}, true);
+// 기록 탭의 접힌 줄도 같다: 같은 탭 안에서 다시 그릴 때 펼친 그대로 (statsView)
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.st) stOpen[d.dataset.st] = d.open; }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   // 3칸 선택은 화살표로 옮기고, 옮기면 바로 선택된다 (라디오 버튼과 같은 조작)
@@ -1853,7 +1972,9 @@ window.addEventListener('storage', e => {
   if ((P && P.phase !== 'done') || (tourOpen() && !document.hidden)) { extPending = true; return; }
   if (tourOpen()) try { Golf.close(); } catch (err) {} // 뒤에 떠 있는 탭의 투어는 닫는다 (옛 상태로 이어 치지 않게)
   pullExt();
-  if (!P) route();
+  // 그쪽 저장을 받아 다시 그릴 때는 저장하지 않는다(v7.2 재검토): 기록 탭은 그리면서 투어를 맞추고 저장하는데(tourCard → Golf.summary), 두 탭의 저장 글자가 조금이라도 다르면
+  // (옛 버전 탭은 새 항목 bk · up을 모른다) 서로의 저장에 답해 끝없이 다시 쓰고 다시 그렸다. 받은 것은 이미 저장돼 있고, 이 탭에서 달라진 것은 다음에 무언가 누를 때 저장된다
+  if (!P) { dry = true; try { route(); } finally { dry = false; } }
 });
 
 /* ---------- 시작 ---------- */
