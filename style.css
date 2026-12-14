@@ -1001,3 +1001,11 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 /* 세트가 서 있는 동안: 지금 할 일을 안내 줄에 크게 띄운다 (작은 화면에서는 두 줄) */
 .fb.big{z-index:5}
 .fb.big.stk{padding:8px 12px}
+/* 설정의 '목소리' 줄 (v7.3): 이름과 '들어 보기'가 한 줄, 그 아래에 선택 칸이 줄 전체, 그 아래에 설명 (320px에서도 '자동 · 기기 기본 목소리'가 잘리지 않게. 긴 이름은 말줄임) */
+.set.vox{flex-wrap:wrap;row-gap:10px}
+.set.vox label{flex:1 1 0}
+.set.vox small.st{flex:1 0 100%;margin-top:0}
+.selw{position:relative;flex:1 0 100%;display:flex}
+.selw::after{content:"";position:absolute;right:16px;top:50%;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+#voxSel{flex:1;min-width:0;width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:12px;min-height:46px;padding:8px 36px 8px 12px;-webkit-appearance:none;appearance:none;text-overflow:ellipsis;cursor:pointer}
+#voxSel:focus-visible{outline:3px solid var(--blue);outline-offset:2px}

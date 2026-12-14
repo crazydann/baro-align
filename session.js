@@ -972,14 +972,23 @@
   // 운동 하나를 마쳤을 때의 말. name 다음 운동의 이름(없으면 마지막 운동이었다), view 카메라 모드일 때만: 다음 운동에서 어느 쪽을 보일지('옆모습')
   const nextSay = (name, view) => `수고했어요. ${name ? `다음은 ${name}${view ? `, ${view}이에요` : ''}` : '마지막 운동이었어요'}. 힘들었으면 화면에서 골라 주세요`;
 
-  /* ---------- 소리로 세기 (v7.1) ----------
+  /* ---------- 소리로 세기 (v7.1 · 거꾸로 세기는 v7.3) ----------
    * 화면을 보지 않고도 따라 할 수 있게, 세트 동안 말할 것을 시간표로 만든다. 시간표는 세트 시계(ms) 위에 놓인다: 안내 그림 · 템포 칩과 같은 시계(app.js의 P.at → cycle)라
    * 소리 · 칩 · 그림이 어긋나지 않고, 시계가 서면(일시정지 · 단계별 보기 · 카메라가 인정하지 않는 동안) 세기도 서 있다가 그 자리에서 이어진다. 말하기(우선순위 · 버리기)는 app.js의 Voice.
-   * 템포가 있는 운동(이지는 그림의 박자 그대로): 구간이 바뀔 때 그 이름(템포 칩과 같은 이름: 올리기 · 멈춤 · 내리기)을 말하고, 그 구간의 1초마다 '둘, 셋, 넷…'을 센다 → 3초 구간은 "내리기, 둘, 셋"
-   *   0.6초보다 짧은 구간은 말하지 않고(NAME), 세는 말은 그 뒤로 구간이 0.4초 넘게 남을 때만(KEEP)
-   *   세트의 어디인지: 반복을 시작하는 말에 차례를 붙인다 — "두 번째, 올리기" … "마지막, 올리기". 첫 반복은 세트를 여는 "시작"이 대신한다("시작, 올리기").
-   *     세는 말이 '둘, 셋…'이라 차례를 '둘, 올리기'로 부르면 "내리기, 둘, 셋, 넷, 올리기"처럼 앞 구간을 더 센 것으로 들린다 → 차례는 '번째'로 부른다
-   *     차례는 그것을 말하는 시간만큼 앞에서(0.8~1.2초) 말하기 시작한다: 구간 이름('올리기')이 구간이 바뀌는 때에 들리게. 그 자리와 겹치는 세는 말은 하지 않는다
+   * 템포가 있는 운동(이지는 그림의 박자 그대로): 구간이 바뀔 때 그 이름(템포 칩과 같은 이름: 올리기 · 멈춤 · 내리기)과 그 구간이 몇 초인지를 한마디로 말하고, 1초마다 남은 초를 거꾸로 센다
+   *   → 3초 구간은 "내리기 삼 · 이 · 일", 2초 구간은 "올리기 이 · 일", 1초 남짓한 구간은 이름만("올리기").
+   *   v7.1은 이름 뒤에 '둘, 셋'으로 올려 세었다: 구간이 끝나야 몇 초짜리인지 알 수 있었다(써 본 사람의 말) → v7.3부터 몇 초인지를 먼저 말하고 줄여 센다.
+   *   수는 준비의 '삼, 이, 일' · 버티기의 '오, 사, 삼, 이, 일'과 같은 말(일 · 이 · 삼)이다 → 세트에서 듣는 수는 모두 '남은 초'이고, 하나 · 둘은 몇 번째인지(두 번째 · 한 번)에만 쓴다.
+   *   이름과 수 사이는 CUE.JOIN 하나로 잇는다('올리기 이'). 구간 이름이 거의 다 '기'로 끝나 '올리기 이'가 붙어 들리면 이것만 쉼표로 바꾼다(수와 그 뒤의 말은 그대로)
+   *   몇 초로 세는가(cueN): 그 구간에 놓이는 말의 수 — 이름이 하나, 그 뒤 1초마다 하나씩. 0.6초보다 짧은 구간은 말하지 않고(NAME), 세는 말은 그 뒤로 구간이 0.4초 넘게 남을 때만(KEEP)
+   *     → 2.3초 구간은 '이 · 일', 1.5초 구간도 '이 · 일'(마지막 '일' 뒤로 0.5초). 템포 칩도 같은 수를 같은 순간에 보여 준다(chipCount)
+   *     세트의 끝이 자르는 구간은 세트에 남는 시간을 그 구간의 길이로 본다(90/90 전환의 마지막 멈춤: 0.5초 남았으면 "멈춤"만, 1.75초 남았으면 "멈춤 이 · 일")
+   *   말하는 수는 언제나 그 순간의 남은 초다(cueLeft). 이름을 늦게 말하게 되면(여는 말이 길다 · 멈췄다 이어 간다 · 안내에 가렸다) 그 수가 들릴 때의 남은 초를 말하고(cueNow),
+   *     이미 들려준 수는 되풀이하지 않는다(app.js cueFrame) → '내려가기 이' 뒤에 '이'가 또 오거나, 1초밖에 안 남았는데 '삼'을 듣는 일이 없다
+   *     시간표의 이름도 앞말이나 안내 뒤에서 0.7초까지 기다렸다 말하게 된다 → 글자는 실제로 말하게 된 때에 정한다(cueSay: 0.7초 늦게 나오는 "내리기 삼"은 "내리기 이"가 된다)
+   *   세트의 어디인지: 반복을 시작하는 말에 차례를 붙인다 — "두 번째, 올리기 이" … "마지막, 올리기 이". 첫 반복은 세트를 여는 "시작"이 대신한다("시작, 올리기 이").
+   *     차례를 '둘, 올리기'로 부르면 수가 두 가지 뜻으로 들린다 → 차례는 '번째'로 부른다
+   *     차례는 그것을 말하는 시간만큼 앞에서(0.8~1.2초) 말하기 시작한다: 구간 이름('올리기')이 구간이 바뀌는 때에 들리게(수는 이름에 이어서). 그 자리와 겹치는 세는 말은 하지 않는다
    *     부르는 반복은 목표 횟수(SC.repsIn: 화면 글의 'N회')까지이고 "마지막"은 그 N번째에 붙는다. 세트 시간이 남아 그림이 한 번 더 가기 시작해도 그 반복은 부르지 않는다:
    *     끝까지 마칠 수 없는 반복이고(마칠 수 있으면 목표가 N+1이다), 화면이 'N회'라고 하는데 소리가 하나 더 세면 어긋난다 → '마지막'을 마친 뒤 남는 몇 초는 조용히 쉰다.
    *     그 마지막 반복이 끝나는 순간(cueFin)에 "여기까지"라고 알려 준다(세트가 2초 넘게 남았을 때: TAIL). 듣기만 하는 사람이 한 번 더 가야 하는지 몰라 머뭇거리지 않게 —
@@ -988,13 +997,12 @@
    * 버티기(템포가 없는 운동. 움직이며 버티는 변형 둘도): 시작할 때 "삼십 초 버티기", 남은 시간이 10초 단위일 때 "이십 초" · "십 초", 마지막 5초는 "오, 사, 삼, 이, 일". 10초 이하의 짧은 버티기는 마지막 5초만
    * 세트 앞뒤: 준비 · 반대쪽 준비 · 휴식의 마지막 3초는 "삼, 이, 일"(cueTick), 세트는 "시작"으로 연다(시간표의 첫 말, open. 운동 소개가 아직 읽히는 중이면 끝나기를 기다렸다가: cueOpenAt)
    * 말은 모두 한글로 적는다(숫자로 적으면 읽는 법이 기기마다 다르다) */
-  const CUE = { NAME: 600, KEEP: 400, MERGE: 700, LATE: 300, NLATE: 700, MARK: 4, RATE: 1.1, INTRO: 10, RATEW: 4, ALONE: 1000, TAIL: 2000, FIN: '여기까지' };
+  const CUE = { NAME: 600, KEEP: 400, MERGE: 700, LATE: 300, NLATE: 700, MARK: 4, RATE: 1.1, INTRO: 10, RATEW: 4, ALONE: 1000, TAIL: 2000, FIN: '여기까지', JOIN: ' ' };
   const N1 = ['', '하나', '둘', '셋', '넷', '다섯', '여섯', '일곱', '여덟', '아홉'], N10 = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔'];
   const C1 = ['', '한', '두', '세', '네'], S1 = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
   const in99 = n => Number.isInteger(n) && n >= 1 && n <= 99;
-  const numKo = n => (in99(n) ? N10[Math.floor(n / 10)] + N1[n % 10] : ''); // 세는 말: 하나 · 둘 · … · 열하나 · 스물둘
   const cntKo = n => (!in99(n) ? '' : n === 20 ? '스무' : N10[Math.floor(n / 10)] + (C1[n % 10] || N1[n % 10])); // '번' 앞의 꼴: 한 · 두 · 세 · 네 · 다섯 · … · 열한 · 스무
-  const sinoKo = n => (in99(n) ? (n >= 20 ? S1[Math.floor(n / 10)] : '') + (n >= 10 ? '십' : '') + S1[n % 10] : ''); // 초: 오 · 십 · 십오 · 삼십 · 사십오
+  const sinoKo = n => (in99(n) ? (n >= 20 ? S1[Math.floor(n / 10)] : '') + (n >= 10 ? '십' : '') + S1[n % 10] : ''); // 초(남은 초를 세는 말도): 일 · 이 · 삼 · 오 · 십 · 십오 · 삼십 · 사십오
   const ordKo = n => (in99(n) ? (n === 1 ? '첫' : cntKo(n)) + ' 번째' : ''); // 차례: 두 번째 · 세 번째
   const repWord = n => (in99(n) ? cntKo(n) + ' 번' : ''); // 카메라가 인정한 횟수: 한 번 · 두 번
   // 안내로 말할 글을 한글로 옮긴다: 숫자 · 영문 · 기호는 기기의 목소리마다 읽는 법이 달라서('90/90' · '2~3m' · '(월싯)' · '·') 말하기 전에 모두 한글로 적는다. 화면의 글은 그대로 둔다.
@@ -1023,7 +1031,8 @@
     return x && x.tp && x.mv ? { tp: x.tp, mv: x.mv, per: x.per === 2 ? 2 : 1, sec, n: SC.repsIn(id, lv, sec) || 1, metro: !!metro } : { tp: null, sec };
   }
   // 세트 시계가 from을 지나 to에 닿는 사이(from < at ≤ to, ms)에 말할 것들 (시각 순서)
-  //   → [{ at, text, open 세트를 여는 말(안내처럼 꼭 말한다), of 그 말이 속한 구간이 시작되는 시각(to 끝나는 시각), name 그 구간 이름, go 반복을 시작하는 말, r 몇 번째 반복, lead 차례를 말하는 시간, count 세는 말의 수, rest 시작 자세의 '멈춤' }]
+  //   → [{ at, text, open 세트를 여는 말(안내처럼 꼭 말한다), of 그 말이 속한 구간이 시작되는 시각(to 끝나는 시각), name 그 구간 이름, n 그 구간을 몇 초로 세는가(cueN),
+  //        num 이름과 함께 말하는 수(이름만 말하면 1), count 세는 말이 말하는 수(둘 다 그 순간의 남은 초), go 반복을 시작하는 말, r 몇 번째 반복, lead 차례를 말하는 시간, rest 시작 자세의 '멈춤' }]
   function cueWords(o, from, to) {
     if (!o || !(to > from) || !(o.sec > 0)) return [];
     const out = o.tp ? tempoCue(o, from, to) : holdCue(o);
@@ -1035,6 +1044,15 @@
     for (let j = Math.min(5, sec - 1); j >= 1; j--) out.push({ at: (sec - j) * 1000, text: S1[j] });
     return out;
   }
+  // 구간의 길이(ms) → 그 구간을 몇 초로 세는가: 그 구간에 놓이는 말의 수(이름 하나 + 그 뒤 1초마다 하나씩, 뒤로 구간이 KEEP보다 적게 남는 초는 빼고). 3초 → 3, 2.3초 → 2, 1.5초 → 2, 1.3초 → 1(이름만)
+  const cueN = dur => { let n = 1; while (dur - n * 1000 >= CUE.KEEP) n++; return n; };
+  // 구간 이름과 남은 초를 한마디로: '내리기 삼'. 1초 남짓이면 이름만
+  const cueName = (name, k) => (k >= 2 ? name + CUE.JOIN + sinoKo(k) : name);
+  // 구간(의 말 ph: { of, n })에서 세트 시계 at에 남은 초: n에서 시작해 1초가 지날 때마다 하나씩 줄어 1까지. 그 순간 템포 칩이 보여 주는 수와 같다(chipCount)
+  const cueLeft = (ph, at) => Math.max(1, (ph.n || 1) - Math.max(0, Math.floor((at - ph.of) / 1000 + 1e-6)));
+  // 그 구간의 이름을 세트 시계 at에 말하기 시작하면 함께 말할 수: 이름(과 이음말)을 다 말하고 수가 들릴 때의 남은 초.
+  // 제때(구간이 시작될 때) 말하는 이름은 n 그대로다(이름은 길어야 0.83초). 늦게 말하는 이름은 그만큼 줄어든 수를 말한다 → 들리는 수가 그때의 남은 초보다 크지 않다
+  const cueNow = (ph, at, pre = '') => cueLeft(ph, at + sayMs(pre + ph.name + CUE.JOIN, CUE.RATE));
   function tempoCue(o, from, to) {
     const [a, b, c, d] = o.tp.map(v => v * 1000), T = a + b + c + d, L = d * 0.75, per = o.per === 2 ? 2 : 1, end = o.metro ? Infinity : o.sec * 1000;
     // 부를 마지막 반복: 목표 횟수(화면 글의 'N회'). 세트 시간이 남아 그림이 한 번 더 가기 시작해도 그 반복은 부르지 않는다(위 설명)
@@ -1051,15 +1069,28 @@
       for (let i = 0; i < 4; i++) {
         const [at, dur, name, r, go, long] = ph[i];
         if (r > m) continue; // 부르지 않는 반복(세트 끝의 자투리)
+        // 이 구간의 말: 이름과 몇 초인지를 한마디로("내리기 삼"), 그 뒤 1초마다 남은 초("이" · "일"). said = 이름과 함께 말한 수(그 수와 그보다 큰 수는 다시 세지 않는다. 이름만 말했어도 '일'은 센다)
+        // 세트의 끝이 자르는 구간(좌우로 넘기는 동작의 마지막 '멈춤')은 세트에 남는 만큼만 센다: 2초 멈춤이 0.5초 만에 끝나는데 "멈춤 이"라고 하지 않는다(v7.1처럼 "멈춤"만). 템포 칩도 같다(app.js updTempo)
+        const n = cueN(Math.min(dur, end - at)), till = at + dur;
+        let said = n;
         if (go && r === 1) { // 첫 반복: 세트를 여는 말이 대신한다. 금방(0.7초 안에) 시작하면 한마디로
-          if (at < CUE.MERGE) Object.assign(out[0], { text: '시작, ' + name, go: true, name, r, of: at, to: at + dur }); else put({ at, text: name, go: true, name, r, of: at, to: at + dur });
-        } else if (go && !o.metro) { // 차례를 붙인다. 차례를 말하는 시간(lead)만큼 앞에서 시작해 구간 이름이 구간이 바뀌는 때에 들리게 한다.
-          // 그 자리와 0.1초 넘게 겹치는 세는 말과 시작 자세의 '멈춤'은 하지 않는다(차례와 이름이 밀리거나 버려지지 않게). 앞의 구간 이름이 아직 끝나지 않았으면 끝난 뒤에
+          // 여는 말은 '시작, '을 먼저 말하느라 수가 늦게(1.0~1.3초 뒤) 들린다: 수는 그때의 남은 초로 말한다(cueNow). 구간이 이미 1초 넘게 갔을 때만 하나 줄고(쉬는 시간 없이 시작하는 긴 이름:
+          // '시작, 내려가기 이 · 일'), 그렇게 미리 말한 수는 아래에서 다시 세지 않는다 → 여는 말 바로 뒤의 수가 여는 말에 밀려 버려지는 일이 없다
+          if (at < CUE.MERGE) { said = cueNow({ name, n, of: at }, 0, '시작, '); Object.assign(out[0], { text: '시작, ' + cueName(name, said), go: true, r, name, n, of: at, to: till, num: said }); }
+          else put({ at, text: cueName(name, n), go: true, r, name, n, of: at, to: till, num: n });
+        } else if (go && !o.metro) { // 차례를 붙인다. 차례를 말하는 시간(lead)만큼 앞에서 시작해 구간 이름이 구간이 바뀌는 때에 들리게 한다(수는 이름에 이어서).
+          // 그 자리와 0.1초 넘게 겹치는 세는 말과 시작 자세의 '멈춤'은 하지 않는다(차례와 이름이 밀리거나 버려지지 않게). 앞의 구간 이름이 아직 끝나지 않았으면 끝난 뒤에.
+          // 빼는 순서는 수부터다: 세는 말 → 그래도 겹치면 앞 구간 이름에 붙인 수('올라오기 이' → '올라오기': 이름은 남는다) → 시작 자세의 '멈춤'. 수를 붙여 말이 길어졌다고 다음 이름이 박자에서 더 밀리지 않는다
           const label = r === m ? '마지막' : ordKo(r), lead = sayMs(label + ',', CUE.RATE), free = () => prev.at + sayMs(prev.text, CUE.RATE) + 60;
-          while ((prev.count || prev.rest) && free() > at - lead + 100) { out.pop(); prev = out[out.length - 1]; } // 0.1초까지는 차례를 그만큼 늦춘다
-          put({ at: Math.min(at, Math.max(at - lead, free())), text: label + ', ' + name, go: true, name, r, lead, of: at, to: at + dur });
-        } else if (go || long) put({ at, text: name, name, r, of: at, to: at + dur, ...(go ? { go: true } : {}), ...(i === 3 ? { rest: true } : {}) });
-        for (let j = 1; (go || long) && dur - j * 1000 >= CUE.KEEP; j++) put({ at: at + j * 1000, text: numKo(j + 1), count: j + 1, name, of: at, to: at + dur });
+          while (free() > at - lead + 100) { // 0.1초까지는 차례를 그만큼 늦춘다
+            if (prev.count) { out.pop(); prev = out[out.length - 1]; }
+            else if (!prev.open && prev.num > 1) { prev.text = prev.text.slice(0, prev.text.length - cueName(prev.name, prev.num).length) + prev.name; prev.num = 1; }
+            else if (prev.rest) { out.pop(); prev = out[out.length - 1]; }
+            else break;
+          }
+          put({ at: Math.min(at, Math.max(at - lead, free())), text: label + ', ' + cueName(name, n), go: true, r, lead, name, n, of: at, to: till, num: n });
+        } else if (go || long) put({ at, text: cueName(name, n), r, name, n, of: at, to: till, num: n, ...(go ? { go: true } : {}), ...(i === 3 ? { rest: true } : {}) });
+        for (let j = 1; (go || long) && j < n; j++) if (n - j < Math.max(2, said)) put({ at: at + j * 1000, text: sinoKo(n - j), count: n - j, name, n, of: at, to: till });
       }
     }
     // 부르는 마지막 반복이 끝나는 자리(cueFin)부터는 구간을 부르지 않는다(그 반복 뒤 시작 자세의 '멈춤'도). 세트가 2초 넘게 남았으면 그 자리에서 "여기까지"
@@ -1076,31 +1107,45 @@
     const [a, b, c, d] = o.tp.map(v => v * 1000), T = a + b + c + d, L = d * 0.75, m = Math.max(1, o.n || 1);
     return o.per === 2 ? Math.floor((m - 1) / 2) * T + L + a + b + (m % 2 ? 0 : c + d) : (m - 1) * T + L + a + b + c;
   }
-  // 세트 시계 at에 말하고 있을(차례를 붙인 말은 곧 시작할) 구간의 말 { of, to, name } — 없으면 null.
+  // 세트 시계 at에 말하고 있을(차례를 붙인 말은 곧 시작할) 구간의 말 { of, to, name, n } — 없으면 null.
   // 세는 말을 그 자리부터 다시 시작할 때 쓴다(app.js의 gateUndo): 그 구간의 이름을 아직 들려주지 않은 것으로 두면 다시 움직일 때 이름부터 들린다(cueCatch · cueText)
   const cuePh = (o, at) => (o && o.tp ? cueWords(o, -1, Math.max(0, at)).filter(w => w.of != null && !w.count).pop() || null : null);
-  // 세트를 여는 말을 실제로 말하게 된 때(세트 시계 at)의 말 → { text, of 이름을 들려준 구간(없으면 null), name }
+  // 세트를 여는 말을 실제로 말하게 된 때(세트 시계 at)의 말 → { text, of 이름을 들려준 구간(없으면 null), to, name, n, num 이름과 함께 말한 수 }
   //   여는 말은 읽고 있는 운동 소개를 끊지 않고 그것이 끝나기를 기다렸다 말한다(app.js) → 세트가 시작되고 조금 지나서 말하게 될 수 있다:
-  //   제때(0.3초 안)면 시간표의 첫 말 그대로('시작, 올리기'). 늦었으면 '시작' 뒤에 지금 구간의 이름을 붙이고(그 구간이 0.8초 넘게 남았을 때), 아니면 '시작'만 하고 다음 구간 이름을 기다린다
-  //   버티기는 3초까지는 그대로('시작, 삼십 초 버티기'), 더 늦으면 '시작'만
+  //   제때(0.3초 안)면 시간표의 첫 말의 구간 그대로('시작, 올리기 이'). 늦었으면 '시작' 뒤에 지금 구간의 이름을 붙이고(그 구간이 0.8초 넘게 남았을 때), 아니면 '시작'만 하고 다음 구간 이름을 기다린다.
+  //   이름에 붙이는 수는 어느 쪽이든 그 수가 들릴 때의 남은 초다(cueNow. 1초 남짓이면 이름만): '바로 시작'으로 소개를 끊고 0.25초 늦게 나오는 여는 말은 2초 구간에서 '시작, 올리기'라고 하고
+  //   곧이어 제 자리의 '일'이 온다(수가 들릴 때는 1초 남짓 남았다). 버티기는 3초까지는 그대로('시작, 삼십 초 버티기'), 더 늦으면 '시작'만
   function cueOpenAt(o, at) {
-    const w0 = cueWords(o, -1, 0)[0];
+    const w0 = cueWords(o, -1, 0)[0], ph = (w, num) => ({ of: w.of, to: w.to, name: w.name, n: w.n, num });
     if (!w0) return { text: '', of: null };
-    if (!(at > CUE.LATE)) return { text: w0.text, of: w0.of == null ? null : w0.of, name: w0.name };
     if (!o.tp) return { text: at <= 3000 ? w0.text : '시작', of: null };
-    const cur = [w0, ...cueWords(o, 0, at + 2000)].filter(w => w.of != null && !w.count && w.of <= at).pop();
-    return cur && cur.to - at >= 800 ? { text: '시작, ' + cur.name, of: cur.of, name: cur.name } : { text: '시작', of: null };
+    const cur = at > CUE.LATE ? [w0, ...cueWords(o, 0, at + 2000)].filter(w => w.of != null && !w.count && w.of <= at).pop() : w0.of == null ? null : w0;
+    if (!(cur && (cur.to - at >= 800 || !(at > CUE.LATE)))) return { text: '시작', of: null };
+    const num = cueNow(cur, Math.max(0, at), '시작, ');
+    return { text: '시작, ' + cueName(cur.name, num), ...ph(cur, num) };
   }
   // 그 말을 지금 어떻게 말할까. heard = 이름을 들려준 마지막 구간(그 구간이 시작되는 시각 of. 없으면 null)
-  //   세는 말인데 그 구간의 이름을 아직 들려주지 못했으면(안내가 말하는 중이라 버려졌다 · 멈췄다가 이어 간다) 수 대신 구간 이름을 말한다:
-  //   "두 번 남았어요 … 둘, 멈춤"이 아니라 "두 번 남았어요 … 올리기, 멈춤" — 듣기만 하는 사람이 지금 어느 구간인지 놓치지 않게
-  const cueText = (w, heard) => (w && w.count && w.name && heard !== w.of ? w.name : w ? w.text : '');
-  // 따라잡기: 지금 구간(ph = 그 구간의 말: { of, name })의 이름을 아직 들려주지 못했으면, 말할 수 있게 되자마자(안내가 끝남 · 멈췄다가 이어 감) 들려줄 이름 → 이름 또는 ''
+  //   세는 말인데 그 구간의 이름을 아직 들려주지 못했으면(안내가 말하는 중이라 버려졌다 · 멈췄다가 이어 간다) 수만 말하지 않고 구간 이름과 함께 말한다(1초 남았으면 이름만):
+  //   "두 번 남았어요 … 일, 멈춤 이"가 아니라 "두 번 남았어요 … 올리기, 멈춤 이" — 듣기만 하는 사람이 지금 어느 구간인지 놓치지 않게
+  const cueText = (w, heard) => (w && w.count && w.name && heard !== w.of ? cueName(w.name, w.count) : w ? w.text : '');
+  // 따라잡기: 지금 구간(ph = 그 구간의 말: { of, to, name, n })의 이름을 아직 들려주지 못했으면, 말할 수 있게 되자마자(안내가 끝남 · 멈췄다가 이어 감) 들려줄 말 → 이름과 그때의 남은 초('내리기 이'. 1초 남짓이면 이름만) 또는 ''
   //   at 세트 시계, next 다음 구간 이름을 말할 시각(없으면 null). 구간이 아직 시작되지 않았거나, 다음 이름까지 1초가 안 남았거나, 그 구간이 0.8초도 안 남았으면(이미 끝난 구간의 이름을 말하게 된다) 그냥 기다린다
-  const cueCatch = (ph, heard, at, next) => (ph && ph.name && ph.of != null && heard !== ph.of && at >= ph.of && (next == null || next - at >= 1000) && (ph.to == null || ph.to - at >= 800) ? ph.name : '');
-  // 템포 칩의 수: 구간에서 el초 지났고 구간의 길이가 len초일 때 보여 줄 수(1부터). 목소리가 세는 것과 같다: 1초가 지날 때마다 하나씩 오르되,
-  // 목소리가 세지 않는 자리(그 뒤로 구간이 KEEP보다 적게 남는 초)에서는 오르지 않는다 → 3초 구간은 1 · 2 · 3, 2.3초 구간은 1 · 2
-  const chipCount = (el, len) => Math.max(0, Math.min(Math.floor(el + 1e-6), Math.floor(len - CUE.KEEP / 1000 + 1e-6))) + 1;
+  const cueCatch = (ph, heard, at, next) => (ph && ph.name && ph.of != null && heard !== ph.of && at >= ph.of && (next == null || next - at >= 1000) && (ph.to == null || ph.to - at >= 800) ? cueName(ph.name, cueNow(ph, at)) : '');
+  // 시간표의 말 w를 실제로 말하게 된 때(세트 시계 at)의 글자와 그 말이 들려주는 수 → { text, num }. 말하지 않을 것이면 text가 ''. heard = 이름을 들려준 마지막 구간, next = 다음 구간 이름을 말할 시각(없으면 null)
+  //   구간 이름은 앞말이나 안내 뒤에서 0.7초(NLATE)까지 기다렸다 말한다(app.js Voice.count). 시간표의 글자 그대로 말하면 늦게 나온 "내리기 삼"의 '삼'이 2초 남았을 때 들린다(검토)
+  //   → 이름에 붙이는 수는 말하게 된 그때 정한다: 시간표의 수(num)와 그 수가 들릴 때의 남은 초(cueNow) 가운데 작은 것. 제때 말하면 시간표의 글자 그대로다(이름은 길어야 0.83초: 수는 첫 1초 안에 들린다). 이름은 늦어도 버리지 않는다
+  //   수만 말할 자리의 말(count): 그 구간의 이름을 들려준 뒤면 수만. 못 들려줬으면 이름과 함께(cueText) — 그 수도 그때의 남은 초이고, 수가 기다려 주는 시간(LATE)을 넘겨 말하게 됐으면 따라잡기와 같은 규칙이다
+  //     (cueCatch: 그 구간이 0.8초도 안 남았거나 다음 이름이 1초 안이면 말하지 않는다 — 끝나 가는 구간의 이름이 뒤늦게 나와 다음 이름을 밀어내지 않게)
+  function cueSay(w, heard, at, next) {
+    if (!w) return { text: '', num: 0 };
+    if (w.of == null || !w.name || (w.count && heard === w.of)) return { text: w.text, num: w.count || 0 };
+    if (w.count) { const text = at - w.at > CUE.LATE ? cueCatch(w, heard, at, next) : cueName(w.name, cueNow(w, at)); return { text, num: text ? cueNow(w, at) : 0 }; }
+    const pre = w.text.slice(0, w.text.indexOf(w.name)), num = Math.min(w.num || 1, cueNow(w, at, pre));
+    return { text: pre + cueName(w.name, num), num };
+  }
+  // 템포 칩의 수: 구간에서 el초 지났고 구간의 길이가 len초일 때 보여 줄 수 = 남은 초. 목소리가 말하는 수와 같다(cueN · cueLeft): 구간이 시작될 때 그 구간의 초에서 출발해 1초가 지날 때마다 하나씩 줄되,
+  // 목소리가 세지 않는 자리(그 뒤로 구간이 KEEP보다 적게 남는 초)는 처음부터 세지 않는다 → 3초 구간은 3 · 2 · 1, 2.3초 구간은 2 · 1, 1초 남짓한 구간은 1. 세트의 끝이 자르는 구간은 len에 세트에 남는 시간을 준다(app.js updTempo)
+  const chipCount = (el, len) => { const n = Math.max(0, Math.floor(len - CUE.KEEP / 1000 + 1e-6)) + 1; return n - Math.max(0, Math.min(Math.floor(el + 1e-6), n - 1)); };
   // 준비 · 반대쪽 준비 · 휴식의 마지막 3초: 남은 시간이 left초가 된 눈금에 말할 것 → '삼' · '이' · '일' · ''
   const cueTick = (phase, left) => ((phase === 'prep' || phase === 'switch' || phase === 'rest') && left >= 1 && left <= 3 ? S1[left] : '');
   // 운동 소개가 아직 읽히는 중이면 준비의 마지막 3초를 시작하지 않고 기다린다: 소개가 끝난 뒤에 '삼, 이, 일, 시작'이 온다.
@@ -1110,20 +1155,72 @@
   // 운동 하나를 마친 뒤의 말('수고했어요. 다음은 …')이 아직 읽히는 중이면, 체감 고르기 화면의 마지막 1초에서 그 말이 끝나기를 기다렸다가 넘어간다 (다음 운동의 소개가 그 말을 끊지 않게. RATEW초까지만)
   const rateWait = ({ left, guiding, held }) => left === 1 && !!guiding && !((held || 0) >= CUE.RATEW);
   // 카메라가 이끄는 반복 세트에서 인정된 횟수('두 번')를 언제 말할까 → 'now' 지금 따로 · 'fold' 지금, 곧 말할 구간 이름과 한마디로('두 번, 올리기') · 'wait' 조금 뒤에 다시 묻는다
-  //   세는 말('둘, 셋') 사이에 끼우지 않는다: 뜻이 다른 두 가지 수가 번갈아 들리면 헷갈린다("둘 · 두 번 · 셋"). 다음에 말할 것이 세는 말이면 그 구간의 세기가 끝나기를 기다렸다가,
-  //   다음 구간 이름까지 1초(ALONE) 넘게 비어 있으면 따로 말하고, 아니면 이름 앞에 붙인다(그 말을 하는 시간 lead만큼 앞에서 시작해 이름이 구간이 바뀌는 때에 들리게)
+  //   세는 말('이, 일') 사이에 끼우지 않는다: 뜻이 다른 두 가지 수가 번갈아 들리면 헷갈린다("이 · 두 번 · 일"). 다음에 말할 것이 세는 말이면 그 구간의 세기가 끝나기를 기다렸다가,
+  //   다음 구간 이름까지 1초(ALONE) 넘게 비어 있으면 따로 말하고, 아니면 이름 앞에 붙인다('한 번, 올리기 이': 그 말을 하는 시간 lead만큼 앞에서 시작해 이름이 구간이 바뀌는 때에 들리게)
   //   next 시간표에서 다음에 말할 것({ at, count }. 없으면 null), at 세트 시계, lead 횟수를 말하는 데 걸리는 시간(ms), last 목표를 채운 마지막 횟수인가(곧 세트가 끝나니 바로 말한다)
   const repCue = ({ next, at, lead, last }) => (last || !next ? 'now' : next.count ? 'wait' : next.at - at > CUE.ALONE + lead ? 'now' : next.at - at <= lead + 50 ? 'fold' : 'wait');
   // 지금 세어도 되는가: 멈춰 있을 때(일시정지 · 단계별 보기 · 이어 가기 전의 3초) · 체감을 고를 때 · 끝난 뒤 · 새 동작을 익히는 시간에는 말하지 않는다
   const cueOn = ({ phase, paused, left }) => !paused && (phase === 'work' || ((phase === 'prep' || phase === 'switch' || phase === 'rest') && !isLearning(phase, left)));
 
+  /* ---------- 목소리 고르기 (v7.3) ----------
+   * 브라우저가 내주는 목소리 목록(speechSynthesis.getVoices())에서 무엇으로 말할지 정한다. 화면 없이 돌아가는 부분이라 여기에 둔다(tests/session.test.js). app.js의 Voice는 이 결과대로 말하기만 한다.
+   * 왜: v7.1은 목록의 첫 한국어 목소리로 말했다. 아이폰은 웹 앱에 처음부터 들어 있는 목소리만 내주고(설정에서 내려받은 목소리는 목록에 없다), iOS 16~18의 한국어 목록은
+   *   옛 방식의 합성음(Eloquence: Eddy · Flo · Grandma · Grandpa · Reed · Rocko · Sandy · Shelley)뿐이거나 그것이 맨 앞이라고 한다 → 그 기기에서는 기계음으로 말하게 된다.
+   *   평소의 한국어 목소리(Yuna)는 목록에 없을 수 있고, 목소리를 정하지 않고 언어(ko-KR)만 주면 기기가 그 목소리로 말한다고 한다.
+   *   (웹의 보고를 읽고 정한 규칙이다. 실제 아이폰에서 목록이 어떤지, 어떻게 들리는지는 확인하지 못했다)
+   * 규칙:
+   *   한국어 = lang이 ko · ko-KR · ko_KR …. 기계음(robot) = Eloquence(voiceURI에 eloquence가 있거나 괄호 앞의 이름이 위의 여덟 가지) · 장난 목소리(Zarvox 등)
+   *   자동(고른 것이 없거나 고른 것이 목록에서 사라졌다): 기계음이 아닌 한국어 목소리 가운데 기기 안의 것 먼저(인터넷이 필요한 것은 뒤) → 음질(프리미엄 > 고품질 > 보통 > compact) → 목록 순서.
+   *     그런 목소리가 하나도 없으면 null = 목소리를 정하지 않는다(언어만 ko-KR): 기기의 기본 한국어 목소리가 말한다
+   *     그럴 때 must(언어만 준 말에 기기가 응답하지 않았다 · 오류로 답했다: app.js Voice의 안전장치)이면 목록의 첫 한국어 목소리를 준다(기계음이어도: 기계음이 침묵보다 낫다)
+   *   고른 목소리(want = 저장된 S.vox)가 목록에 있으면 그대로 쓴다. 기계음이어도 그렇다(직접 고른 것이다)
+   *   열쇠(key) = voiceURI, 없으면 이름|언어. 같은 열쇠가 두 번 나오면(사파리) 처음 것만 남긴다. 저장되는 글자라 길이(VOX.MAX)와 글자를 다듬는다(태그로 읽힐 글자는 뺀다)
+   * voicePick이 돌려주는 값 { voice 말할 목소리(목록에 있던 그 객체) 또는 null, key 고른 것이 쓰이면 그 열쇠 · 자동이면 '', forced must 때문에 목록의 첫 목소리를 쓰는가,
+   *   list 설정 화면에 보여 줄 한국어 목소리 [{ key, label, robot }]: 기계음이 아닌 것 먼저 } */
+  // WAIT 언어만 주고 한 말에 아무 신호가 없으면 '기본 목소리가 응답하지 않는다'고 보는 시간(ms) / FIRST 그 화면에서 언어만 주고 처음 말을 건 뒤 이 시간(ms)이 지나기 전에는 그렇게 보지 않는다(첫 말은 목소리를 불러오느라 늦게 시작할 수 있다)
+  // FAIL 언어만 주고 한 말에 이 오류가 오면 바로 그렇게 본다(합성을 못 한다는 오류. 그 밖의 오류는 잇달아 두 번) / SAMPLE 설정의 '들어 보기'가 하는 말
+  const VOX = { MAX: 200, WAIT: 2000, FIRST: 4000, FAIL: ['synthesis-failed', 'synthesis-unavailable', 'language-unavailable', 'voice-unavailable'], SAMPLE: '올리기 삼, 이, 일. 여기까지',
+    ROBOT: ['eddy', 'flo', 'grandma', 'grandpa', 'reed', 'rocko', 'sandy', 'shelley'],
+    NOVEL: ['albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos', 'deranged', 'fred', 'good news', 'hysterical', 'jester', 'junior', 'kathy', 'organ', 'princess', 'ralph', 'superstar', 'trinoids', 'whisper', 'wobble', 'zarvox'] };
+  const txt = x => (typeof x === 'string' ? x : '');
+  const voxClean = s => txt(s).replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').slice(0, VOX.MAX);
+  const okVox = s => (typeof s === 'string' && s === voxClean(s) ? s : ''); // 저장된 선택: 모양이 틀리면 자동('')
+  const voiceKo = v => !!v && /^ko([-_]|$)/i.test(txt(v.lang));
+  const voiceBase = v => txt(v.name).split(/[(（[]/)[0].trim(); // 괄호 앞의 이름: 'Eddy (한국어(대한민국))' → 'Eddy'
+  const voiceKey = v => voxClean(txt(v.voiceURI) || txt(v.name) + '|' + txt(v.lang));
+  const voiceRobot = v => /eloquence/i.test(txt(v.voiceURI)) || VOX.ROBOT.includes(voiceBase(v).toLowerCase()) || VOX.NOVEL.includes(voiceBase(v).toLowerCase());
+  const voiceTier = v => { const s = txt(v.name) + ' ' + txt(v.voiceURI); return /premium|프리미엄/i.test(s) ? 3 : /enhanced|고품질/i.test(s) ? 2 : /compact/i.test(s) ? 0 : 1; };
+  // 목록의 한국어 목소리(목록 순서 그대로, 같은 것은 한 번만). label = 괄호 앞의 이름 + 음질 + 인터넷이 필요한 것은 '온라인'. 같은 이름이 또 나오면 번호를 붙인다
+  function voiceList(voices) {
+    const out = [], seen = new Set(), names = new Map();
+    let all = []; try { all = Array.from(voices || []); } catch (e) {}
+    for (const v of all) {
+      if (!voiceKo(v)) continue;
+      const key = voiceKey(v); if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const tier = voiceTier(v), local = v.localService !== false;
+      let label = (voiceBase(v) || txt(v.name).trim() || '한국어 목소리').slice(0, 40) + (tier === 3 ? ' · 프리미엄' : tier === 2 ? ' · 고품질' : '') + (local ? '' : ' · 온라인');
+      const n = (names.get(label) || 0) + 1; names.set(label, n); if (n > 1) label += ' ' + n;
+      out.push({ key, label, robot: voiceRobot(v), local, tier, v });
+    }
+    return out;
+  }
+  function voicePick(voices, want, must) {
+    const all = voiceList(voices), good = all.filter(x => !x.robot), mine = (want && all.find(x => x.key === want)) || null;
+    const best = good.slice().sort((a, b) => b.local - a.local || b.tier - a.tier)[0] || null; // 같으면 목록 순서(정렬은 순서를 지킨다)
+    const forced = !mine && !best && !!must && all.length > 0, use = mine || best || (forced ? all[0] : null);
+    return { voice: use ? use.v : null, key: mine ? mine.key : '', forced, list: good.concat(all.filter(x => x.robot)).map(x => ({ key: x.key, label: x.label, robot: x.robot })) };
+  }
+  Object.assign(SC, { VOX, voicePick, voiceKey, voiceRobot, okVox });
+
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
-   * 저장 상태 S = { v: 3, demo, voice, von, sound, cam, notified, min, level, mode, plan, bk, up, prog, history[], checks[], profile, golf?, draft?, tip? }
+   * 저장 상태 S = { v: 3, demo, voice, von, vox, sound, cam, notified, min, level, mode, plan, bk, up, prog, history[], checks[], profile, golf?, draft?, tip? }
    *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다)
    *   bk 마지막으로 백업을 내보내거나 불러온 때(ms) / up 난이도를 올리자는 알림에 '그대로'를 고른 날 (v7.2, 아래 '백업 알림'과 위 '쉬워지면 한 번 알리기')
    *   voice 음성 안내(소리로 세기 포함: v7.1부터 기본으로 켠다) / von 1 = 음성 안내를 기본으로 켜 준 저장본이다.
-   *     von이 없는 저장본 · 백업(v7.0까지)은 읽을 때 한 번 켜 주고 von을 적는다. 그 뒤로는 저장된 값 그대로다 → 켜 준 뒤에 끈 것은 꺼진 채로 남는다 */
+   *     von이 없는 저장본 · 백업(v7.0까지)은 읽을 때 한 번 켜 주고 von을 적는다. 그 뒤로는 저장된 값 그대로다 → 켜 준 뒤에 끈 것은 꺼진 채로 남는다
+   *   vox 고른 목소리의 열쇠(v7.3. '' = 자동: 위 '목소리 고르기'). 없던 저장본은 ''. 이 칸을 모르는 옛 버전이 저장하면 사라진다(다시 자동이 된다: von과 같다) */
   const { MINUTES, REGIONS } = SC;
   const LEGACY = { // v1 기록(코스 이름만 남아 있음)을 운동 목록으로
     pelvis: ['ppt', 'hipFlexor', 'bridge', 'deadbug', 'clamshell', 'birdDog', 'plank', 'catCow', 'child'],
@@ -1133,7 +1230,7 @@
     quick: ['hipFlexor', 'deadbug', 'address']
   };
   // 이어 가는 설정: 예시 기록에서 내 기록으로 넘어갈 때, 운동 기록을 지울 때, 저장된 예시 기록을 오늘 기준으로 다시 만들 때 모두 이 목록이다 (+ 바로 투어)
-  const PREFS = ['plan', 'min', 'level', 'mode', 'voice', 'sound', 'cam', 'profile'];
+  const PREFS = ['plan', 'min', 'level', 'mode', 'voice', 'vox', 'sound', 'cam', 'profile'];
   const prefsOf = s => { const o = {}; for (const k of PREFS) o[k] = s[k]; if (s.golf) o.golf = s.golf; return o; };
   // 추천 엔진에 넘길 것. 예시 기록(demo)은 내가 한 운동이 아니다: 빈 기록으로 짠다. 시작하면 예시가 지워지므로, 그래야 미리 본 루틴(과 미리 익힌 새 동작)이
   // 내 첫 기록의 루틴과 같고, 단순 구성에서 다음 날에도 같은 주의 같은 동작이 이어진다
@@ -1147,14 +1244,17 @@
   //   동작 구성이 없는 옛 백업은 지금 고른 구성 그대로. '단순으로 바뀌었어요' 알림은 쓰던 기기에서는 다시 띄우지 않는다(처음 쓰는 기기라면 알린다).
   //   어느 경우든 결과가 단순이 아니면 알림은 남기지 않는다 (일반으로 짠 루틴 위에 '동작 가짓수를 줄였어요'가 뜨지 않게)
   //   음성 안내: 켜 준 적이 없는 옛 백업(von 없음)에는 v7.1에서 고른 값이 없다 → 이 기기에서 지금 고른 값 그대로(껐으면 꺼진 채, 처음 쓰는 기기면 켜짐)
+  //   고른 목소리(v7.3): 그 칸이 없는 옛 백업이면 이 기기에서 지금 고른 것 그대로. 있으면 백업의 값(그 기기에 없는 목소리면 자동으로 말한다: voicePick).
+  //     칸은 있는데 모양이 틀린 값(글자가 아니다 · 너무 길다 · 쓸 수 없는 글자: 손댄 파일)도 없는 것으로 본다(검토: 숫자면 이 기기의 선택이 남고 너무 긴 글자면 자동으로 바뀌어, 같은 '틀린 값'이 달리 다뤄졌다)
   function importMode(m, d, prev) {
     if (!isMode(d && d.mode)) { m.mode = okMode(prev.mode); if (!prev.demo) delete m.tip; }
     if (m.mode !== 'simple') delete m.tip;
     if (!(d && d.von === 1)) m.voice = !!prev.voice;
+    if (!(d && typeof d.vox === 'string' && okVox(d.vox) === d.vox)) m.vox = okVox(prev.vox);
     return m;
   }
   function fresh() {
-    return { v: 3, demo: false, voice: true, von: 1, sound: true, cam: false, notified: '', min: 30, level: 'normal', mode: 'simple',
+    return { v: 3, demo: false, voice: true, von: 1, vox: '', sound: true, cam: false, notified: '', min: 30, level: 'normal', mode: 'simple',
       plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: false },
       bk: 0, up: '', // v7.2: bk 마지막으로 백업을 내보낸(또는 불러온) 때(ms, 0 = 한 번도 없음) / up 난이도를 올리자는 알림에 '그대로'를 고른 날('' = 없음)
       prog: {}, history: [], checks: [], profile: { birth: null, gender: null } };
@@ -1284,7 +1384,7 @@
       const history = m.history.map(okEntry).filter(Boolean), raw = Array.isArray(m.checks) ? m.checks : [], checks = raw.map(okCheck).filter(Boolean);
       if (m.history.length && !history.length) return null;
       // 음성 안내: 켜 준 적이 없는 저장본(von 없음)은 여기서 한 번 켠다. 켜 준 뒤로는 고른 값 그대로
-      Object.assign(s, { demo: !!m.demo, voice: d.von === 1 ? !!m.voice : true, sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
+      Object.assign(s, { demo: !!m.demo, voice: d.von === 1 ? !!m.voice : true, vox: okVox(m.vox), sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
         min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), mode: okMode(d.mode), plan: okPlan(m.plan), history, checks, profile: okProfile(m.profile) });
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
       s.bk = isNum(m.bk, 1, 1e14) ? Math.round(m.bk) : 0; s.up = okDate(m.up) ? m.up : ''; // v7.2: 백업한 때 · '그대로'를 고른 날 (모양이 틀리면 없는 것으로)
@@ -1380,7 +1480,7 @@
   Object.assign(SC, { T, TARGET, TARGETS, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, newMoves, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,
     GATE, gateKind, gate, stallCue, gateStep, setCredit, setClock, creditDue, repHintAt, hintHead, nextSay,
-    CUE, numKo, cntKo, sinoKo, ordKo, repWord, spoken, sayMs, cueOf, cueWords, cueFin, cuePh, cueOpenAt, cueText, cueCatch, cueTick, cueOn, chipCount, introWait, rateWait, repCue, introShort,
+    CUE, cntKo, sinoKo, ordKo, repWord, spoken, sayMs, cueOf, cueWords, cueFin, cuePh, cueOpenAt, cueText, cueCatch, cueSay, cueN, cueName, cueLeft, cueNow, cueTick, cueOn, chipCount, introWait, rateWait, repCue, introShort,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
     fresh, loadOf, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, okBirth, okProfile, bornAt, setBirth, okGender, okLevel, okMode });
 })();

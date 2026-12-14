@@ -87,7 +87,7 @@ function load() {
 }
 let S = load();
 const entryKey = e => Golf.entryKey(e);
-const markSynced = () => { synced = { h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice } }; };
+const markSynced = () => { synced = { h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice, vox: S.vox } }; };
 markSynced();
 // 기록을 날짜·시각 순서 자리에 끼워 넣는다 (다른 탭의 기록과 합치거나 끊긴 운동을 되살릴 때)
 function addEntry(list, e) {
@@ -96,7 +96,7 @@ function addEntry(list, e) {
 }
 const tourOpen = () => { const g = $('#golf'); return !!g && !g.hidden; };
 // 다른 탭(창)이 그 사이 저장했다: 그쪽 기록을 바탕으로, 이 탭에서 새로 생긴 운동·체크 기록만 얹는다. 설정은 방금 만진 이 탭 것.
-// 동작 구성 · 한 번 보는 알림 · 음성 안내만은 이 탭에서 마지막으로 맞춘 뒤 바꿨을 때만 이 탭 것(SC.pick3): 운동 중이던 탭이 그 사이 다른 탭에서 고른 '일반'이나 닫은 알림을 되돌리지 않게,
+// 동작 구성 · 한 번 보는 알림 · 음성 안내 · 고른 목소리만은 이 탭에서 마지막으로 맞춘 뒤 바꿨을 때만 이 탭 것(SC.pick3): 운동 중이던 탭이 그 사이 다른 탭에서 고른 '일반'이나 닫은 알림을 되돌리지 않게,
 // 그리고 음성 안내를 한 번 켜 주기만 한 탭(v7.1)이 다른 탭에서 끈 것을 되켜지 않게
 // 투어는 그쪽 것(이 탭에서 투어를 열어 두었으면 이 탭 것): 어느 쪽이든 아직 지급 안 된 운동은 다음에 한 번만 지급된다
 function mergeExt(raw) {
@@ -112,7 +112,7 @@ function mergeExt(raw) {
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
   const marks = SC.laterMarks(S, E, Date.now()); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것 (앞날로 적힌 값은 버린다)
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
-  delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode); prefs.voice = SC.pick3(synced.p.voice, S.voice, E.voice);
+  delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode); prefs.voice = SC.pick3(synced.p.voice, S.voice, E.voice); prefs.vox = SC.pick3(synced.p.vox, S.vox, E.vox);
   S = Object.assign(E, prefs, { notified: S.notified, prog: S.prog }, golf ? { golf } : {});
   if (draft) S.draft = draft; else delete S.draft;
   if (tip) S.tip = tip; else delete S.tip;
@@ -479,8 +479,8 @@ function figSvg(el, ex, t) {
   el.querySelector('.club').setAttribute('d', d.club);
   const h = el.querySelector('.head'); h.setAttribute('cx', f.H[0]); h.setAttribute('cy', f.H[1]);
 }
-// 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 그 구간의 몇 초째인지를 크게 (2~3m 떨어져서도 속도를 따라 하게).
-// 수는 목소리와 같게 올려 센다(1 · 2 · 3: '내리기, 둘, 셋'을 들을 때 칩도 내리기 1 · 2 · 3). 세트의 남은 시간은 원이 보여 준다.
+// 템포 표시(보통·하드의 반복 운동, 운동 중): 지금 구간 이름과 그 구간의 남은 초를 크게 (2~3m 떨어져서도 속도를 따라 하게).
+// 수는 목소리와 같게 거꾸로 센다(3 · 2 · 1: '내리기 삼 · 이 · 일'을 들을 때 칩도 내리기 3 · 2 · 1. v7.1은 목소리와 함께 올려 세었다). 세트의 남은 시간은 원이 보여 준다.
 // 부르는 마지막 반복이 끝난 뒤의 자투리에는 구간 대신 "여기까지"만 보여 준다(수 없이): 목소리 · 그림과 같게
 // 그림을 가리지 않게 그림 밖에 둔다: 카메라가 켜져 있으면 카메라 위(#pTempo), 아니면 남은 시간 옆(#pTempo2). 둘 다 채워 두고 어느 쪽을 보일지는 style.css가 정한다
 function updTempo() {
@@ -490,10 +490,13 @@ function updTempo() {
   if (!on) return;
   if (P.cue && P.at >= P.cue.fin) { if (el.dataset.h !== 'fin') { el.dataset.h = 'fin'; el.innerHTML = el2.innerHTML = `<b>${SC.CUE.FIN}</b>`; } return; }
   const [a, b, c, d] = ex.tp, T = a + b + c + d, lead = d * 0.75, u = (P.at / 1000) % T, e1 = lead + a, e2 = e1 + b, e3 = e2 + c;
-  // [구간 이름, 그 구간에서 지난 초, 구간의 길이]. 시작 자세에서 쉬는 구간이 1초보다 짧으면 곧 시작할 '가기'를 미리 보여 준다(수는 1)
+  // [구간 이름, 그 구간에서 지난 초, 구간의 길이]. 시작 자세에서 쉬는 구간이 1초보다 짧으면 곧 시작할 '가기'를 미리 보여 준다(수는 그 구간의 초: 목소리가 미리 말하는 '두 번째, 올리기 이'와 같다)
   const rest = el => (d >= 1 ? ['멈춤', el, d] : [ex.mv[0], 0, a]);
   const sg = u < lead ? rest(u + d - lead) : u < e1 ? [ex.mv[0], u - lead, a] : u < e2 ? ['멈춤', u - e1, b] : u < e3 ? [ex.mv[1], u - e2, c] : rest(u - e3);
-  const n = SC.chipCount(sg[1], sg[2]), h = sg[0] + n;
+  // 세트의 끝이 자르는 구간(좌우로 넘기는 동작의 마지막 '멈춤')은 세트에 남는 만큼만 센다: 목소리와 같다(session.js tempoCue). 카메라가 이끄는 반복 세트(메트로놈)의 시간표에는 끝이 없다(횟수로 끝난다): 자르지 않는다.
+  // 카메라가 이끌다 꺼지거나 끊겨 시간으로 끝나게 된 세트도 그 시간표 그대로라 칩도 목소리도 세트의 끝을 모른다(검토: 그런 세트는 끝나기 0.1~0.7초 전에 '멈춤 이' · '멈춤 삼'이 나왔다)
+  const cut = P.cue && P.cue.o && !P.cue.o.metro ? P.cue.o.sec - (P.at / 1000 - sg[1]) : Infinity;
+  const n = SC.chipCount(sg[1], Math.min(sg[2], cut)), h = sg[0] + n;
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = el2.innerHTML = `<b>${sg[0]}</b><i>${n}</i>`; }
 }
 
@@ -566,10 +569,11 @@ function buzz(p) { if (S.sound) try { navigator.vibrate && navigator.vibrate(p);
 /* 말하기: 안내와 세기, 우선순위가 둘이다 (v7.1 소리로 세기. 무엇을 언제 말할지는 session.js의 시간표)
  *   안내(say): 운동 소개 · '휴식. 다음 2세트' · 카메라 안내 · 세트를 여는 '시작'. 꼭 말한다. 새 안내는 말하던 안내를 끊고(지금까지처럼), 말하던 세는 말은 끝나기를 기다린다(1초 안쪽).
  *     다만 세트를 여는 '시작'은 읽고 있는 운동 소개를 끊지 않는다: 끝나기를 기다렸다가 말한다(grace. 세기 때문에 소개가 잘리지 않게)
- *   세기(count): 구간 이름 · '둘, 셋' · '삼, 이, 일' · 인정된 횟수. 안내가 말하는 중이거나 기다리는 중이면 버린다(쌓아 두지 않는다 · 안내를 끊지 않는다).
+ *   세기(count): 구간 이름('올리기 이') · 남은 초('이, 일') · '삼, 이, 일' · 인정된 횟수. 안내가 말하는 중이거나 기다리는 중이면 버린다(쌓아 두지 않는다 · 안내를 끊지 않는다).
  *     앞의 세는 말이 아직 안 끝났으면 0.3초(SC.CUE.LATE)까지만 기다렸다 말하고, 그보다 늦으면 버린다 → 세는 말이 밀려서 박자와 어긋나는 일이 없다
- *     구간 이름('올리기' · '두 번째, 올리기')은 0.7초(SC.CUE.NLATE)까지 기다린다: 이름이 빠지면 무엇을 할지 모른다(수는 빠져도 박자만 비지만). 기다리던 말이 끝내 버려졌는지 말했는지는 부른 쪽에 알려 준다(fate):
+ *     구간 이름('올리기 이' · '두 번째, 올리기 이')은 0.7초(SC.CUE.NLATE)까지 기다린다: 이름이 빠지면 무엇을 할지 모른다(수는 빠져도 박자만 비지만). 기다리던 말이 끝내 버려졌는지 말했는지는 부른 쪽에 알려 준다(fate):
  *     기다리게만 해 놓고 '들려줬다'고 적어 두면, 버려진 이름을 다시 말할 기회(SC.cueCatch · SC.cueText)가 사라진다
+ *     세는 말도 글자 대신 함수로 줄 수 있다(안내처럼): 실제로 말하게 된 때에 글자를 정한다 → 기다렸다 나오는 이름이 그때의 남은 초를 말한다(SC.cueSay. 검토: 0.7초 늦게 나온 "내리기 삼"의 '삼'이 2초 남았을 때 들렸다)
  * 아이폰 사파리에 맞춘 것:
  *   - 그 화면의 첫 말은 누르는 동작 안에서 바로 해야 그 뒤 타이머에서 하는 말도 소리가 난다 → 비어 있을 때의 say는 미루지 않고 그 자리에서 speak (운동 시작 · 음성 버튼)
  *   - cancel() 바로 뒤의 speak()는 소리가 안 나거나 끝났다는 신호가 안 온다 → cancel은 안내가 안내를 끊을 때와 멈출 때(일시정지 · 나가기 · 화면이 가려짐)만 쓰고, 그 뒤 0.25초는 말하지 않는다
@@ -577,55 +581,129 @@ function buzz(p) { if (S.sound) try { navigator.vibrate && navigator.vibrate(p);
  *     다만 그 신호가 한 번이라도 온 기기에서는 신호를 믿는다: 목소리가 어림보다 느린데 어림만 믿고 다음 말을 보내면, 버리기로 한 세는 말이 기기의 줄에 쌓여 밀려 나온다.
  *     그때의 타이머는 신호를 놓쳤을 때만 쓰는 넉넉한 안전장치다(안내는 어림의 3배 + 2초, 세는 속도로 말하는 짧은 말은 어림의 1.7배 + 0.3초: 1초 남짓한 말 하나에 4~5초씩 막히지 않게)
  *   - 시작 신호(start)는 오는데 끝 신호는 안 오는 기기가 있을 수 있다 → 시작 신호를 받고 넉넉히 기다렸는데도 끝 신호가 안 오면(noEnd) 그 뒤로는 신호가 없는 기기처럼 어림으로 센다.
- *     시작 신호로 더 기다려 주는 것은 보통 속도의 안내(운동 소개)뿐이다: 세트를 여는 '시작, 올리기'까지 기다리면 세트마다 첫 3초의 세는 말이 사라진다
- *   - 속도는 세는 말 1.1 · 안내 1 (아이폰은 2가 이미 가장 빠른 속도다). 언어는 늘 ko-KR, 한국어 목소리가 목록에 있으면 그것으로
- * 음성 안내가 꺼져 있거나 말하기 기능이 없으면 아무 일도 하지 않는다 (오류도 기록도 없다) */
+ *     시작 신호로 더 기다려 주는 것은 보통 속도의 안내(운동 소개)뿐이다: 세트를 여는 '시작, 올리기 이'까지 기다리면 세트마다 첫 3초의 세는 말이 사라진다
+ *   - 속도는 세는 말 1.1 · 안내 1 (아이폰은 2가 이미 가장 빠른 속도다). 언어는 늘 ko-KR
+ * 목소리 (v7.3. 무엇으로 말할지는 session.js의 SC.voicePick):
+ *   - 고른 목소리(S.vox)가 목록에 있으면 그것으로, 자동이면 목록에서 기계음이 아닌 한국어 목소리로. 그런 목소리가 없으면 목소리를 정하지 않고 언어만 준다 → 기기의 기본 한국어 목소리가 말한다
+ *     (v7.1은 목록의 첫 한국어 목소리로 말했다: 아이폰의 목록은 기계음(Eloquence)뿐이거나 그것이 맨 앞이라고 한다)
+ *   - 목록은 처음에 비어 있다가 나중에 올 수 있다(voiceschanged) → 목록이 바뀌었을 때, 저장된 선택이 달라졌을 때, 지난번에 목록이 비어 있었을 때 다시 고른다
+ *   - 안전장치: 목소리를 정하지 않으면 소리가 나지 않는 사파리가 있었다고 한다 → 언어만 주고 한 말에 2초(SC.VOX.WAIT) 동안 시작 · 끝 · 오류 신호가 하나도 없으면(화면이 보이고, 끊지 않았고, 말하기가 멈춰 있지 않을 때)
+ *     이 화면을 다시 열 때까지 '기본 목소리가 응답하지 않는다'고 적어 두고(bare = -1) 목록의 첫 한국어 목소리로 말한다(기계음이어도: 침묵보다 낫다). 그때 읽던 안내(운동 소개 · 들어 보기)는 그 목소리로 다시 읽는다.
+ *     시작 신호나 (끊기지 않은) 끝 신호가 한 번이라도 오면 '된다'(bare = 1): 그 뒤로는 지켜보지 않는다 → 끝 신호를 주지 않는 기기 · 말이 기기의 줄에 서 있는 동안에 잘못 넘어가지 않는다.
+ *     그 화면에서 언어만 주고 처음 말을 건 뒤 4초(SC.VOX.FIRST)가 지나기 전에는 결론을 내지 않는다: 첫 말은 목소리를 불러오느라 늦게 시작할 수 있다
+ *       (검토: 멀쩡한 기기도 첫 말이 2.1초 뒤에 시작하면 그 화면 내내 기계음으로 넘어갔다. 실제 아이폰의 첫 말이 얼마나 늦는지는 재 보지 못했다)
+ *     오류 신호로 답하는 기기(검토: 넘어가지 않아 운동 내내 조용했다. v7.1은 거기서 목록의 목소리로 말했다): 앱이 끊지 않은 말에, 언어만으로 말이 된 적이 아직 없을 때 온 오류가
+ *       합성을 못 한다는 것(SC.VOX.FAIL)이면 바로, 그 밖의 것이면 잇달아 두 번째에 같은 길로 넘어간다(한 번의 끊김으로는 넘어가지 않는다). 누르지 않고 한 말이라 막힌 것(not-allowed)은 세지 않는다
+ *     넘어간 뒤 설정의 '들어 보기'를 누르면 기본 목소리를 한 번 더 해 본다(그 화면에서 한 번): 신호가 오면 기본 목소리로 되돌아온다 — 잘못 넘어간 기기가 돌아올 길
+ *     가려낼 수 없는 기기: 신호를 전혀 주지 않으면서 말은 하는 기기, 시작 신호 없이 끝 신호만 주는 기기(그 화면의 첫 말이 4초보다 길 때) → 4초 뒤 목록의 첫 목소리로 넘어간다(v7.1과 같은 목소리가 된다).
+ *     거꾸로 소리는 내지 않으면서 시작 · 끝 신호는 주는 기기가 있다면 넘어가지 못한다(설정에서 목소리를 직접 고르면 된다)
+ * 음성 안내가 꺼져 있거나 말하기 기능이 없으면 아무 일도 하지 않는다 (오류도 기록도 없다). 설정의 '들어 보기'(sample)만은 꺼져 있어도 말한다 */
 const Voice = (() => {
   // cur 지금 말하는 것 { u, guide 안내인가, t 끝난 것으로 볼 타이머 } / wait 기다리는 안내(하나뿐: 새것이 앞의 것을 대신한다) / pend 잠깐 기다리는 세는 말(하나뿐)
   // quiet cancel 뒤 말하지 않는 시간의 끝 / used 이 화면에서 한 번이라도 말했는가 / ends 끝났다는 신호(end)가 한 번이라도 왔는가
   // noEnd 시작 신호는 왔는데 넉넉히 기다려도 끝 신호가 오지 않았다(시작 신호만 주는 기기): 끝 신호가 한 번이라도 오면 다시 false
-  let ko = null, cur = null, wait = null, pend = null, quiet = 0, used = false, cut = false, drainT = 0, graceT = 0, ends = false, noEnd = false;
+  // sel 지금 고른 목소리 { want 그때의 저장된 선택, voice 정할 목소리(null = 정하지 않고 언어만), key · forced · list(SC.voicePick 그대로), n 그때 목록의 길이 } / stale 목록이 바뀌었다
+  // bare 언어만 주고 한 말이 되는가: 0 아직 모름 · 1 된다(신호가 왔다) · -1 안 된다(아무 신호가 없었다 · 오류로 답했다) / probe 그것을 지켜보는 중 { me 지켜보기 시작한 말, t 타이머 }
+  // first 이 화면에서 언어만 주고 처음 말을 건 때(-1 = 아직 없음) / errs 언어만 주고 한 말에 온 오류의 수(된다고 알기 전까지) / redo 넘어간 뒤 '들어 보기'로 기본 목소리를 다시 해 보았는가(한 번만)
+  // gen cancel을 부를 때마다 하나씩 는다(끊긴 말에 뒤늦게 오는 신호를 가려낸다) / last 마지막으로 기기에 넘긴 말 / busy 목소리를 정해 한 마지막 말(끝 신호가 오거나 끊으면 비운다) / onList 목록이나 고른 결과가 바뀌면 부를 것(설정 화면)
+  let cur = null, wait = null, pend = null, quiet = 0, used = false, cut = false, drainT = 0, graceT = 0, ends = false, noEnd = false;
+  let sel = null, stale = true, bare = 0, probe = null, gen = 0, last = null, busy = null, onList = null, first = -1, errs = 0, redo = false;
   const keep = new Set(); // 말이 끝날 때까지 붙들어 둔다 (먼저 치워지면 끝났다는 신호가 안 오는 브라우저가 있다)
   const syn = () => { try { return window.speechSynthesis || null; } catch (e) { return null; } };
-  const can = () => !!S.voice && !!syn() && typeof window.SpeechSynthesisUtterance === 'function';
+  const has = () => !!syn() && typeof window.SpeechSynthesisUtterance === 'function';
+  const can = () => !!S.voice && has();
   const now = () => performance.now();
-  function pick() { try { const v = syn().getVoices().filter(x => /^ko([-_]|$)/i.test(x.lang || '')); ko = v.find(x => x.localService) || v[0] || null; } catch (e) {} }
+  // 무엇으로 말할지 고른다(SC.voicePick). 다시 고르는 때: 목록이 바뀜(voiceschanged) · 저장된 선택이 달라짐 · 지난번에 목록이 비어 있었음
+  function pick() {
+    let all = []; try { all = Array.from(syn().getVoices() || []); } catch (e) {}
+    const want = S.vox || '';
+    sel = Object.assign(SC.voicePick(all, want, bare < 0), { want, n: all.length }); stale = false;
+    return sel;
+  }
+  const chosen = () => (!sel || stale || sel.want !== (S.vox || '') || !sel.n ? pick() : sel);
+  // --- 안전장치: 언어만 주고 한 말이 정말 나오는가 (위 '목소리') ---
+  function unwatch() { if (probe) { clearTimeout(probe.t); probe = null; } }
+  // 지켜보는 시간: 보통 2초(WAIT). 이 화면에서 언어만 주고 처음 말을 건 뒤 4초(FIRST)가 되기 전에는 결론을 내지 않는다(첫 말은 늦게 시작할 수 있다)
+  const span = () => Math.max(SC.VOX.WAIT, first + SC.VOX.FIRST - now());
+  function watch(me) { if (bare || probe) return; if (first < 0) first = now(); probe = { me, t: setTimeout(silent, span()) }; }
+  const tell = () => { if (onList) try { onList(); } catch (e) {} };
+  // 화면이 가려졌거나 말하기가 멈춰 있는가: 그때는 결론을 내지 않는다
+  const away = () => { try { return (typeof document !== 'undefined' && !!document.hidden) || !!syn().paused; } catch (e) { return false; } };
+  // 언어만 주고 한 말에 신호가 왔다. real = 실제로 시작했거나 끊기지 않고 끝났다 → 언어만으로 말이 된다 ('들어 보기'로 다시 해 본 것이 됐으면 설정 화면의 설명도 고친다)
+  function sign(me, real) { if (!me.bare || bare) return; if (real) { bare = 1; if (redo) tell(); } if (real || me.gen === gen) unwatch(); }
+  // 언어만 주고 한 말에 오류 신호가 왔다. 앱이 끊은 말(gen이 다르다)의 것이 아니고, 언어만으로 말이 된 적이 아직 없을 때만 본다:
+  //   합성을 못 한다는 오류(SC.VOX.FAIL)면 바로, 그 밖의 오류(끊김 등)는 잇달아 두 번째에 '기본 목소리가 응답하지 않는다'로 본다(2초 동안 신호가 없을 때와 같은 길). 그 전에는 다음 말에서 다시 본다
+  //   누르는 동작 없이 한 말이라 막힌 것(not-allowed)은 목소리와 상관없다: 세지 않는다
+  function failed(me, code) {
+    if (!me.bare || bare || me.gen !== gen) return;
+    unwatch();
+    if (code === 'not-allowed' || away()) return;
+    if (SC.VOX.FAIL.includes(code) || ++errs >= 2) fall(me);
+  }
+  // 2초(그 화면의 첫 말은 4초) 동안 아무 신호가 없었다
+  function silent() {
+    const p = probe; probe = null;
+    if (!p || bare) return;
+    if (away()) return;
+    // 목소리를 정해 한 앞의 말이 기기에서 아직 말하는 중일 수 있으면(끝 신호가 오지 않았다) 이 말은 기기의 줄에 서 있는 것이다: 더 기다린다. 끝 신호를 주지 않는 기기일 수 있으니 그 말의 넉넉한 길이(어림의 3배 + 2초)까지만
+    // (목소리를 고른 것에서 자동으로 바꾼 바로 뒤, 목록이 바뀐 바로 뒤에만 있는 일이다)
+    if (busy && now() - busy.at < SC.sayMs(busy.text, busy.rate) * 3 + 2000) { probe = { me: p.me, t: setTimeout(silent, span()) }; return; }
+    fall(p.me);
+  }
+  // 기본 목소리가 응답하지 않는 기기로 본다(신호가 없었다 · 오류로 답했다): 이 화면을 다시 열 때까지 목록의 첫 한국어 목소리로 말한다. me = 그렇게 본 말
+  function fall(me) {
+    bare = -1;
+    if (!pick().voice) return; // 대신 쓸 한국어 목소리가 목록에 없다: 바꿀 것이 없다(목록이 나중에 오면 그때 그 목소리로)
+    // 읽던 안내를 그 목소리로 다시 읽는다: 지금 말하는 중인 안내, 또는 방금 끝난 것으로 본 안내(그 뒤에 다른 말을 하지 않았을 때). 세는 말 · 세트를 여는 말은 때가 지났다: 다음 말부터 그 목소리로
+    const c = cur, line = c ? (c.again ? c : null) : last === me && me.again ? me : null;
+    hush();
+    if (line && !wait) wait = { text: line.text, rate: line.rate, again: true };
+    drain();
+    tell();
+  }
   function done(me) { if (cur !== me) return; clearTimeout(me.t); keep.delete(me.u); cur = null; drain(); }
-  function utter(text, guide, rate) {
+  // again = 안전장치가 목소리를 바꿀 때 다시 읽을 말인가: 보통 속도의 안내와 '들어 보기'
+  function utter(text, guide, rate, again) {
     let me = null;
     try {
-      if (!ko) pick();
-      const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; if (ko) u.voice = ko; u.rate = rate;
-      const long = guide && rate === 1; // 보통 속도의 안내(운동 소개 · 카메라 안내 …). 세는 속도로 말하는 여는 말('시작, 올리기')은 안내처럼 꼭 말하되 길이는 세는 말처럼 다룬다
-      me = cur = { u, guide, long, t: 0 };
-      u.onend = () => { ends = true; noEnd = false; done(me); }; u.onerror = () => done(me);
+      const v = chosen().voice;
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; if (v) u.voice = v; u.rate = rate; // 언어는 늘 ko-KR, 목소리는 고른 것이 있을 때만
+      const long = guide && rate === 1; // 보통 속도의 안내(운동 소개 · 카메라 안내 …). 세는 속도로 말하는 여는 말('시작, 올리기 이')은 안내처럼 꼭 말하되 길이는 세는 말처럼 다룬다
+      me = cur = { u, guide, long, t: 0, text, rate, again: long || !!again, bare: !v, gen, at: 0 };
+      const over = () => { if (busy === me) busy = null; if (!me.bare && probe && me.gen === gen) { clearTimeout(probe.t); probe.t = setTimeout(silent, span()); } }; // 목소리를 정해 한 말이 끝났다: 그 뒤에 줄 서 있던 말(언어만)의 2초는 여기서부터 센다
+      u.onend = () => { sign(me, me.gen === gen); over(); ends = true; noEnd = false; done(me); }; u.onerror = e => { failed(me, e && e.error); over(); done(me); };
       // 말하기 시작했다는 신호가 온 안내: 끝 신호도 올 기기일 가능성이 높다 → 아직 끝 신호를 한 번도 못 받았어도(그 화면의 첫 말 = 운동 소개) 이 말만큼은 넉넉히 기다린다(어림의 2배 + 1.5초).
       // 보통 속도의 안내만 그렇게 한다(세는 속도로 말하는 여는 말은 아니다). 그렇게 기다렸는데도 끝 신호가 없었으면 시작 신호만 주는 기기다(noEnd): 다음 말부터는 더 기다려 주지 않는다
-      u.onstart = () => { if (!ends && !noEnd && long && cur === me) { clearTimeout(me.t); me.t = setTimeout(() => { if (cur === me && !ends) noEnd = true; done(me); }, SC.sayMs(text, rate) * 2 + 1500); } };
+      u.onstart = () => { sign(me, true); if (!ends && !noEnd && long && cur === me) { clearTimeout(me.t); me.t = setTimeout(() => { if (cur === me && !ends) noEnd = true; done(me); }, SC.sayMs(text, rate) * 2 + 1500); } };
       keep.add(u);
       // 끝났다는 신호가 안 와도: 세는 말은 어림한 길이만큼, 안내는 넉넉히(어림의 1.3배 + 0.7초) 지나면 끝난 것으로 본다. 신호가 오는 기기에서는 신호를 기다린다(안전장치: 안내는 어림의 3배 + 2초, 세는 속도의 말은 어림의 1.7배 + 0.3초)
       const est = SC.sayMs(text, rate);
-      me.t = setTimeout(() => done(me), long ? (ends ? est * 3 + 2000 : est * 1.3 + 700) : ends ? est * 1.7 + 300 : est + 150); // 세는 속도로 말하는 여는 말('시작, 올리기')은 세는 말처럼 잰다: 바로 뒤의 '둘'이 버려지지 않게
+      me.t = setTimeout(() => done(me), long ? (ends ? est * 3 + 2000 : est * 1.3 + 700) : ends ? est * 1.7 + 300 : est + 150); // 세는 속도로 말하는 여는 말('시작, 올리기 이')은 세는 말처럼 잰다: 바로 뒤의 '일'이 버려지지 않게
       if (cut) { cut = false; try { syn().resume(); } catch (e) {} }
-      syn().speak(u); used = true;
+      syn().speak(u); used = true; last = me;
+      if (!v) watch(me); else { busy = me; me.at = now(); }
       return true;
     } catch (e) { if (me) done(me); return false; }
   }
+  // 말은 글자이거나, 실제로 말하게 된 때에 글자를 돌려주는 함수(빈 글자면 말하지 않는다)
+  const word = t => (typeof t === 'function' ? t() : t);
   // 말할 차례가 됐으면 말한다: 기다리던 안내가 먼저, 없으면 잠깐 기다리던 세는 말(늦지 않았을 때만)
   function drain() {
     clearTimeout(drainT);
     if (cur) return;
     const gap = quiet - now();
     if (gap > 0) { drainT = setTimeout(drain, gap + 10); return; }
-    if (wait) { const w = wait, t = typeof w.text === 'function' ? w.text() : w.text; wait = null; if (t) return void utter(t, true, w.rate); } // 말은 함수로 줄 수도 있다: 실제로 말하게 된 때에 정한다
-    if (pend) { const p = pend; pend = null; const ok = now() - p.due <= p.tol && utter(p.text, false, SC.CUE.RATE); if (p.fate) p.fate(ok); }
+    if (wait) { const w = wait, t = word(w.text); wait = null; if (t) return void utter(t, true, w.rate, w.again); } // 말은 함수로 줄 수도 있다: 실제로 말하게 된 때에 정한다
+    if (pend) { const p = pend; pend = null; const t = now() - p.due <= p.tol ? word(p.text) : '', ok = !!t && utter(t, false, SC.CUE.RATE); if (p.fate) p.fate(ok); }
   }
   // 기다리던 세는 말을 버린다 (새 세는 말이 그 자리를 차지함 · 안내가 옴 · 멈춤): 버려졌다고 알려 준다
   function unpend() { const p = pend; pend = null; if (p && p.fate) p.fate(false); }
   // 말하던 것을 끊는다. 그 뒤 0.25초는 말하지 않는다
   function hush() {
     if (cur) { clearTimeout(cur.t); keep.delete(cur.u); cur = null; }
+    unwatch(); busy = null; // 끊은 말로는 '소리가 안 난다'고 결론짓지 않는다
     if (!used) return;
+    gen++; // cancel 안에서 바로 오는 신호도 끊긴 말의 것으로 가려낸다
     try { syn().cancel(); } catch (e) {}
     quiet = now() + 250; cut = true;
   }
@@ -641,11 +719,12 @@ const Voice = (() => {
     },
     // 세는 말. late = 말할 때에서 이미 지난 시간(ms), tol = 이만큼까지는 늦어도 말한다. 돌려주는 값: 말했거나 곧 말하려고 기다리면 true, 버렸으면 false
     // 안내가 말하는 중이면 버린다. 조금 늦어도 되는 말(tol을 넉넉히 준 것: 인식된 순간의 '삼' · 구간 이름 · 인정된 횟수)만 그 안내가 곧 끝나는지 기다려 본다.
-    // 세트를 여는 말('시작, 올리기')이 말하는 중일 때는 세는 말 뒤에서처럼 0.3초까지 기다린다: 여는 말이 조금 늦게 나온 세트('바로 시작'으로 소개를 끊은 뒤 0.25초)에서 첫 '둘'이 버려지지 않게
+    // 세트를 여는 말('시작, 올리기 이')이 말하는 중일 때는 세는 말 뒤에서처럼 0.3초까지 기다린다: 여는 말이 조금 늦게 나온 세트('바로 시작'으로 소개를 끊은 뒤 0.25초)에서 첫 '일'이 버려지지 않게
     // fate(ok) = 그 말이 끝내 어떻게 됐는지 한 번 알려 준다(true를 돌려준 말만): 실제로 말했으면 true, 기다리다 버려졌으면 false. 기다리게 된 것만으로는 '들려줬다'가 아니다
+    // text는 글자이거나, 실제로 말하게 된 때(바로 · 앞말이나 안내 뒤에서 기다린 뒤)에 글자를 돌려주는 함수: 빈 글자를 돌려주면 말하지 않는다(버려진 것이다)
     count(text, late = 0, tol = SC.CUE.LATE, fate = null) {
       if (!can() || !text || late > tol || wait || (cur && cur.long && tol <= SC.CUE.LATE)) return false;
-      if (!cur && now() >= quiet) { const ok = utter(text, false, SC.CUE.RATE); if (ok && fate) fate(true); return ok; }
+      if (!cur && now() >= quiet) { const t = word(text), ok = !!t && utter(t, false, SC.CUE.RATE); if (ok && fate) fate(true); return ok; }
       unpend(); pend = { text, due: now() - late, tol, fate }; drain();
       return true;
     },
@@ -658,11 +737,46 @@ const Voice = (() => {
     // 끝 신호를 기다리던 안내를 놓아준다: 준비가 그 안내를 기다릴 만큼 기다렸는데도(SC.CUE.INTRO초) 끝 신호가 한 번도 온 적이 없다 → 끝 신호를 주지 않는 기기로 보고(noEnd) 지금부터 세게 한다.
     // (그 화면의 첫 안내 = 첫 운동의 소개에서만 일어난다. 놓아주지 않으면 첫 운동은 '삼, 이, 일' 없이 시작하고 '시작'도 늦는다.) 끝 신호가 온 적이 있는 기기에서는 아무것도 하지 않는다: 정말 아직 말하는 중이다
     free() { if (cur && cur.long && !ends) { noEnd = true; done(cur); } },
-    init() { try { const s = syn(); if (!s) return; pick(); if (s.addEventListener) s.addEventListener('voiceschanged', pick); } catch (e) {} }
+    // 설정의 '들어 보기': 음성 안내가 꺼져 있어도, 누른 그 자리에서 지금 고른 목소리로 말한다(말하던 것은 끊는다). 말하기 기능이 없으면 false
+    // 자동인데 기본 목소리가 응답하지 않아 목록의 첫 목소리로 넘어가 있으면: 이 화면에서 처음 누를 때 한 번, 기본 목소리(언어만)로 다시 해 본다. 신호가 오면 그 뒤로 기본 목소리로 말하고(첫 말이 늦게 시작해 잘못 넘어간 기기가 돌아온다),
+    // 이번에도 2초 동안 신호가 없으면 목록의 목소리로 다시 들려준다(그 뒤로는 누를 때마다 바로 그 목소리로)
+    sample(text) {
+      if (!has() || !text) return false;
+      unpend(); clearTimeout(graceT); hush();
+      if (bare < 0 && !redo && chosen().forced) { redo = true; bare = 0; stale = true; }
+      wait = { text, rate: SC.CUE.RATE, again: true }; drain(); return true;
+    },
+    // 설정 화면에 보여 줄 것: has 말하기 기능이 있는가, list 한국어 목소리 [{ key, label, robot }], key 지금 쓰이는 선택('' = 자동),
+    // forced 자동인데 기기의 기본 목소리가 응답하지 않아 목록의 첫 목소리로 말하는 중인가
+    voices() { if (!has()) return { has: false, list: [], key: '', forced: false }; const s = pick(); return { has: true, list: s.list, key: s.key, forced: s.forced }; },
+    // fn = 목록이 바뀌었거나(voiceschanged) 안전장치가 목소리를 바꿨을 때 부를 것
+    init(fn) { try { onList = fn || null; const s = syn(); if (!s) return; pick(); if (s.addEventListener) s.addEventListener('voiceschanged', () => { stale = true; if (onList) try { onList(); } catch (e) {} }); } catch (e) {} }
   };
 })();
-Voice.init();
+Voice.init(() => voxFill());
 const say = text => Voice.say(SC.spoken(text)); // 안내의 숫자 · 영문 · 기호는 한글로 옮겨 말한다 (화면의 글은 그대로)
+/* 설정의 '목소리' 줄 (v7.3). 무엇으로 말할지와 목록은 Voice.voices()(= session.js의 SC.voicePick). 말하기 기능이 없는 브라우저에서는 줄을 그리지 않는다.
+ * 고르면 바로 저장하고(S.vox, '' = 자동), 다음 말부터 그 목소리다. '들어 보기'는 음성 안내가 꺼져 있어도 누른 그 자리에서 말한다 */
+let voxH = ''; // 지금 그려 둔 선택 칸의 안쪽 (목록이 그대로면 다시 그리지 않는다)
+function voxHelp(forced) {
+  return forced ? '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' : '자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요';
+}
+function voxOpts(v) {
+  return '<option value="">자동 · 기기 기본 목소리</option>' + v.list.map(x => `<option value="${esc(x.key)}"${x.key === v.key ? ' selected' : ''}>${esc(x.label)}${x.robot ? ' · 기계음' : ''}</option>`).join('');
+}
+function voxRow() {
+  const v = Voice.voices(); if (!v.has) return '';
+  voxH = voxOpts(v);
+  return `<div class="set vox"><label for="voxSel">목소리</label><button class="btn ghost" id="voxTry" aria-label="목소리 들어 보기">들어 보기</button><span class="selw"><select id="voxSel" aria-describedby="voxD">${voxH}</select></span><small class="st" id="voxD">${voxHelp(v.forced)}</small></div>`;
+}
+// 목록이 나중에 왔거나(voiceschanged) 기본 목소리가 응답하지 않아 목록의 것으로 넘어갔다(또는 '들어 보기'로 다시 해 보아 되돌아왔다): 설정이 떠 있으면 그 줄만 고친다. 고르는 중(선택 칸에 초점)이면 목록은 건드리지 않는다
+// (목소리를 골랐을 때는 설명 줄만 고친다: 아래 고르는 자리)
+function voxFill() {
+  const el = $('#voxSel'); if (!el) return;
+  const v = Voice.voices(), h = voxOpts(v);
+  if (h !== voxH && document.activeElement !== el) { el.innerHTML = voxH = h; }
+  setTxt($('#voxD'), voxHelp(v.forced));
+}
 
 /* ---------- 다음 운동 일정 / 알림 ---------- */
 function nextAt(plan, from) {
@@ -1153,6 +1267,7 @@ function statsView() {
   <div class="set"><span>다음 운동 일정·알림</span><button class="btn ghost" data-plan>설정</button></div>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
   <div class="set"><span>음성 안내<small class="st" id="swVoiceD">순서와 박자를 말로 세어 줘요 · 소리가 안 나면 무음 스위치를 확인해요</small></span><button class="sw" role="switch" id="swVoice" aria-checked="${S.voice}" aria-label="음성 안내" aria-describedby="swVoiceD"></button></div>
+  ${voxRow()}
   <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
   <details class="fold2 mng" ${stFold('mng', hasLost() || saveBad)}><summary>기록 관리 · 백업 · 지우기</summary>
   <div class="set"><span>오프라인 사용<small class="st">${{ ready: '준비 완료 · 인터넷 없이 카메라 코치까지 가능', partial: '앱은 준비됨 · 자세 인식 모델 받는 중', pending: '처음 열 때 저장 중', checking: '확인 중', unsupported: '이 화면에선 지원 안 됨 (설치한 앱에서 가능)' }[offlineReady]}</small></span></div>
@@ -1522,25 +1637,27 @@ function waitNudge() {
   else if (on && fb && fb.msg && !fb.wait) say(fb.msg);
   renderFb();
 }
-/* 소리로 세기 (v7.1). 무엇을 언제 말할지는 session.js의 시간표(SC.cueWords: 세트 시계 위에 놓인다), 여기서는 시계가 지나간 말을 Voice에 넘기기만 한다.
+/* 소리로 세기 (v7.1 · 거꾸로 세기는 v7.3). 무엇을 언제 말할지는 session.js의 시간표(SC.cueWords: 세트 시계 위에 놓인다), 여기서는 시계가 지나간 말을 Voice에 넘기기만 한다.
  *   템포가 있는 세트: 프레임마다(animate → cueFrame) 세트 시계(P.at)가 지나간 말. 그림 · 템포 칩과 같은 시계라, 시계가 서면(일시정지 · 단계별 보기 · 인정되지 않는 동안) 세기도 서 있다가 그 자리에서 이어진다
  *   버티기: 남은 시간이 1초 줄 때마다(tick · creditSec → cueSec). 화면의 남은 시간 · 끝 3초 소리와 같은 눈금
- *   세트를 여는 말('시작, 올리기' · '시작, 삼십 초 버티기')은 안내처럼 꼭 말한다(cueOpen). 준비 · 휴식의 '삼, 이, 일'은 1초 눈금에서(tick)
+ *   세트를 여는 말('시작, 올리기 이' · '시작, 삼십 초 버티기')은 안내처럼 꼭 말한다(cueOpen). 준비 · 휴식의 '삼, 이, 일'은 1초 눈금에서(tick)
  *   P.cue = { o 시간표의 재료(SC.cueOf), fin 부르는 마지막 반복이 끝나는 때(SC.cueFin: 그 뒤는 자투리), q 곧 말할 것들, upto 어디까지 받아 두었나(ms), at 지난 프레임의 세트 시계, skip 이미 말한 것(인정된 횟수와 한마디로 묶은 구간 이름)의 시각,
  *             rep 아직 말하지 않은 인정된 횟수, repQ 그 횟수가 Voice에서 차례를 기다리는 중인가,
- *             ph 지금 구간(의 말), heard 이름을 들려준 마지막 구간: 안내에 가려 이름을 못 들려준 구간은 말할 수 있게 되자마자(SC.cueCatch), 늦어도 다음 세는 말 자리에(SC.cueText) 이름을 말한다,
- *             still 세트 시계가 이어서 서 있은 시간(ms) } */
+ *             ph 지금 구간(의 말), heard 이름을 들려준 마지막 구간: 안내에 가려 이름을 못 들려준 구간은 말할 수 있게 되자마자(SC.cueCatch), 늦어도 다음 세는 말 자리에(SC.cueText) 이름을 그때의 남은 초와 함께 말한다,
+ *             num 그 이름과 함께 들려준 수(이름만 말했으면 1). 말하는 수는 언제나 그 순간의 남은 초이고, 한 구간에서 듣는 수는 줄어들기만 한다: 이름을 늦게 말해 이미 들려준 수(와 그보다 큰 수)는 다시 세지 않는다(이름만 말한 뒤의 '일'은 센다),
+ *             sn 인정된 횟수와 한마디로 묶은 구간 이름에 붙인 수(skip의 것), still 세트 시계가 이어서 서 있은 시간(ms) }
+ *   구간 이름의 글자는 Voice가 실제로 말하게 된 때에 정한다(SC.cueSay): 이름은 앞말이나 안내 뒤에서 0.7초까지 기다렸다 나올 수 있고, 그때 시간표의 글자 그대로면 이미 지나간 수를 말하게 된다 */
 const cueOk = () => SC.cueOn({ phase: P.phase, paused: P.paused, left: P.left });
 // 세트가 시작됐다: 여는 말('시작, 올리기')을 안내처럼 꼭 말한다. 운동 소개가 아직 읽히는 중이면 끊지 않고 끝나기를 기다렸다가(grace: 4초까지. 아는 동작의 소개는 길어도 준비 5초를 2~3초 넘긴다) 말하고,
-// 무엇을 말할지는 실제로 말하게 된 때의 세트 시계로 정한다(SC.cueOpenAt: 늦었으면 '시작' 뒤에 그때의 구간 이름).
+// 무엇을 말할지는 실제로 말하게 된 때의 세트 시계로 정한다(SC.cueOpenAt: 늦었으면 '시작' 뒤에 그때의 구간 이름과 남은 초).
 // '바로 시작'을 눌러 연 세트는 기다리지 않는다(grace 0): 읽던 소개를 끊고 바로 '시작'. 소개를 그만 듣고 시작하겠다고 누른 것이다 — 기다리면 소개가 세트의 첫 4초를 덮어 첫 반복의 세는 말이 사라진다
 function cueOpen(grace = 4000) {
   const o = SC.cueOf(cur().id, P.lv, cur().sec, P.gk === 'reps');
-  const c = P.cue = { o, fin: SC.cueFin(o), q: [], upto: 0, at: 0, skip: -1, rep: 0, repQ: false, ph: null, heard: null, still: 0 };
+  const c = P.cue = { o, fin: SC.cueFin(o), q: [], upto: 0, at: 0, skip: -1, sn: 0, rep: 0, repQ: false, ph: null, heard: null, num: 0, still: 0 };
   Voice.say(() => {
     if (!P || P.cue !== c || P.phase !== 'work' || P.paused) return '';
     const w = SC.cueOpenAt(c.o, P.at);
-    if (w.of != null) { c.heard = w.of; if (!c.ph || c.ph.of < w.of) c.ph = w; }
+    if (w.of != null) { c.heard = w.of; c.num = w.num; if (!c.ph || c.ph.of < w.of) c.ph = w; }
     return w.text;
   }, SC.CUE.RATE, grace);
 }
@@ -1557,17 +1674,28 @@ function cueFrame() {
   c.still = 0; c.at = at;
   if (at + 3000 > c.upto) { c.q.push(...SC.cueWords(c.o, c.upto, c.upto + 10000)); c.upto += 10000; }
   while (c.q.length && c.q[0].at <= at) {
-    const w = c.q.shift(), t = SC.cueText(w, c.heard);
+    const w = c.q.shift();
     if (w.of != null) c.ph = w; // 지금(차례를 붙인 말은 곧 시작할) 구간
-    if (w.at === c.skip) { c.heard = w.of; continue; }
-    // 구간 이름(수 대신 이름을 말하게 된 것도)과 "여기까지"는 0.7초까지 늦어도 말한다(수는 0.3초). 이름을 '들려줬다'고 적는 것은 실제로 말했을 때만(fate):
-    // 앞말 뒤에서 기다리다 버려진 이름은 못 들려준 것이다 → 말할 수 있게 되자마자(cueCatch), 늦어도 다음 세는 말 자리에(cueText) 다시 말한다
-    const name = w.of != null && (!w.count || t !== w.text);
-    Voice.count(t, at - w.at, name || w.fin ? SC.CUE.NLATE : SC.CUE.LATE, name ? ok => { if (ok) c.heard = w.of; } : null);
+    if (w.at === c.skip) { c.heard = w.of; c.num = c.sn; continue; }
+    // 이름과 함께 이미 들려준 수(와 그보다 큰 수)는 다시 세지 않는다: 늦게 말한 이름은 그때의 남은 초를 말했다('내려가기 이' 뒤에 '이'가 또 오지 않게).
+    // 수 없이 이름만 말했으면(1초 남짓 남았을 때 들릴 이름) '일'만은 제 자리에서 센다: '시작, 올리기 · 일'
+    if (w.count && c.heard === w.of && w.count >= Math.max(2, c.num)) continue;
+    // 구간 이름(수만 말할 자리인데 이름을 아직 못 들려줘 이름과 함께 말하게 된 것도)과 "여기까지"는 0.7초까지 늦어도 말한다(수는 0.3초)
+    const name = w.of != null && (!w.count || c.heard !== w.of);
+    if (!name) { Voice.count(w.text, at - w.at, w.fin ? SC.CUE.NLATE : SC.CUE.LATE); continue; }
+    // 이름의 글자는 실제로 말하게 된 때의 세트 시계로 정한다(SC.cueSay): 안내나 앞말 뒤에서 기다렸다 나오면 붙이는 수가 그때의 남은 초로 줄고("내리기 삼" → 0.7초 뒤에는 "내리기 이"),
+    // 수만 말할 자리의 이름은 그 구간이 끝나 가면 말하지 않는다. 이름을 '들려줬다'고 적는 것은 실제로 말했을 때만(fate), 그때 말한 수와 함께:
+    // 앞말 뒤에서 기다리다 버려진 이름은 못 들려준 것이다 → 말할 수 있게 되자마자(cueCatch), 늦어도 다음 세는 말 자리에 다시 말한다
+    let num = 0;
+    Voice.count(() => {
+      if (!P || P.cue !== c || P.phase !== 'work' || P.paused) return '';
+      const nx = c.q.find(q => q.of != null && !q.count), s = SC.cueSay(w, c.heard, P.at, nx ? nx.at : null);
+      num = s.num; return s.text;
+    }, at - w.at, SC.CUE.NLATE, ok => { if (ok) { c.heard = w.of; c.num = num; } });
   }
-  // 따라잡기: 안내에 가려 지금 구간의 이름을 못 들려줬으면, 말할 수 있게 되자마자 들려준다 (SC.cueCatch)
+  // 따라잡기: 안내에 가려 지금 구간의 이름을 못 들려줬으면, 말할 수 있게 되자마자 들려준다 — 이름과 그 수가 들릴 때의 남은 초 (SC.cueCatch · SC.cueNow)
   const nx = c.q.find(w => w.of != null && !w.count), late = SC.cueCatch(c.ph, c.heard, at, nx ? nx.at : null);
-  if (late && Voice.idle() && Voice.count(late)) c.heard = c.ph.of;
+  if (late && Voice.idle() && Voice.count(late)) { c.heard = c.ph.of; c.num = SC.cueNow(c.ph, at); }
   cueRepSay();
 }
 function cueSec() {
@@ -1575,8 +1703,8 @@ function cueSec() {
   const el = (P.total - P.left) * 1000;
   for (const w of SC.cueWords(c.o, el - 1000, el)) Voice.count(w.text);
 }
-// 카메라가 이끄는 반복 세트에서 반복이 인정됐다: 인정된 횟수를 부른다('한 번'). 언제 말할지는 SC.repCue — 세는 말('둘, 셋') 사이에는 끼우지 않는다:
-// 그 구간의 세기가 끝나기를 기다렸다가, 다음 구간 이름까지 비어 있으면 따로, 아니면 그 이름 앞에 붙여 한마디로('한 번, 올리기'). 목표를 채운 마지막 횟수는 바로 말한다(곧 세트가 끝난다)
+// 카메라가 이끄는 반복 세트에서 반복이 인정됐다: 인정된 횟수를 부른다('한 번'). 언제 말할지는 SC.repCue — 세는 말('이, 일') 사이에는 끼우지 않는다:
+// 그 구간의 세기가 끝나기를 기다렸다가, 다음 구간 이름까지 비어 있으면 따로, 아니면 그 이름 앞에 붙여 한마디로('한 번, 올리기 이'). 목표를 채운 마지막 횟수는 바로 말한다(곧 세트가 끝난다)
 // 메트로놈의 말과 달리 조금 늦어도(0.7초) 말한다: 세는 말 하나가 끝나기를 기다렸다가. c.rep = 아직 말하지 않은 인정된 횟수(새로 인정되면 그 수로 바뀐다)
 // 그 횟수는 실제로 말했을 때에야 '말했다'가 된다(fate): 안내에 밀려 버려졌으면 c.rep에 남아 다음 기회(다음 구간 이름 앞)에 다시 말한다 — 인정된 횟수와 그 뒤의 구간 이름이 함께 사라지지 않게
 function cueRep(n) { if (P.cue) { P.cue.rep = n; cueRepSay(); } }
@@ -1586,15 +1714,17 @@ function cueRepSay() {
   const how = SC.repCue({ next: nx, at: P.at, lead: SC.sayMs(word + ',', SC.CUE.RATE), last: n >= repGoal() });
   if (how === 'wait') return;
   const fold = how === 'fold';
-  if (fold) c.skip = nx.at; // 한마디로 묶은 구간 이름은 시간표에서 따로 말하지 않는다 (버려지면 아래에서 되돌린다)
+  if (fold) { c.skip = nx.at; c.sn = nx.num; } // 한마디로 묶은 구간 이름은 시간표에서 따로 말하지 않는다 (버려지면 아래에서 되돌린다)
   c.repQ = true;
-  const took = Voice.count(word + (fold ? ', ' + nx.name : ''), 0, SC.CUE.NLATE, ok => {
+  // 묶은 이름에 붙이는 수도 실제로 말하게 된 때에 정한다(SC.cueSay: 세는 말 뒤에서 기다렸다 나오면 그때의 남은 초). 그 수를 적어 둔다(c.sn): 시간표가 그 이름의 자리를 지날 때 '들려준 수'가 된다
+  const text = !fold ? word : () => { const s = SC.cueSay({ ...nx, text: word + ', ' + SC.cueName(nx.name, nx.num) }, null, P && P.cue === c ? P.at : nx.at); c.sn = s.num; return s.text; };
+  const took = Voice.count(text, 0, SC.CUE.NLATE, ok => {
     c.repQ = false;
-    if (ok) { if (c.rep === n) c.rep = 0; }
+    if (ok) { if (c.rep === n) c.rep = 0; if (fold && c.heard === nx.of) c.num = c.sn; }
     else if (fold && c.skip === nx.at) { c.skip = -1; if (c.heard === nx.of) c.heard = null; } // 묶은 말이 버려졌다: 그 구간 이름도 못 들려준 것이다
   });
   if (!took) { c.repQ = false; if (fold) c.skip = -1; }
-  if (n >= repGoal()) { c.q = []; c.upto = Infinity; } // 목표를 채웠다: 세트가 곧(1초 안에) 끝난다. 메트로놈의 말은 여기까지 ('셋, 네 번' 뒤에 '넷'이 붙지 않게)
+  if (n >= repGoal()) { c.q = []; c.upto = Infinity; } // 목표를 채웠다: 세트가 곧(1초 안에) 끝난다. 메트로놈의 말은 여기까지 ('이, 네 번' 뒤에 '일'이 붙지 않게)
 }
 // 마지막 세트가 곧 끝난다: 화면의 다음 운동 카드를 '곧 시작 · 미리 준비하세요'로 바꾼다. k = 남은 반복 수(카메라가 이끄는 반복 세트)
 // 말은 카메라가 이끄는 반복 세트에서만 짧게('두 번 남았어요'). 그 밖의 세트는 세는 말이 알려 주고('마지막, 올리기' · '십 초' · '오, 사, 삼, 이, 일'), 다음 운동은 세트가 끝난 뒤 '수고했어요'에 붙여 말한다(advance):
@@ -2277,6 +2407,7 @@ document.addEventListener('click', async e => {
     case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
     case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
     case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); if (S.voice) say('음성 안내를 켰어요'); else Voice.stop(); break;
+    case 'voxTry': if (!P) { clearTimeout(audioOff); releaseAudio(); } Voice.sample(SC.VOX.SAMPLE); break; // 들어 보기: 음성 안내가 꺼져 있어도, 누른 그 자리에서 고른 목소리로. 방금 낸 비프음 뒤에 오디오를 놓는 일(3초 뒤: 하던 말도 멈춘다)은 지금 해 둔다 — 들려주는 말이 중간에 끊기지 않게
     case 'backupOut': case 'bkNow': { // 설정의 '내보내기' · 결과 화면의 백업 한 줄(bkNow: 내보내고 나면 그 줄은 결과만 알리고 더 눌리지 않는다)
       const how = await exportBackup();
       if (!SENT[how]) break; // 공유 시트를 그냥 닫음: 그대로
@@ -2316,6 +2447,11 @@ document.addEventListener('change', e => {
   if (e.target.id === 'planTime' && /^\d\d:\d\d$/.test(e.target.value)) { S.plan.time = e.target.value; S.notified = ''; save(); }
   // 출생 연도: 이번 주에 이미 운동을 했으면 단순 구성에는 다음 주 월요일부터 쓴다(그 주의 루틴이 주중에 바뀌지 않게: SC.setBirth). 일반 구성과 기록 탭의 목표선은 바로 바뀐다
   if (e.target.id === 'birthYear') { const y = +e.target.value; S.profile = SC.setBirth(S.profile, y >= 1930 && y <= 2015 ? y : null, today(), !S.demo && S.history.some(h => h.date >= monday())); save(); recCache = null; route(); }
+  // 목소리: 다음 말부터 그 목소리로 (Voice가 저장된 선택이 달라진 것을 보고 다시 고른다). 설명 줄도 그 자리에서 고친다:
+  // 그 줄은 자동일 때 무엇이 말하는지를 적는데, 고를 때 고치지 않으면 탭을 다시 열 때까지 옛 글이 남는다
+  // (검토: 목록의 첫 목소리로 넘어가 있을 때 Flo를 골라도 '목록의 첫 목소리로 말해요'가 그대로였고, 탭을 다시 연 뒤 자동으로 되돌리면 Eddy가 말하는데 '자동은 기기의 기본 한국어 목소리예요'라고 했다)
+  // 고치는 것은 그 줄뿐이다(voxFill을 부르지 않는다): 선택 칸은 이미 고른 것을 보여 주고 있고, 칸이 제 '바뀜'을 알리는 중에 그 칸의 목록을 갈아 끼우지 않는다 — 아이폰에서는 고르는 판이 아직 떠 있을 수 있는데, 거기서 어떻게 되는지 볼 수 없었다
+  if (e.target.id === 'voxSel') { S.vox = SC.okVox(e.target.value); save(); setTxt($('#voxD'), voxHelp(Voice.voices().forced)); }
   if (e.target.id === 'camFile' && e.target.files[0] && P && P.camMode) camStart(e.target.files[0]);
   if (e.target.id === 'backupIn' && e.target.files[0]) importBackup(e.target.files[0], e.target);
 });

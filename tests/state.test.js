@@ -146,7 +146,7 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
 {
   // 이어 가는 설정: 예시 기록에서 내 기록으로, 운동 기록 지우기, 저장된 예시 기록 다시 만들기가 모두 이 목록
   const st = Object.assign(good(), { mode: 'full', voice: true, sound: false, golf: { balls: 3 }, tip: 'mode', notified: 'x', draft: { a: 1 } }), pf = SC.prefsOf(st);
-  ok(same(Object.keys(pf), ['plan', 'min', 'level', 'mode', 'voice', 'sound', 'cam', 'profile', 'golf']) && pf.mode === 'full' && pf.level === 'hard' && pf.min === 10 && pf.cam === true && pf.voice === true && pf.sound === false && pf.profile === st.profile && pf.plan === st.plan && pf.golf === st.golf, '이어 가는 설정: 일정 · 시간 · 난이도 · 동작 구성 · 음성 · 소리 · 카메라 · 프로필 (+ 투어)');
+  ok(same(Object.keys(pf), ['plan', 'min', 'level', 'mode', 'voice', 'vox', 'sound', 'cam', 'profile', 'golf']) && pf.mode === 'full' && pf.level === 'hard' && pf.min === 10 && pf.cam === true && pf.voice === true && pf.sound === false && pf.profile === st.profile && pf.plan === st.plan && pf.golf === st.golf, '이어 가는 설정: 일정 · 시간 · 난이도 · 동작 구성 · 음성 · 고른 목소리 · 소리 · 카메라 · 프로필 (+ 투어)');
   ok(!('golf' in SC.prefsOf(good())) && !['history', 'checks', 'prog', 'tip', 'draft', 'notified', 'demo'].some(k => k in pf), '운동 기록 · 체크 · 시간 배율 · 알림 · 임시 기록은 이어 가지 않음');
   const wiped = Object.assign(SC.fresh(), SC.prefsOf(st));
   ok(wiped.mode === 'full' && wiped.level === 'hard' && wiped.history.length === 0 && same(wiped.prog, {}) && wiped.profile.birth === 1976 && !('tip' in wiped), "운동 기록을 지워도 '일반' 구성 · 난이도 · 출생 연도는 그대로");
@@ -201,7 +201,7 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   // 두 탭: 이 탭에서 바꾼 것이 아니면 그쪽 값 — 켜 주기만 하고 건드리지 않은 탭이 다른 탭에서 끈 것을 되켜지 않는다
   ok(SC.pick3(true, true, false) === false && SC.pick3(true, false, true) === false && SC.pick3(false, true, false) === true && SC.pick3(true, true, true) === true && SC.pick3(false, false, true) === true, '두 탭의 음성 안내: 바꾼 쪽의 값');
   const app = require('fs').readFileSync(D + '/app.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  ok(/prefs\.voice = SC\.pick3\(synced\.p\.voice, S\.voice, E\.voice\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice \}/.test(app), '화면: 두 탭을 합칠 때 음성 안내도 바꾼 쪽의 값(SC.pick3)');
+  ok(/prefs\.voice = SC\.pick3\(synced\.p\.voice, S\.voice, E\.voice\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(app), '화면: 두 탭을 합칠 때 음성 안내도 바꾼 쪽의 값(SC.pick3)');
 }
 
 /* ---------- 20) 난이도 설명 줄의 투어 성장 (v7.2): 배율 숫자 대신 말로. 실제 배율(Golf.LVMUL)과 짝이 맞는가 ---------- */
@@ -287,6 +287,35 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   ok(same(L({ bk: now - 5, up: '2026-10-20' }, { bk: far, up: '2027-01-01' }, now), { bk: now - 5, up: '2026-10-20' }) && same(L({ bk: far, up: '2027-01-01' }, { bk: 0, up: '' }, now), { bk: 0, up: '' }) && same(L({ bk: now - 5, up: '2026-10-26' }, { bk: now - 9, up: '2026-10-01' }, now), { bk: now - 5, up: '2026-10-26' }),
     '두 탭 합치기에 지금 시각을 주면: 앞날로 적힌 백업한 때 · 그대로를 고른 날은 버리고 나머지 가운데 나중 것');
   ok(same(L({ bk: 5, up: '2026-12-01' }, { bk: far, up: '2027-01-01' }), { bk: far, up: '2027-01-01' }), '지금 시각을 안 주면 전과 같다(나중 것)');
+}
+
+/* ---------- 24) 고른 목소리(vox) (v7.3): 새 상태 · 옛 저장본 · 점검 · 이어 가는 설정 · 백업 왕복 · 두 탭 합치기 ---------- */
+{
+  const rt = st => read(JSON.parse(JSON.stringify(st))).state, yuna = 'com.apple.voice.compact.ko-KR.Yuna', eddy = 'com.apple.eloquence.ko-KR.Eddy';
+  { const f = SC.fresh(), keys = Object.keys(f); ok(f.vox === '' && keys.indexOf('vox') === keys.indexOf('von') + 1 && keys.indexOf('sound') === keys.indexOf('vox') + 1, "새 상태: 고른 목소리 없음(vox '' = 자동)"); }
+  { const s = Object.assign(good(), { vox: eddy }), r = read(JSON.parse(JSON.stringify(s))); ok(r && r.dropped === 0 && r.state.vox === eddy && same(r.state, s) && rt(rt(s)).vox === eddy && rt(Object.assign(good(), { vox: '한국어 대한민국' })).vox === '한국어 대한민국' && rt(Object.assign(good(), { vox: 'Korean|ko' })).vox === 'Korean|ko', '저장본에 적힌 선택은 점검을 거쳐도 그대로 (값 · 순서까지, 다시 저장해도)'); }
+  // 옛 저장본: 그 칸이 없다 → '' (자동)
+  { const v72 = JSON.parse(JSON.stringify(good())); delete v72.vox; const v70 = JSON.parse(JSON.stringify(v72)); delete v70.von; delete v70.bk; delete v70.up;
+    const v1 = read({ v: 1, history: [{ date: '2025-03-01', c: 'pelvis', s: [0, 1, -1] }] }).state, v2 = read({ v: 2, vox: eddy, history: [{ date: '2025-06-01', t: 5, min: 10, dur: 600, holes: [{ id: 'plank', sets: 2, sec: 40, d: 0 }], load: {} }] }).state;
+    ok(read(v72).state.vox === '' && same(read(v72).state, Object.assign(good(), { vox: '' })) && read(v70).state.vox === '' && v1.vox === '' && v2.vox === '' && SC.migrate({ v: 1, history: [] }).vox === '', "v7.2 · v7.0 · v1 · v2 저장본(그 칸이 없음) → vox '' (자동). 다른 값은 그대로"); }
+  // 엉뚱한 값: 글자가 아닌 것 · 너무 긴 것 · 태그로 읽힐 글자나 제어 문자가 든 것 → '' (다듬어서 받지 않는다: 다듬은 글자는 어느 목소리의 열쇠도 아니다)
+  { const bad = ['<img src=x onerror=alert(1)>', 'a"b', "a'b", 'a&b', 'a`b', 'a\nb', 'a\u0000b', 'x'.repeat(SC.VOX.MAX + 1), 5, 0, NaN, null, true, {}, [eddy], ['x']];
+    const out = bad.map(b => read(Object.assign(JSON.parse(JSON.stringify(good())), { vox: b })).state);
+    ok(out.every(s => s.vox === '' && !/[<>]/.test(JSON.stringify(s))) && bad.every(b => SC.okVox(b) === '') && rt(Object.assign(good(), { vox: 'x'.repeat(SC.VOX.MAX) })).vox.length === SC.VOX.MAX && SC.okVox(yuna) === yuna && SC.okVox('') === '', `엉뚱한 vox ${bad.length}가지는 빈 글자(자동)로. ${SC.VOX.MAX}자까지의 보통 글자는 그대로`); }
+  // 이어 가는 설정: 운동 기록을 지우거나 예시 기록에서 넘어와도 고른 목소리는 남는다
+  { const s = Object.assign(good(), { vox: yuna }), pf = SC.prefsOf(s), wiped = Object.assign(SC.fresh(), pf);
+    ok(SC.PREFS.includes('vox') && pf.vox === yuna && wiped.vox === yuna && wiped.history.length === 0 && Object.assign(SC.fresh(), SC.prefsOf(good())).vox === '', '이어 가는 설정에 고른 목소리가 들어 있다: 기록을 지워도 · 예시 기록에서 넘어와도 그대로'); }
+  // 백업 파일 왕복, 그리고 불러올 때: 백업에 적힌 값 그대로(다른 설정과 같다). 그 기기의 목록에 없는 목소리면 Voice가 자동으로 말한다(SC.voicePick)
+  { const S0 = Object.assign(good(), { vox: eddy }), file = JSON.stringify({ app: 'baro', exported: '2026-12-12T00:00:00.000Z', data: S0 }), j = JSON.parse(file), back = read(j.data).state, prev = Object.assign(good(), { vox: yuna });
+    const old = JSON.parse(JSON.stringify(good())); delete old.vox;
+    ok(back.vox === eddy && SC.importMode(back, j.data, prev).vox === eddy && SC.importMode(read(old).state, old, prev).vox === yuna && SC.importMode(read(old).state, old, SC.fresh()).vox === '' && SC.voicePick([{ name: 'Yuna', lang: 'ko-KR', voiceURI: yuna }], back.vox).voice.voiceURI === yuna, '백업 파일 왕복: 고른 목소리도 그대로. 불러오면 백업의 값 — 이 기기에 없는 목소리면 자동으로 말한다. 그 칸이 없는 옛 백업이면 이 기기에서 고른 것 그대로'); }
+  // (검토) 백업의 vox 칸이 모양이 틀린 값이면(손댄 파일) 칸이 없는 백업처럼 이 기기에서 고른 것 그대로다. 전에는 숫자면 이 기기의 선택이 남고, 너무 긴 글자면 자동으로 바뀌었다(같은 '틀린 값'이 달리 다뤄졌다)
+  { const prev = Object.assign(good(), { vox: yuna }), imp = (v, pv = prev) => { const dd = Object.assign(JSON.parse(JSON.stringify(good())), { vox: v }); return SC.importMode(read(JSON.parse(JSON.stringify(dd))).state, dd, pv).vox; }, long = 'x'.repeat(SC.VOX.MAX);
+    ok(imp(12345) === yuna && imp('y'.repeat(10000)) === yuna && imp(long + 'x') === yuna && imp(null) === yuna && imp({ a: 1 }) === yuna && imp('"><img src=x>') === yuna && imp('a\nb') === yuna && imp('y'.repeat(10000), SC.fresh()) === '' && imp(long) === long && imp(eddy) === eddy && imp('') === '' && imp('한국어 대한민국') === '한국어 대한민국',
+      "백업의 vox가 틀린 값(숫자 · 너무 긴 글자 · 태그 글자 · 줄바꿈 · 객체 · null)이면 어느 것이든 이 기기에서 고른 것 그대로(처음 쓰는 기기면 자동). 바른 값이면 백업의 값('' = 자동도 값이다)"); }
+  // 두 탭: 이 탭에서 바꾼 것이 아니면 그쪽 값 (음성 안내와 같다)
+  { const app = require('fs').readFileSync(D + '/app.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    ok(SC.pick3('', '', eddy) === eddy && SC.pick3('', yuna, eddy) === yuna && SC.pick3(eddy, '', eddy) === '' && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(app), '두 탭의 고른 목소리: 바꾼 쪽의 값 (건드리지 않은 탭이 다른 탭에서 고른 목소리를 자동으로 되돌리지 않는다)'); }
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');

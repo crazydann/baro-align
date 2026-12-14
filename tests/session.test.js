@@ -473,7 +473,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/const r = SC\.recommend\(SC\.recInput\(S, m, today\(\)\)\);/.test(fn('function rec(')) && /JSON\.stringify\(S\.profile\)/.test(fn('function rec(')), '추천: SC.recInput(S, 분, 오늘)을 그대로 넘긴다 (동작 구성·난이도·출생 연도가 빠지지 않는다)');
   ok(/const keepPrefs = \(\) => SC\.prefsOf\(S\);/.test(code) && /Object\.assign\(demo\(\), SC\.prefsOf\(r\.state\)\)/.test(fn('function parse(')) && (code.match(/Object\.assign\(fresh\(\), keepPrefs\(\)\)/g) || []).length === 2, "이어 가는 설정은 SC.prefsOf 한 목록: 내 기록으로 시작 · 운동 기록 지우기 · 저장된 예시 기록 다시 만들기");
   const mg = fn('function mergeExt(');
-  ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
+  ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
   ok(/const learning = \(\) => !!P && SC\.isLearning\(P\.phase, P\.left\);/.test(code) && /const waiting = \(\) => SC\.isWaiting\(\{ gate: camGate\(\), stalled: camGate\(\) && camStalled\(\), phase: P\.phase, ready: P\.ready, left: P\.left \}\);/.test(code), '카메라 인식을 기다릴지·익히는 시간인지는 SC.isWaiting · SC.isLearning');
   ok((code.match(/P\.left = P\.total = prepNow\(\)/g) || []).length === 2 && /const prepNow = \(\) => SC\.prepSec\(P\.fresh\[cur\(\)\.id\] \|\| 0\);/.test(code) && /fresh: pl\.kinds/.test(fn('function startSession(')) && /P\.left = P\.total = prepNow\(\)/.test(fn('function rate(')), '긴 준비는 첫 운동(startSession)과 다음 운동(rate) 모두에서: 준비 시간은 SC.prepSec(새 동작의 단계)');
   ok(/const e = SC\.cutEntry\(/.test(fn('function savePartial(')) && /const e = SC\.draftEntry\(S\.draft\)/.test(fn('async function recoverDraft(')), '중간에 끝난 운동은 SC.cutEntry의 모양으로 (단순 구성의 공·성장 점수가 맞게)');
@@ -888,22 +888,31 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/function animWake\(\) \{ if \(performance\.now\(\) - lastTs > 1500\) \{ cancelAnimationFrame\(animRaf\); animOn = true; animRaf = requestAnimationFrame\(animate\); \} \}/.test(code) && /P\.tk\+\+;\s*animWake\(\);/.test(gt) && (code.match(/requestAnimationFrame\(animate\)/g) || []).length === 3 && (code.match(/animRaf = requestAnimationFrame\(animate\)/g) || []).length === 3, '화면: 세트 시계를 돌리는 그림 루프가 멈춰 있으면 1초 눈금에서 다시 건다 (루프는 언제나 한 줄기: 건 것을 지우고 다시 건다)');
 }
 
-// 32) v7.1 소리로 세기: 세트 동안 말할 것의 시간표 (SC.cueOf · SC.cueWords · SC.cueTick · SC.cueOn). 시간표는 세트 시계 위에 놓인다: 그림 · 템포 칩과 같은 시계
+// 아래 시험의 글자에서 구간 이름과 수 사이(SC.CUE.JOIN: 지금은 빈칸)는 '+'로 적는다('내리기+삼'). 이음말을 쉼표로 바꾸면 이 줄 아래의 글자는 그대로 두고 CUE.JOIN과 그것을 적어 둔 시험 한 줄만 고친다 (v7.3)
+const jn = s => s.replace(/\+/g, SC.CUE.JOIN);
+const SINO9 = [2, 3, 4, 5, 6, 7, 8, 9].map(k => SC.sinoKo(k)); // 이름에 붙는 수(이 · 삼 · …)
+// 32) v7.1 소리로 세기(v7.3부터 거꾸로 센다): 세트 동안 말할 것의 시간표 (SC.cueOf · SC.cueWords · SC.cueTick · SC.cueOn). 시간표는 세트 시계 위에 놓인다: 그림 · 템포 칩과 같은 시계
 {
   const C = SC.CUE, list = (o, to) => SC.cueWords(o, -1, to == null ? o.sec * 1000 : to), txt = ws => ws.map(w => w.text).join('|');
   // 한글 수
-  ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 34, 99].map(SC.numKo).join() === '하나,둘,셋,넷,다섯,여섯,일곱,여덟,아홉,열,열하나,열둘,스물,스물하나,서른넷,아흔아홉', '세는 말: 하나 · 둘 · … · 열하나 · 스물 · 서른넷');
+  ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(SC.sinoKo).join() === '일,이,삼,사,오,육,칠,팔,구,십,십일' && C.JOIN === ' ' && SC.cueName('내리기', 3) === '내리기 삼' && SC.cueName('올리기', 2) === jn('올리기+이') && SC.cueName('내쉬기', 7) === jn('내쉬기+칠') && SC.cueName('올리기', 1) === '올리기' && SC.cueName('올리기', 0) === '올리기',
+    "세는 말(v7.3): 구간 이름에 그 구간의 초를 붙여 말하고('내리기 삼'), 남은 초를 일 · 이 · 삼으로 센다(준비의 '삼, 이, 일'과 같은 말). 1초 남짓이면 이름만. 이름과 수 사이는 CUE.JOIN 하나(지금은 빈칸)");
+  ok([500, 600, 1000, 1100, 1399, 1400, 1500, 2000, 2300, 2399, 2400, 2700, 3000, 4000, 7000].map(SC.cueN).join('') === '111112222233347', '구간을 몇 초로 세는가(cueN): 이름 하나 + 그 뒤로 0.4초 넘게 남는 1초마다 하나 → 3초 3 · 2.3초 2 · 1.5초 2 · 1.3초 1(이름만) · 7초 7');
+  { const p3 = { of: 1000, n: 3, name: '내리기' }, d = SC.sayMs('내리기' + C.JOIN, C.RATE);
+    ok([500, 1000, 1999, 2000, 2999, 3000, 3999, 9000].map(t => SC.cueLeft(p3, t)).join('') === '33322111' && SC.cueLeft({ of: 0 }, 5000) === 1, '남은 초(cueLeft): 구간이 시작될 때 그 구간의 초, 1초가 지날 때마다 하나씩 줄어 1까지 (구간이 시작되기 전에는 그 구간의 초)');
+    ok(SC.cueNow(p3, 1000) === 3 && SC.cueNow(p3, 1999 - d) === 3 && SC.cueNow(p3, 2000 - d) === 2 && SC.cueNow(p3, 2999 - d) === 2 && SC.cueNow(p3, 3000 - d) === 1 && SC.cueNow(p3, 0, '시작, ') === 3 && SC.cueNow(p3, 2000 - SC.sayMs('시작, 내리기' + C.JOIN, C.RATE), '시작, ') === 2,
+      `이름과 함께 말할 수(cueNow): 이름(과 이음말)을 다 말하고 수가 들릴 때의 남은 초. 제때 말하는 이름('내리기' ${d}ms)은 그 구간의 초 그대로이고, 늦게 말하기 시작한 이름은 그만큼 줄어든 수`); }
   ok([2, 3, 4, 5, 10, 11, 12, 14, 15, 20, 21, 22].map(SC.ordKo).join() === '두 번째,세 번째,네 번째,다섯 번째,열 번째,열한 번째,열두 번째,열네 번째,열다섯 번째,스무 번째,스물한 번째,스물두 번째', '차례: 두 번째 · 세 번째 · … · 열한 번째 · 스무 번째');
   ok([1, 2, 3, 4, 5, 6, 10, 11, 20].map(SC.repWord).join() === '한 번,두 번,세 번,네 번,다섯 번,여섯 번,열 번,열한 번,스무 번', '카메라가 인정한 횟수: 한 번 · 두 번 · … (세는 말 둘 · 셋과 헷갈리지 않게 번을 붙인다)');
   ok([5, 10, 15, 20, 25, 30, 45, 60, 75].map(SC.sinoKo).join() === '오,십,십오,이십,이십오,삼십,사십오,육십,칠십오', '초: 오 · 십 · 십오 · … · 칠십오');
-  ok([0, -1, 100, 1.5, NaN, '2', null].every(n => SC.numKo(n) === '' && SC.ordKo(n) === '' && SC.repWord(n) === '' && SC.sinoKo(n) === ''), '수가 아니거나 1~99 밖이면 빈 말 (엉뚱한 말을 하지 않는다)');
-  ok(SC.sayMs('둘', 1.1) < 450 && SC.sayMs('올리기', 1.1) < 800 && SC.sayMs('두 번째, 올리기', 1.1) > SC.sayMs('올리기', 1.1) + 500 && SC.sayMs('둘', 1) > SC.sayMs('둘', 1.1) && SC.sayMs('', 1) > 0, `말하는 데 걸리는 시간의 어림: 둘 ${SC.sayMs('둘', 1.1)}ms · 올리기 ${SC.sayMs('올리기', 1.1)}ms · 두 번째, 올리기 ${SC.sayMs('두 번째, 올리기', 1.1)}ms`);
+  ok([0, -1, 100, 1.5, NaN, '2', null].every(n => SC.ordKo(n) === '' && SC.repWord(n) === '' && SC.sinoKo(n) === ''), '수가 아니거나 1~99 밖이면 빈 말 (엉뚱한 말을 하지 않는다)');
+  ok(SC.sayMs('일', 1.1) < 450 && SC.sayMs('올리기', 1.1) < 800 && SC.sayMs('두 번째, 올리기', 1.1) > SC.sayMs('올리기', 1.1) + 500 && SC.sayMs('일', 1) > SC.sayMs('일', 1.1) && SC.sayMs('', 1) > 0 && SC.sayMs(jn('돌아오기+이'), 1.1) <= 1000 + C.LATE - 100, `말하는 데 걸리는 시간의 어림: 일 ${SC.sayMs('일', 1.1)}ms · 올리기 ${SC.sayMs('올리기', 1.1)}ms · 두 번째, 올리기 ${SC.sayMs('두 번째, 올리기', 1.1)}ms · 가장 긴 이름과 수('돌아오기 이') ${SC.sayMs(jn('돌아오기+이'), 1.1)}ms(다음 수는 1초 뒤다)`);
   // 템포 칩과 같은 셈 (app.js updTempo): 그 순간 칩이 보여 주는 구간 이름
   const chip = (tp, mv, ms) => { const [a, b, c, d] = tp, T = a + b + c + d, lead = d * 0.75, u = (ms / 1000) % T, e1 = lead + a, e2 = e1 + b, e3 = e2 + c; return u < lead ? (d >= 1 ? '멈춤' : mv[0]) : u < e1 ? mv[0] : u < e2 ? '멈춤' : u < e3 ? mv[1] : d >= 1 ? '멈춤' : mv[0]; };
   // 모든 템포 운동 × 난이도 × 세트 시간(15~75초)
-  const bad = { open: [], hangul: [], order: [], gap: [], name: [], count: [], go: [], ord: [], last: [], rn: [], end: [], frames: [], split: [], lost: [], cnt: [], fin: [] };
+  const bad = { open: [], hangul: [], order: [], gap: [], name: [], count: [], go: [], ord: [], last: [], rn: [], end: [], frames: [], split: [], lost: [], cnt: [], fin: [], first: [], endnum: [] };
   const note = (k, id, lv, sec, m) => { if (bad[k].length < 3) bad[k].push(`${id}@${lv} ${sec}초 ${m}`); };
-  let sets = 0, words = 0, more = 0, fins = 0; const shapes = new Set();
+  let sets = 0, words = 0, more = 0, fins = 0, nums = 0; const shapes = new Set(), over = { open: 0, ord: 0 }, cutOpen = new Set(), cutName = new Set(), cutEnd = new Set();
   for (const id in EX) for (const lv of SC.LEVEL_KEYS) {
     const x = SC.exAt(id, lv); if (!x.tp) continue;
     shapes.add(JSON.stringify(x.tp) + x.mv.join() + x.per);
@@ -912,20 +921,44 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
       const startOf = r => Math.floor((r - 1) / per) * T + L + ((r - 1) % per ? a + b : 0), goOf = r => ((r - 1) % per ? c : a);
       sets++; words += ws.length;
       if (!(ws.length && ws[0].open && ws[0].at === 0 && /^시작/.test(ws[0].text) && ws.filter(w => w.open).length === 1)) note('open', id, lv, sec, ws[0] && ws[0].text);
-      for (const w of ws) if (!/^[가-힣]+( [가-힣]+)*(, [가-힣]+( [가-힣]+)*)?$/.test(w.text)) note('hangul', id, lv, sec, w.text);
+      for (const w of ws) if (!/^[가-힣]+(,? [가-힣]+)*$/.test(w.text)) note('hangul', id, lv, sec, w.text);
       for (let i = 1; i < ws.length; i++) {
         if (!(ws[i].at > ws[i - 1].at)) note('order', id, lv, sec, ws[i].text);
-        if (ws[i].at - ws[i - 1].at < SC.sayMs(ws[i - 1].text, C.RATE) - (i === 1 ? 200 : 0)) note('gap', id, lv, sec, `${ws[i - 1].text} → ${ws[i].text} ${Math.round(ws[i].at - ws[i - 1].at)}ms`);
+        // 앞의 말이 끝날 시간(어림)보다 먼저 차례가 오는 말: 여는 말 바로 뒤(0.2초까지)와 차례를 붙인 말 바로 뒤(0.05초까지)의 수뿐이다. 구간 이름은 한 번도 겹치지 않는다
+        const ov = Math.round(SC.sayMs(ws[i - 1].text, C.RATE) - (ws[i].at - ws[i - 1].at)), kind = i === 1 ? 'open' : ws[i - 1].lead ? 'ord' : '';
+        if (kind) over[kind] = Math.max(over[kind], ov);
+        if (ov > (kind === 'open' ? 200 : kind === 'ord' ? 50 : 0) || (ov > 0 && !ws[i].count)) note('gap', id, lv, sec, `${ws[i - 1].text} → ${ws[i].text} ${Math.round(ws[i].at - ws[i - 1].at)}ms`);
       }
       // 구간 이름은 그 구간이 시작되는 때에, 칩과 같은 이름으로. 세는 말은 그 구간 안에서, 뒤로 0.4초 넘게 남을 때만
+      // 구간 이름은 그 구간이 시작되는 때에, 칩과 같은 이름으로. 세는 말은 그 구간 안에서 1초마다, 뒤로 0.4초 넘게 남을 때만
+      // 거꾸로 세기(v7.3): 구간의 첫 말이 이름과 그 구간의 초 N(구간의 길이에서 여기서 따로 셈한다: 이름 하나 + 그 뒤로 0.4초 넘게 남는 1초마다 하나), 이어지는 말은 N-1 … 1. N이 1이면 이름만
       let ph = null;
       for (const w of ws) {
-        if (w.count) { if (!ph || w.at !== ph.at + (w.count - 1) * 1000 || chip(o.tp, o.mv, w.at + 1) !== ph.name || chip(o.tp, o.mv, w.at + C.KEEP - 1) !== ph.name) note('count', id, lv, sec, `${w.text}@${w.at}`); continue; }
+        if (w.count) {
+          if (!ph || w.count !== ph.left - 1 || w.count < 1 || w.text !== SC.sinoKo(w.count) || w.n !== ph.N || w.at !== ph.at + (ph.N - w.count) * 1000 || chip(o.tp, o.mv, w.at + 1) !== ph.name || chip(o.tp, o.mv, w.at + C.KEEP - 1) !== ph.name) note('count', id, lv, sec, `${w.text}@${w.at}`);
+          if (end - w.at < (w.count - 1) * 1000 + C.KEEP) note('endnum', id, lv, sec, `${w.text}@${w.at}`);
+          if (ph) ph.left = w.count; nums++; continue; }
         if (w.open && !w.go) continue;
         if (w.fin) { ph = null; continue; } // "여기까지": 구간 이름이 아니다 (아래에서 따로 본다)
-        const at = w.go ? startOf(w.r) : w.at; ph = { at, name: w.name };
+        // 세트의 끝이 자르는 구간(검토: 90/90 전환의 마지막 멈춤)은 세트에 남는 시간이 그 구간의 길이다: 2초 멈춤이 0.5초 만에 끝나면 "멈춤"(N 1), 3초 멈춤이 1.75초 만에 끝나면 "멈춤 이 · 일"(N 2).
+        // v7.1이 그 구간에 놓던 말의 수와 같다(세트가 끝나기 0.4초 전까지의 말만 했다). 수 N을 말할 때는 세트가 (N - 1)초 + 0.4초 넘게 남아 있어야 한다
+        const at = w.go ? startOf(w.r) : w.at, dur = Math.min(w.to, end) - w.of; let N = 1; while (dur - N * 1000 >= C.KEEP) N++;
+        if (w.to > end) cutEnd.add(id + '@' + lv);
+        if (w.num > 1 && end - w.of < (w.num - 1) * 1000 + C.KEEP) note('endnum', id, lv, sec, `${w.text}@${w.at}`);
+        ph = { at, name: w.name, N, left: w.num };
         if (chip(o.tp, o.mv, at + 1) !== w.name) note('name', id, lv, sec, `${w.text}@${w.at} 칩 ${chip(o.tp, o.mv, at + 1)}`);
         if (w.go && !w.open && !(w.at <= at && (w.lead ? w.at >= at - w.lead - 1 && w.at + w.lead - at <= 600 : w.at === at))) note('go', id, lv, sec, `${w.text}@${w.at} 시작 ${at}`);
+        // 이름과 함께 말하는 수는 그 구간의 초 N 그대로다. 그보다 작게 말하는 것은 두 가지뿐이다 (둘 다 여기서 따로 셈해 견준다):
+        //   여는 말 — '시작, '을 먼저 말하느라 수가 들릴 때 구간이 이미 1초 넘게 갔으면 그때의 남은 초 (그 수는 뒤에서 다시 세지 않는다)
+        //   차례 바로 앞의 구간 — 수를 붙이면 그 말이 길어져 차례가 0.1초 넘게 밀릴 때는 이름만 (v7.1과 같은 때에 다음 이름이 들리게)
+        const pre = w.text.slice(0, w.text.indexOf(w.name)), nx = ws[ws.indexOf(w) + 1];
+        const openNum = Math.max(1, N - Math.max(0, Math.floor((SC.sayMs('시작, ' + w.name + C.JOIN, C.RATE) - at) / 1000)));
+        const squeezed = !w.open && N > 1 && !!nx && !!nx.go && nx.lead > 0 && w.at + SC.sayMs(pre + w.name + C.JOIN + SC.sinoKo(N), C.RATE) + 60 > nx.of - nx.lead + 100;
+        const want = w.open ? openNum : squeezed ? 1 : N;
+        if (w.n !== N || w.of !== at || w.num !== want) note('first', id, lv, sec, `${w.text}@${w.at} 구간의 초 ${N} · 말한 수 ${w.num} · 바라는 수 ${want}`);
+        if (w.open && want < N) cutOpen.add(id + '@' + lv);
+        if (squeezed) cutName.add(id + '@' + lv);
+        if (w.num > 1) nums++;
       }
       // 차례: 첫 반복은 '시작'이 대신하고, 그 뒤로 두 번째 · 세 번째 … 마지막. 부르는 마지막 반복은 목표 횟수이거나, 세트 시간이 남으면 한 번 더
       const gos = ws.filter(w => w.go), m = gos.length, n = SC.repsIn(id, lv, sec);
@@ -938,7 +971,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
         if (mark.length !== (tail >= C.TAIL ? 1 : 0) || (mark[0] && !(mark[0].at === fin && mark[0].text === C.FIN && mark[0].of == null && ws[ws.length - 1] === mark[0]))) note('fin', id, lv, sec, `남는 시간 ${tail} · 표시 ${mark.length}`);
         if (ws.some(w => !w.open && !w.fin && w.at >= fin)) note('fin', id, lv, sec, '마지막 반복이 끝난 뒤에 구간을 부름');
         if (mark.length) { fins++; const prev = ws[ws.length - 2]; if (prev && prev.at + SC.sayMs(prev.text, C.RATE) > fin + 150) note('fin', id, lv, sec, `앞말(${prev.text})과 겹침`); } }
-      gos.forEach((w, i) => { const lab = !i ? (w.open ? '시작, ' : '') : (i === m - 1 ? '마지막' : SC.ordKo(i + 1)) + ', '; if (w.text !== lab + w.name) note('last', id, lv, sec, w.text); });
+      gos.forEach((w, i) => { const lab = !i ? (w.open ? '시작, ' : '') : (i === m - 1 ? '마지막' : SC.ordKo(i + 1)) + ', '; if (w.text !== lab + w.name + (w.num >= 2 ? C.JOIN + SC.sinoKo(w.num) : '')) note('last', id, lv, sec, w.text); });
       // 화면의 횟수 표시(그림 아래 '3/6')와 같은 번호
       for (const w of gos) if (w.r <= n && Math.min(n, Math.floor(startOf(w.r) / T * per + 1e-9) + 1) !== w.r) note('rn', id, lv, sec, w.text);
       if (ws.some(w => !w.open && w.at > end - C.KEEP)) note('end', id, lv, sec, '');
@@ -947,9 +980,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
         const need = per === 2 ? (second ? [[s0 + a + b, c, o.mv[1]]] : [[s0, a, o.mv[0]], [s0 + a, b, '멈춤']]) : [[s0, a, o.mv[0]], [s0 + a, b, '멈춤'], [s0 + a + b, c, o.mv[1]]];
         for (const [at, dur, name] of need) {
           if (at > end - C.KEEP) continue;
-          const has = ws.some(w => w.name === name && (w.go ? startOf(w.r) : w.at) === at);
+          const hd = ws.find(w => !w.count && w.name === name && (w.go ? startOf(w.r) : w.at) === at), has = !!hd; let N = 1; while (dur - N * 1000 >= C.KEEP) N++;
           if (!has && (dur >= C.NAME || at === startOf(r))) note('lost', id, lv, sec, `${r}번째 ${name}@${at}`);
-          for (let j = 1; has && dur - j * 1000 >= C.KEEP && at + j * 1000 <= end - C.KEEP; j++) if (!ws.some(w => w.count === j + 1 && w.at === at + j * 1000)) { const t = at + j * 1000; if (!ws.some(w => w.go && w.lead && w.at - 500 <= t && t <= w.at + SC.sayMs(w.text, C.RATE))) note('cnt', id, lv, sec, `${name} ${j + 1}`); } // 빠진 세는 말의 자리는 차례를 말하는 중이다
+          for (let j = 1; has && j < N && N - j < hd.num && at + j * 1000 <= end - C.KEEP; j++) if (!ws.some(w => w.count === N - j && w.at === at + j * 1000)) { const t = at + j * 1000; if (!ws.some(w => w.go && w.lead && w.at - 500 <= t && t <= w.at + SC.sayMs(w.text.slice(0, w.text.indexOf(w.name)) + w.name, C.RATE))) note('cnt', id, lv, sec, `${name} ${N - j}`); } // 빠진 세는 말의 자리는 차례를 말하는 중이다
         } }
       // 프레임마다 물어도(앱의 animate) 같은 말이 한 번씩, 아무 데서나 나눠 물어도 같다
       const fr = []; for (let t = -1, f = 0; t < end; f++) { const t2 = Math.min(end, f * 1000 / 60); fr.push(...SC.cueWords(o, t, t2)); t = t2; }
@@ -960,34 +993,87 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(sets > 800 && shapes.size >= 30, `모든 템포 운동 × 난이도 × 세트 시간: ${sets}세트, 템포 모양 ${shapes.size}가지, 말 ${words}개`);
   ok(!bad.open.length, "세트는 '시작'으로 연다 (0초, 한 번) " + bad.open.join(' / '));
   ok(!bad.hangul.length, '말은 모두 한글 (숫자 · 영문 없음) ' + bad.hangul.join(' / '));
-  ok(!bad.order.length && !bad.gap.length, '말이 겹치지 않는다: 시각 순서대로, 앞의 말이 끝날 시간(어림) 뒤에 ' + bad.order.concat(bad.gap).join(' / '));
+  ok(!bad.order.length && !bad.gap.length && over.open > 0 && over.ord >= 0, `말이 겹치지 않는다: 시각 순서대로, 앞의 말이 끝날 시간(어림) 뒤에. 앞말이 끝나기 전에 차례가 오는 것은 수뿐이고 그것도 여는 말 바로 뒤(가장 큰 겹침 ${over.open}ms: 0.2초까지)와 차례를 붙인 말 바로 뒤(${over.ord}ms: 0.05초까지)에서만 — 그만큼은 기다렸다 말한다(0.3초 안) ` + bad.order.concat(bad.gap).join(' / '));
   ok(!bad.name.length, '구간 이름은 그 구간이 시작되는 때에, 템포 칩과 같은 이름 ' + bad.name.join(' / '));
-  ok(!bad.count.length, '세는 말(둘 · 셋 …)은 그 구간 안에서 1초마다, 뒤로 0.4초 넘게 남을 때만 (구간이 끝난 뒤에 세지 않는다) ' + bad.count.join(' / '));
+  ok(!bad.count.length && nums > 10000, `세는 말은 남은 초(이 · 일): 그 구간 안에서 1초마다 하나씩 줄어 '일'까지(올라가거나 건너뛰거나 되풀이하지 않는다), 뒤로 0.4초 넘게 남을 때만 (구간이 끝난 뒤에 세지 않는다) — 수 ${nums}개 ` + bad.count.join(' / '));
+  ok(!bad.first.length && String([...cutOpen]) === 'splitSquat@easy' && String([...cutName]) === 'splitSquat@easy', `거꾸로 세기(v7.3): 말하는 구간마다 첫 말이 이름과 그 구간의 초("내리기 삼"), 1초 남짓한 구간은 이름만. 수가 그보다 작은 것은 두 가지뿐이다 — 쉬지 않고 시작하는 긴 이름의 여는 말(수가 들릴 때의 남은 초: ${[...cutOpen]}) · 수를 붙이면 차례가 밀리는 구간(이름만: ${[...cutName]}) ` + bad.first.join(' / '));
+  { const tail = (lv, sec, k) => txt(list(SC.cueOf('hip9090', lv, sec)).slice(-k)), nOf = (lv, sec) => list(SC.cueOf('hip9090', lv, sec)).filter(w => !w.count).pop().n;
+    ok(!bad.endnum.length && [...cutEnd].join() === 'hip9090@easy,hip9090@normal,hip9090@hard' && SC.exAt('hip9090', 'normal').tp.join('-') === '3-2-3-2' && SC.exAt('hip9090', 'hard').tp.join('-') === '3-3-3-3'
+      && tail('normal', 50, 4) === jn('마지막, 넘기기+삼|이|일|멈춤') && nOf('normal', 50) === 1 && tail('normal', 51, 2) === jn('멈춤+이|일') && tail('hard', 60, 2) === '일|멈춤' && tail('hard', 55, 2) === jn('멈춤+이|일') && nOf('hard', 55) === 2 && tail('hard', 50, 3) === jn('멈춤+삼|이|일') && tail('easy', 45, 2) === '일|멈춤',
+      `세트의 끝이 자르는 구간(검토 · ${[...cutEnd].join(' · ')}의 마지막 멈춤뿐이다): 세트에 남는 만큼만 센다 — 수 N을 말할 때는 세트가 (N - 1)초 + 0.4초 넘게 남아 있다. 보통 50초 세트는 2초 멈춤이 0.5초 만에 끝난다: "…${tail('normal', 50, 2).replace('|', ' · ')}"(전에는 "멈춤 이"), 하드 60초는 "${tail('hard', 60, 1)}"(전에는 "멈춤 삼"), 하드 55초(1.75초 남음)는 "${tail('hard', 55, 2).replace('|', ' · ')}", 하드 50초(2.75초 남음)는 "${tail('hard', 50, 3).replace(/\|/g, ' · ')}" ` + bad.endnum.join(' / ')); }
   ok(!bad.go.length, '반복을 시작하는 말은 그 구간이 시작되기 전에 말하기 시작하고, 구간 이름은 구간이 바뀌는 때(0.6초 안)에 들린다 ' + bad.go.join(' / '));
   ok(!bad.ord.length && more > 100 && more < sets, `부르는 반복: 언제나 목표 횟수(화면의 'N회')까지이고 '마지막'은 그 N번째. 세트 시간이 남아 그림이 한 번 더 가기 시작하는 ${more}세트에서도 그 반복은 부르지 않는다 (마칠 수 없는 반복이다) ` + bad.ord.join(' / '));
   ok(!bad.fin.length && fins > 300 && fins < sets && C.FIN === '여기까지' && C.TAIL === 2000, `'마지막' 반복이 끝나는 순간 "${C.FIN}"라고 알려 준다: 세트가 2초 넘게 남는 ${fins}세트에서 한 번씩, 그 뒤로는 아무 말도 없다 (듣기만 하는 사람이 한 번 더 가야 하는지 머뭇거리지 않게) ` + bad.fin.join(' / '));
-  ok(!bad.last.length, "차례: '시작, 올리기' → '두 번째, 올리기' → … → '마지막, 올리기' " + bad.last.join(' / '));
+  ok(!bad.last.length, "차례: '시작, 올리기 이' → '두 번째, 올리기 이' → … → '마지막, 올리기 이' " + bad.last.join(' / '));
   ok(!bad.rn.length, "차례는 화면의 횟수 표시('3/6')와 같은 번호 " + bad.rn.join(' / '));
   ok(!bad.end.length, '세트가 끝나기 직전(0.4초)에는 말하지 않는다 ' + bad.end.join(' / '));
-  ok(!bad.lost.length && !bad.cnt.length, "부르는 반복의 구간 이름은 빠지지 않고, 세는 말은 차례를 말할 자리와 겹칠 때만 빠진다 " + bad.lost.concat(bad.cnt).join(' / '));
+  ok(!bad.lost.length && !bad.cnt.length, "부르는 반복의 구간 이름은 빠지지 않고, 세는 말은 차례를 말할 자리와 겹칠 때만(끝의 수부터) 빠진다 " + bad.lost.concat(bad.cnt).join(' / '));
   ok(!bad.frames.length && !bad.split.length, '프레임마다 물어도, 아무 데서나 나눠 물어도 같은 말이 한 번씩 ' + bad.frames.concat(bad.split).join(' / '));
   // 눈으로 읽는 시간표 (대표 모양)
   const head = (id, lv, sec, to) => txt(list(SC.cueOf(id, lv, sec), to));
-  ok(head('bridge', 'normal', 45, 15000) === '시작, 올리기|둘|멈춤|둘|내리기|둘|셋|두 번째, 올리기|둘|멈춤|둘|내리기|둘|셋|세 번째, 올리기', '브릿지 보통(2-2-3): ' + head('bridge', 'normal', 45, 9000));
-  ok(/마지막, 올리기\|둘\|멈춤\|둘\|내리기\|둘\|셋$/.test(head('bridge', 'normal', 45)) && (head('bridge', 'normal', 45).match(/올리기/g) || []).length === 6 && SC.repsIn('bridge', 'normal', 45) === 6, '브릿지 보통 45초: 여섯 번, 마지막은 "마지막, 올리기 … 내리기, 둘, 셋"');
+  ok(head('bridge', 'normal', 45, 15000) === jn('시작, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|두 번째, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|세 번째, 올리기+이'), '브릿지 보통(2-2-3): ' + head('bridge', 'normal', 45, 9000));
+  ok(head('bridge', 'normal', 45).endsWith(jn('|마지막, 올리기+이|일|멈춤+이|일|내리기+삼|이|일')) && (head('bridge', 'normal', 45).match(/올리기/g) || []).length === 6 && SC.repsIn('bridge', 'normal', 45) === 6, '브릿지 보통 45초: 여섯 번, 마지막은 "마지막, 올리기 이 … 내리기 삼, 이, 일"');
   ok(head('bridge', 'easy', 40, 9000) === '시작|올리기|멈춤|내리기|두 번째, 올리기|멈춤|내리기|세 번째, 올리기', '이지(그림의 박자 1.1초씩): ' + head('bridge', 'easy', 40, 9000));
-  ok(head('breath9090', 'hard', 55, 14000) === '시작, 내쉬기|둘|셋|넷|다섯|여섯|일곱|멈춤|둘|셋|마시기|둘|셋|넷', '벽 호흡 하드(7-3-4): ' + head('breath9090', 'hard', 55, 14000));
-  ok(head('catCow', 'normal', 40, 9000) === '시작|가슴 열기|둘|셋|등 말기|둘|셋|멈춤' && !/셋\|멈춤\|등 말기/.test(head('catCow', 'normal', 40)), '캣카우 보통(3-0.5-3-2): 0.5초 구간은 말하지 않는다 → ' + head('catCow', 'normal', 40, 9000));
-  ok(head('hip9090', 'normal', 45, 12000) === '시작|넘기기|둘|셋|멈춤|두 번째, 넘기기|둘|셋|멈춤|세 번째, 넘기기' && list(SC.cueOf('hip9090', 'normal', 45)).filter(w => w.go).length === SC.repsIn('hip9090', 'normal', 45), '90/90 전환(한 바퀴에 두 번): 넘길 때마다 차례 → ' + head('hip9090', 'normal', 45, 12000));
-  ok(head('reverseCrunch', 'easy', 40, 8000) === '시작, 올리기|내리기|둘|두 번째, 올리기|내리기|둘|세 번째, 올리기' && head('splitSquat', 'easy', 40, 9000) === '시작, 내려가기|둘|셋|올라오기|두 번째, 내려가기|둘|셋|올라오기' && head('rockback', 'easy', 40, 9000) === '시작, 뒤로|둘|멈춤|둘|돌아오기|두 번째, 뒤로|둘|멈춤|둘|돌아오기', '초가 딱 떨어지지 않는 템포(1-0.3-2.7-0 · 3-0.3-1.5-0.2 · 1.5-2-1.2-0.3)');
+  ok(head('breath9090', 'hard', 55, 14000) === jn('시작, 내쉬기+칠|육|오|사|삼|이|일|멈춤+삼|이|일|마시기+사|삼|이|일'), '벽 호흡 하드(7-3-4): ' + head('breath9090', 'hard', 55, 14000));
+  ok(head('catCow', 'normal', 40, 9000) === jn('시작|가슴 열기+삼|이|일|등 말기+삼|이|일|멈춤+이') && !/일\|멈춤[^|]*\|등 말기/.test(head('catCow', 'normal', 40)), '캣카우 보통(3-0.5-3-2): 0.5초 구간은 말하지 않는다. 시작 자세의 "멈춤 이" 뒤의 "일"은 차례("두 번째,")에 자리를 내준다 → ' + head('catCow', 'normal', 40, 9000));
+  ok(head('hip9090', 'normal', 45, 12000) === jn('시작|넘기기+삼|이|일|멈춤+이|두 번째, 넘기기+삼|이|일|멈춤+이|세 번째, 넘기기+삼') && list(SC.cueOf('hip9090', 'normal', 45)).filter(w => w.go).length === SC.repsIn('hip9090', 'normal', 45), '90/90 전환(한 바퀴에 두 번): 넘길 때마다 차례 → ' + head('hip9090', 'normal', 45, 12000));
+  ok(head('reverseCrunch', 'easy', 40, 8000) === jn('시작, 올리기|내리기+삼|이|두 번째, 올리기|내리기+삼|이|세 번째, 올리기') && head('splitSquat', 'easy', 40, 9000) === jn('시작, 내려가기+이|일|올라오기|두 번째, 내려가기+삼|이|일|올라오기') && head('rockback', 'easy', 40, 9000) === jn('시작, 뒤로+이|일|멈춤+이|일|돌아오기|두 번째, 뒤로+이|일|멈춤+이|일|돌아오기'),
+    "초가 딱 떨어지지 않는 템포(1-0.3-2.7-0 · 3-0.3-1.5-0.2 · 1.5-2-1.2-0.3): 1초 남짓한 구간은 이름만, 2.7초는 '삼 · 이'(마지막 '일'은 차례에 자리를 내준다), 쉬지 않고 시작하는 스플릿 스쿼트의 여는 말은 수가 들릴 때의 남은 초('이')");
   { const o = SC.cueOf('bridge', 'hard', 50), ws = list(o), g = ws.filter(w => w.go);
-    ok(SC.repsIn('bridge', 'hard', 50) === 5 && g.length === 5 && g[3].text === '네 번째, 올리기' && g[4].text === '마지막, 올리기' && ws[ws.length - 2].text === '넷' && ws[ws.length - 2].at === 4 * 8500 + 375 + 4000 + 3000 && ws[ws.length - 1].text === '여기까지' && ws[ws.length - 1].at === 4 * 8500 + 375 + 8000 && SC.cueFin(o) === 42375, `세트 시간이 남는 세트(브릿지 하드 50초 · 목표 5회 · 7.6초 남음): '마지막'은 화면의 5/5와 같은 다섯 번째에, 그 반복의 내리기가 끝나는 42.4초에 "여기까지", 그 뒤는 조용히 → …${txt(ws.slice(-7))}`);
+    ok(SC.repsIn('bridge', 'hard', 50) === 5 && g.length === 5 && g[3].text === jn('네 번째, 올리기+이') && g[4].text === jn('마지막, 올리기+이') && ws[ws.length - 2].text === '일' && txt(ws.slice(-5, -1)) === jn('내리기+사|삼|이|일') && ws[ws.length - 2].at === 4 * 8500 + 375 + 4000 + 3000 && ws[ws.length - 1].text === '여기까지' && ws[ws.length - 1].at === 4 * 8500 + 375 + 8000 && SC.cueFin(o) === 42375, `세트 시간이 남는 세트(브릿지 하드 50초 · 목표 5회 · 7.6초 남음): '마지막'은 화면의 5/5와 같은 다섯 번째에, 그 반복의 내리기가 끝나는 42.4초에 "여기까지", 그 뒤는 조용히 → …${txt(ws.slice(-7))}`);
     const d1 = list(SC.cueOf('bridge', 'normal', 50)), h5 = list(SC.cueOf('hip9090', 'hard', 35)), h10 = list(SC.cueOf('hip9090', 'hard', 65)), h9 = list(SC.cueOf('hip9090', 'normal', 45)), e = list(SC.cueOf('bridge', 'normal', 45));
-    ok(txt(d1.slice(-4)) === '내리기|둘|셋|여기까지' && d1[d1.length - 1].at === 44875 && !e.some(w => w.fin) && SC.repsIn('hip9090', 'hard', 35) === 5 && txt(h5.slice(-4)) === '멈춤|둘|셋|여기까지' && h5[h5.length - 1].at === 32250 && SC.repsIn('hip9090', 'hard', 65) === 10 && h10[h10.length - 1].fin && h10[h10.length - 1].at === 62250 && !h9.some(w => w.fin)
+    ok(txt(d1.slice(-4)) === jn('내리기+삼|이|일|여기까지') && d1[d1.length - 1].at === 44875 && !e.some(w => w.fin) && SC.repsIn('hip9090', 'hard', 35) === 5 && txt(h5.slice(-4)) === jn('멈춤+삼|이|일|여기까지') && h5[h5.length - 1].at === 32250 && SC.repsIn('hip9090', 'hard', 65) === 10 && h10[h10.length - 1].fin && h10[h10.length - 1].at === 62250 && !h9.some(w => w.fin)
       && SC.cueFin(SC.cueOf('bridge', 'normal', 45, true)) === Infinity && SC.cueFin(SC.cueOf('plank', 'normal', 30)) === Infinity && SC.cueFin(null) === Infinity && !SC.cueWords(SC.cueOf('bridge', 'normal', 50, true), -1, 90000).some(w => w.fin),
-      `첫날의 브릿지 50초 세트: '…내리기, 둘, 셋' 뒤 44.9초에 "여기까지"(전에는 세트가 끝날 때까지 5.8초 동안 말이 없었다). 남는 시간이 2초가 안 되면(브릿지 45초) 말하지 않는다. 좌우로 넘기는 동작은 넘긴 뒤의 멈춤까지(90/90 전환 하드 35초 · 다섯 번: 32.3초, 65초 · 열 번: 62.3초). 버티기와 카메라가 이끄는 반복 세트에는 없다`);
+      `첫날의 브릿지 50초 세트: '…내리기 삼, 이, 일' 뒤 44.9초에 "여기까지"(전에는 세트가 끝날 때까지 5.8초 동안 말이 없었다). 남는 시간이 2초가 안 되면(브릿지 45초) 말하지 않는다. 좌우로 넘기는 동작은 넘긴 뒤의 멈춤까지(90/90 전환 하드 35초 · 다섯 번: 32.3초, 65초 · 열 번: 62.3초). 버티기와 카메라가 이끄는 반복 세트에는 없다`);
     const b = list(SC.cueOf('bridge', 'normal', 50)).filter(w => w.go), b2 = list(SC.cueOf('bridge', 'normal', 20)).filter(w => w.go);
-    ok(SC.repsIn('bridge', 'normal', 50) === 6 && b.length === 6 && b[5].text === '마지막, 올리기' && SC.repsIn('bridge', 'normal', 20) === 2 && b2.length === 2 && b2[1].text === '마지막, 올리기', '브릿지 보통 50초(화면 6회) · 20초(화면 2회): 소리도 여섯 번 · 두 번, 하나 더 세지 않는다'); }
+    ok(SC.repsIn('bridge', 'normal', 50) === 6 && b.length === 6 && b[5].text === jn('마지막, 올리기+이') && SC.repsIn('bridge', 'normal', 20) === 2 && b2.length === 2 && b2[1].text === jn('마지막, 올리기+이'), '브릿지 보통 50초(화면 6회) · 20초(화면 2회): 소리도 여섯 번 · 두 번, 하나 더 세지 않는다'); }
+  // 템포 칩과 목소리는 같은 수를 보여 주고 말한다 (v7.3). 칩은 app.js의 updTempo를 그 글자 그대로 돌려 읽는다(가짜 화면 두 칸).
+  // 칩은 보통 · 하드에서만 뜬다. 이지의 템포도 같은 셈인지 보려고, 이지는 '칩이 뜬다면 보여 줄 것'을 읽는다(P.lv만 보통으로 준다)
+  { const els = { '#pTempo': { hidden: true, dataset: {}, innerHTML: '' }, '#pTempo2': { hidden: true, dataset: {}, innerHTML: '' } }, env = { $: k => els[k], SC, P: null, curX: null }, upd = appFn('function updTempo() {', env);
+    const chipAt = (x, lv, fin, at, o) => { env.P = { phase: 'work', lv: lv === 'easy' ? 'normal' : lv, at, cue: { fin, o } }; env.curX = () => x; upd();
+      const m = /^<b>([^<]*)<\/b>(?:<i>(\d+)<\/i>)?$/.exec(els['#pTempo'].innerHTML); return els['#pTempo'].hidden || !m ? null : { name: m[1], n: m[2] == null ? null : +m[2], same: els['#pTempo2'].innerHTML === els['#pTempo'].innerHTML }; };
+    // 그 말이 들려주는 수: 글자에서 읽는다(시간표에 적힌 값이 아니라 들리는 그대로). 수 없이 이름만이면 1
+    const SINO = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(SC.sinoKo), heard = w => { const i = SINO.findIndex(x => w.text === x || w.text.endsWith(C.JOIN + x)); return i < 0 ? 1 : i + 1; };
+    const off = { every: [], word: [], dir: [], end: [] }; let samples = 0, matched = 0, spoken = 0, easyOn = null, ends = 0, cuts = 0;
+    for (const id in EX) for (const lv of SC.LEVEL_KEYS) {
+      const x = SC.exAt(id, lv); if (!x.tp) continue;
+      const T = x.tp.reduce((p, q) => p + q, 0) * 1000, key = id + '@' + lv;
+      if (lv === 'easy' && easyOn == null) { env.P = { phase: 'work', lv: 'easy', at: 500, cue: { fin: Infinity } }; env.curX = () => x; els['#pTempo'].hidden = false; upd(); easyOn = !els['#pTempo'].hidden; }
+      // 1) 0.1초마다(두 바퀴): 차례 없이 모든 구간의 말이 다 있는 메트로놈 시간표에서, 그 순간까지 들은 마지막 말의 구간 이름 · 수 = 칩의 이름 · 수
+      const om = SC.cueOf(id, lv, 60, true), wm = SC.cueWords(om, -1, 4 * T).filter(w => w.of != null); let wi = 0;
+      for (let t = T + 7; t < 3 * T; t += 100) {
+        while (wi + 1 < wm.length && wm[wi + 1].at <= t) wi++; const w = wm[wi].at <= t ? wm[wi] : null, chip = chipAt(x, lv, Infinity, t, om); samples++;
+        if (!chip || chip.n == null || !chip.same) { if (off.every.length < 4) off.every.push(`${key} ${t}ms 칩 없음`); continue; }
+        if (!w || t >= w.to) continue; // 말하지 않는 짧은 구간(0.6초보다 짧은 멈춤 · 1초보다 짧은 시작 자세)
+        matched++;
+        if (chip.name !== w.name || chip.n !== heard(w)) { if (off.every.length < 4) off.every.push(`${key} ${t}ms 칩 ${chip.name} ${chip.n} · 목소리 ${w.text}`); }
+      }
+      // 2) 실제 세트의 시간표(차례가 붙고, 차례에 자리를 내준 말은 빠진다): 수를 말하는 순간마다 칩이 그 수다. 이름에 붙은 수는 구간이 시작될 때(여는 말은 그 수가 들릴 때)의 칩과 견준다
+      // 세트 시간은 60초와, 세트의 끝이 구간을 자르는 시간들(90/90 전환: 50 · 51 · 55초 — 끝에서 '멈춤' · '멈춤 이 · 일'을 말한다)
+      for (const sec of id === 'hip9090' ? [60, 50, 51, 55] : [60]) { const o = SC.cueOf(id, lv, sec), ws = list(o).filter(w => w.of != null), fin = SC.cueFin(o);
+        for (const w of ws) {
+          if (!w.count && w.num === 1 && w.n > 1) continue; // 수를 떼고 이름만 말한 구간 (차례에 자리를 내준 것)
+          const t = (w.count ? w.at : w.open && w.num > 1 ? Math.max(w.of, SC.sayMs('시작, ' + w.name + C.JOIN, C.RATE)) : w.of) + 7, chip = chipAt(x, lv, fin, t, o); spoken++;
+          if (!chip || chip.name !== w.name || chip.n !== heard(w)) { if (off.word.length < 4) off.word.push(`${key} ${sec}초 ${w.text}@${w.at} 칩 ${chip && chip.name} ${chip && chip.n}`); }
+        } }
+      // 3) 방향: 한 구간 안에서 칩의 수는 줄어들기만 하고 1에서 끝난다 (v7.1은 1에서 올라갔다)
+      for (const w of wm.filter(q => !q.count && q.of >= T && q.to <= 3 * T)) {
+        const seq = []; for (let t = w.of + 7; t < w.to; t += 100) { const c = chipAt(x, lv, Infinity, t, om); if (c && c.name === w.name && seq[seq.length - 1] !== c.n) seq.push(c.n); }
+        const want = []; for (let k = w.n; k >= 1; k--) want.push(k);
+        if (seq.join() !== want.join() && off.dir.length < 4) off.dir.push(`${key} ${w.name} ${seq.join('·')} (바라는 것 ${want.join('·')})`);
+      }
+      // 4) 세트의 끝(검토): 세트의 마지막 8초를 0.1초마다 — 그때까지 들은 마지막 이름의 구간 안이면 칩의 이름이 그 이름이고, 칩의 수는 그 구간이 세트 안에서 차지하는 길이로 여기서 따로 셈한 남은 초다
+      //    (세트의 끝이 자르는 구간에서 칩만 구간 전체의 길이로 세면 목소리와 어긋난다: 3초 멈춤이 1.75초 만에 끝나는 세트에서 목소리는 "멈춤 이 · 일", 칩은 3 · 2)
+      for (let sec = 15; sec <= 75; sec += id === 'hip9090' ? 1 : 10) { const o = SC.cueOf(id, lv, sec), end = sec * 1000, fin = SC.cueFin(o), nm = list(o).filter(w => w.of != null && !w.count);
+        for (let t = Math.max(7, end - 8000 + 7); t < Math.min(end, fin); t += 100) { const w = nm.filter(q => q.of <= t).pop(); if (!w || t >= w.to || (w.num === 1 && w.n > 1)) continue;
+          const len = Math.min(w.to, end) - w.of; let N = 1; while (len - N * 1000 >= C.KEEP) N++;
+          const want = N - Math.min(Math.floor((t - w.of) / 1000), N - 1), chip = chipAt(x, lv, fin, t, o); ends++; if (w.to > end) cuts++;
+          if (!chip || chip.name !== w.name || chip.n !== want) { if (off.end.length < 4) off.end.push(`${key} ${sec}초 ${t}ms 칩 ${chip && chip.name} ${chip && chip.n} · 바라는 것 ${w.name} ${want}`); } } }
+    }
+    ok(!off.every.length && samples > 5000 && matched > samples * 0.8, `템포 칩 = 목소리(0.1초마다, 모든 템포 운동 × 난이도의 두 바퀴 ${samples}곳 가운데 말하는 구간 ${matched}곳): 칩의 구간 이름과 수가 그때까지 들은 마지막 말의 것과 같다 ` + off.every.join(' / '));
+    ok(!off.word.length && spoken > 1500, `템포 칩 = 목소리(실제 세트의 말 ${spoken}개): 수를 말하는 순간마다 칩이 그 수를 보여 준다 ("내리기 삼"에 내리기 3, "이"에 2, "일"에 1. 여는 말은 그 수가 들릴 때) ` + off.word.join(' / '));
+    ok(!off.dir.length && easyOn === false, '템포 칩의 수는 한 구간 안에서 그 구간의 초부터 1까지 줄어들기만 한다 (칩은 지금처럼 보통 · 하드에서만 뜬다) ' + off.dir.join(' / '));
+    ok(!off.end.length && ends > 20000 && cuts > 500, `템포 칩 = 목소리, 세트의 끝에서도(마지막 8초를 0.1초마다 ${ends}곳 · 그 가운데 세트의 끝이 자르는 구간 ${cuts}곳): 칩도 세트에 남는 만큼만 센다 — 0.5초 남은 멈춤은 1, 1.75초 남은 3초 멈춤은 2 · 1 ` + off.end.join(' / ')); }
   // 세트 시계가 서 있으면 세기도 서 있다가 그 자리에서 이어진다
   { const o = SC.cueOf('bridge', 'normal', 45), out = []; let at = -1;
     for (let f = 0; f < 60 * 80 && at < 45000; f++) { const stop = f >= 200 && f < 800, t2 = stop ? at : at + 1000 / 60; if (stop && SC.cueWords(o, at, t2).length) out.push('!'); out.push(...SC.cueWords(o, at, t2)); at = t2; }
@@ -995,7 +1081,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // 카메라가 이끄는 반복 세트: 차례 없이 메트로놈으로, 세트 시간이 지나도 이어진다
   { const o = SC.cueOf('bridge', 'normal', 45, true), ws = SC.cueWords(o, -1, 90000), T = 7500;
     const cyc = k => ws.filter(w => w.at > k * T + 100 && w.at <= (k + 1) * T + 100).map(w => Math.round(w.at - k * T) + w.text).join('|');
-    ok(o.metro && txt(SC.cueWords(o, -1, 15000)) === '시작, 올리기|둘|멈춤|둘|내리기|둘|셋|올리기|둘|멈춤|둘|내리기|둘|셋' && !ws.some(w => /번째|마지막/.test(w.text)), '카메라가 이끄는 반복 세트: 차례를 붙이지 않는다 (세지도 않은 것을 부르지 않는다) → ' + txt(SC.cueWords(o, -1, 8000)));
+    ok(o.metro && txt(SC.cueWords(o, -1, 15000)) === jn('시작, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|올리기+이|일|멈춤+이|일|내리기+삼|이|일') && !ws.some(w => /번째|마지막/.test(w.text)), '카메라가 이끄는 반복 세트: 차례를 붙이지 않는다 (세지도 않은 것을 부르지 않는다) → ' + txt(SC.cueWords(o, -1, 8000)));
     ok(ws[ws.length - 1].at > 88000 && cyc(1) === cyc(5) && cyc(1) === cyc(10) && ws.filter(w => w.go).every((w, i) => w.r === i + 1 && w.name === '올리기' && (i === 0 || w.at === i * T + 375)), '메트로놈: 세트 시간(45초)이 지나도 목표를 채울 때까지 같은 박자로, 반복을 시작하는 말은 그 구간이 시작되는 때에');
     const next = SC.cueWords(o, 7300, 7300 + C.MERGE).find(w => w.go);
     ok(next && next.name === '올리기' && next.at === 7875 && !SC.cueWords(o, 5000, 5000 + C.MERGE).some(w => w.go), "인정된 횟수를 부를 때 곧(0.7초 안에) 다음 '올리기'를 말할 차례면 한마디로 묶을 수 있다: '한 번, 올리기'"); }
@@ -1011,41 +1097,85 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // 세트 앞뒤와 말하지 않는 때
   ok(['prep', 'switch', 'rest'].every(p => [5, 4, 3, 2, 1, 0].map(l => SC.cueTick(p, l)).join() === ',,삼,이,일,') && SC.cueTick('work', 3) === '' && SC.cueTick('rate', 2) === '' && SC.cueTick('prep', 30) === '', "준비 · 반대쪽 준비 · 휴식의 마지막 3초: '삼, 이, 일'");
   // 안내에 가려 구간 이름을 못 들려줬을 때: 말할 수 있게 되자마자(다음 이름까지 1초 넘게 남았으면), 늦어도 다음 세는 말 자리에 이름을 들려준다
-  { const o = SC.cueOf('bridge', 'normal', 45), ws = list(o), low = ws.find(w => w.text === '내리기'), c2 = ws.find(w => w.count === 2 && w.of === low.of), c3 = ws.find(w => w.count === 3 && w.of === low.of), go2 = ws.find(w => w.r === 2 && w.go);
-    ok(SC.cueText(c2, low.of) === '둘' && SC.cueText(c2, null) === '내리기' && SC.cueText(c2, 123) === '내리기' && SC.cueText(low, null) === '내리기' && SC.cueText(go2, null) === '두 번째, 올리기' && SC.cueText(null, 1) === '', "세는 말 자리: 그 구간의 이름을 들려준 뒤면 수('둘'), 못 들려줬으면 수 대신 이름('내리기')");
-    ok(SC.cueCatch(low, null, low.of + 300, low.of + 3000) === '내리기' && SC.cueCatch(low, low.of, low.of + 300, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2100, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2000, low.of + 3000) === '내리기' && SC.cueCatch(low, null, low.of + 300, null) === '내리기', '따라잡기: 이름을 못 들려준 구간은 바로 들려준다. 다음 구간 이름까지 1초가 안 남았으면 그것을 기다린다');
-    ok(SC.cueCatch(go2, null, go2.at + 10, go2.of + 2000) === '' && SC.cueCatch(go2, null, go2.of, go2.of + 2000) === '올리기' && SC.cueCatch(null, null, 0, null) === '' && SC.cueCatch(c3, low.of, c3.at, c3.at + 1500) === '' && SC.cueCatch(c3, null, c3.at, c3.at + 1500) === '내리기', '따라잡기: 아직 시작되지 않은 구간(차례를 미리 말하는 중)은 기다린다. 차례 없이 이름만 들려준다');
-    ok(ws.every(w => (w.open && !w.go) || w.fin ? w.of == null : w.of != null && w.name && (w.count ? w.at === w.of + (w.count - 1) * 1000 : w.at <= w.of)), '시간표의 말마다 그 말이 속한 구간(시작 시각 · 이름)이 적혀 있다');
-    ok(ws.filter(w => w.of != null).every(w => w.to > w.of) && c3.to === low.to && low.to === low.of + 3000 && SC.cueCatch(low, null, low.to - 900, null) === '내리기' && SC.cueCatch(low, null, low.to - 700, null) === '' && SC.cueCatch(c3, null, low.to - 300, null) === '' && SC.cueCatch(low, null, low.to + 20, null) === '' && SC.cueCatch({ name: '멈춤', of: 1000 }, null, 99000, null) === '멈춤',
+  { const o = SC.cueOf('bridge', 'normal', 45), ws = list(o), low = ws.find(w => w.name === '내리기' && !w.count), c2 = ws.find(w => w.count === 2 && w.of === low.of), c1 = ws.find(w => w.count === 1 && w.of === low.of), go2 = ws.find(w => w.r === 2 && w.go), say = SC.sayMs('내리기' + C.JOIN, C.RATE);
+    ok(low.text === jn('내리기+삼') && c2.at === low.of + 1000 && c1.at === low.of + 2000 && SC.cueText(c2, low.of) === '이' && SC.cueText(c2, null) === jn('내리기+이') && SC.cueText(c2, 123) === jn('내리기+이') && SC.cueText(c1, low.of) === '일' && SC.cueText(c1, null) === '내리기' && SC.cueText(low, null) === jn('내리기+삼') && SC.cueText(go2, null) === jn('두 번째, 올리기+이') && SC.cueText(null, 1) === '', "세는 말 자리: 그 구간의 이름을 들려준 뒤면 수만('이'), 못 들려줬으면 이름과 그 자리의 남은 초('내리기 이'. 1초 남은 자리면 이름만)");
+    ok(SC.cueCatch(low, null, low.of + 300, low.of + 3000) === jn('내리기+삼') && SC.cueCatch(low, low.of, low.of + 300, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2100, low.of + 3000) === '' && SC.cueCatch(low, null, low.of + 2000, low.of + 3000) === '내리기' && SC.cueCatch(low, null, low.of + 300, null) === jn('내리기+삼'), '따라잡기: 이름을 못 들려준 구간은 바로 들려준다(이름과 남은 초). 다음 구간 이름까지 1초가 안 남았으면 그것을 기다린다');
+    ok(SC.cueCatch(low, null, low.of + 999 - say, null) === jn('내리기+삼') && SC.cueCatch(low, null, low.of + 1000 - say, null) === jn('내리기+이') && SC.cueCatch(low, null, low.of + 500, null) === jn('내리기+이') && SC.cueNow(low, low.of + 500) === 2 && SC.cueCatch(low, null, low.of + 1999 - say, null) === jn('내리기+이') && SC.cueCatch(low, null, low.of + 2000 - say, null) === '내리기' && SC.cueNow(low, low.of + 2000 - say) === 1,
+      `따라잡기의 수는 그 수가 들릴 때의 남은 초다: 3초 구간이 0.5초 지났을 때 말하기 시작하면 이름(${say}ms)을 말하는 사이 1초를 넘긴다 → '내리기 이'(그때 '삼'은 이미 지나간 수다). 1초 남짓 남았을 때 들릴 것이면 이름만`);
+    ok(SC.cueCatch(go2, null, go2.at + 10, go2.of + 2000) === '' && SC.cueCatch(go2, null, go2.of, go2.of + 2000) === jn('올리기+이') && SC.cueCatch(null, null, 0, null) === '' && SC.cueCatch(c1, low.of, c1.at, c1.at + 1500) === '' && SC.cueCatch(c1, null, c1.at, c1.at + 1500) === '내리기' && SC.cueCatch(c2, null, c2.at, null) === jn('내리기+이'), '따라잡기: 아직 시작되지 않은 구간(차례를 미리 말하는 중)은 기다린다. 차례 없이 이름과 남은 초만 들려준다');
+    ok(ws.every(w => (w.open && !w.go) || w.fin ? w.of == null : w.of != null && w.name && w.n >= 1 && (w.count ? w.count < w.n && w.at === w.of + (w.n - w.count) * 1000 : w.at <= w.of && w.num >= 1 && w.num <= w.n)), '시간표의 말마다 그 말이 속한 구간(시작 시각 · 이름 · 몇 초로 세는지)과 그 말이 들려주는 수가 적혀 있다');
+    ok(ws.filter(w => w.of != null).every(w => w.to > w.of) && c1.to === low.to && low.to === low.of + 3000 && SC.cueCatch(low, null, low.to - 900, null) === '내리기' && SC.cueCatch(low, null, low.to - 700, null) === '' && SC.cueCatch(c1, null, low.to - 300, null) === '' && SC.cueCatch(low, null, low.to + 20, null) === '' && SC.cueCatch({ name: '멈춤', of: 1000 }, null, 99000, null) === '멈춤',
       '따라잡기: 그 구간이 0.8초도 안 남았거나 이미 끝났으면 이름을 말하지 않는다 (끝난 구간의 이름이 뒤늦게 들리지 않게). 세는 말에도 구간의 끝이 적혀 있다'); }
+  // 시간표의 말을 실제로 말하게 된 때의 글자 (SC.cueSay · 검토): 구간 이름은 앞말이나 안내 뒤에서 0.7초까지 기다렸다 말한다. 제때 말하면 시간표의 글자 그대로이고, 늦게 말하게 된 이름은 수를 그때의 남은 초로 줄인다
+  //   (검토: 0.69초 늦게 나온 "내리기 삼"의 '삼'이 3초 구간의 1.35초째에 들렸다 — 칩은 2. 수만 말할 자리에서 0.66초 늦게 나온 "내리기 이"의 '이'는 0.68초 남았을 때 들렸다)
+  { const o = SC.cueOf('bridge', 'normal', 45), ws = list(o), low = ws.find(w => w.name === '내리기' && !w.count), c2 = ws.find(w => w.count === 2 && w.of === low.of), c1 = ws.find(w => w.count === 1 && w.of === low.of), go2 = ws.find(w => w.r === 2 && w.go);
+    const say = (w, heard, late, next) => SC.cueSay(w, heard, w.at + late, next === undefined ? null : next), d = SC.sayMs('내리기' + C.JOIN, C.RATE), lead = SC.sayMs('두 번째, 올리기' + C.JOIN, C.RATE), fin = ws.find(w => w.fin) || { at: 5000, text: C.FIN, fin: true };
+    ok(say(low, null, 0).text === jn('내리기+삼') && say(low, null, 0).num === 3 && say(low, null, 999 - d).text === jn('내리기+삼') && say(low, null, 1000 - d).text === jn('내리기+이') && say(low, null, 690).text === jn('내리기+이') && say(low, null, 690).num === 2 && say(low, null, 1999 - d).num === 2 && say(low, null, 2000 - d).text === '내리기' && say(low, null, 2000 - d).num === 1 && say(low, low.of, 690).text === jn('내리기+이') && say(low, null, 2900).text === '내리기',
+      `말하게 된 때의 글자 — 구간 이름("내리기 삼" · 3초 구간 · 이름을 말하는 데 ${d}ms): ${999 - d}ms까지 늦어도 "내리기 삼"(수가 첫 1초 안에 들린다), 그 뒤로는 "내리기 이"(0.69초 늦게 나오면 '이'가 2초 남았을 때 들린다), ${2000 - d}ms부터는 이름만. 이름은 늦어도 버리지 않는다`);
+    ok(go2.text === jn('두 번째, 올리기+이') && say(go2, null, 0).text === go2.text && say(go2, null, go2.of + 999 - lead - go2.at).text === go2.text && say(go2, null, go2.of + 1000 - lead - go2.at).text === '두 번째, 올리기' && say(go2, null, go2.of + 1000 - lead - go2.at).num === 1 && go2.of + 1000 - lead - go2.at > 400 && go2.of + 1000 - lead - go2.at < 600 && say(fin, null, 600).text === C.FIN && SC.cueSay(null, null, 0, null).text === '',
+      `말하게 된 때의 글자 — 차례를 붙인 이름("두 번째, 올리기 이" · 수는 말하기 시작한 ${lead}ms 뒤에 들린다): ${go2.of + 999 - lead - go2.at}ms까지 늦어도 그대로, 더 늦으면 "두 번째, 올리기"(수가 들릴 때는 2초 구간이 1초 넘게 갔다). "여기까지"는 그대로`);
+    ok(say(c2, low.of, 0).text === '이' && say(c2, low.of, 250).text === '이' && say(c2, low.of, 250).num === 2 && say(c2, null, 0).text === jn('내리기+이') && say(c2, null, 0).num === 2 && say(c1, null, 0).text === '내리기' && say(c1, null, 0).num === 1 && say(c2, null, 300).text === jn('내리기+이') && say(c2, null, 1000 - d).text === '내리기'
+      && say(c2, null, 500).text === '내리기' && say(c2, null, 500).num === 1 && say(c2, null, 500, c2.at + 500 + 900).text === '' && say(c2, null, 500, c2.at + 500 + 1000).text === '내리기' && say(c1, null, 500).text === '' && say(c1, null, 500).num === 0 && say(c1, null, 200).text === '내리기' && say(c1, null, 301).text === '',
+      "말하게 된 때의 글자 — 수만 말할 자리: 그 구간의 이름을 들려준 뒤면 수만('이'). 못 들려줬으면 이름과 그때의 남은 초(제때면 '내리기 이', 0.5초 늦으면 수가 들릴 때 1초 남짓 남는다: '내리기'). 0.3초를 넘겨 말하게 됐으면 따라잡기와 같다 — 그 구간이 0.8초도 안 남았거나 다음 이름이 1초 안이면 말하지 않는다(끝나 가는 구간의 이름이 다음 이름을 밀어내지 않게)");
+    // 모든 템포 운동 × 난이도(40초 세트 · 카메라가 이끄는 메트로놈도): 제때(그림 세 장 = 0.05초까지 늦어도) 말하면 시간표의 글자 그대로다. 0.7초까지 0.05초씩 늦춰 보면 — 이름은 빠지지 않고,
+    // 글자에 수가 있으면 그 수는 그것이 들리는 순간의 남은 초다(여기서 따로 셈한다: 구간이 세트 안에서 차지하는 길이로 센 N에서, 수가 들릴 때까지 지난 초를 뺀 것)
+    // '제때 말하면 그대로'는 세트가 79초까지일 때의 말이다(검토): 80초부터의 스플릿 스쿼트 이지는 15번째 반복부터 시간표가 차례말을 늦게 시작해, 적힌 "열다섯 번째, 내려가기 삼"이 말로는 '이'가 된다(들리는 순간의 남은 초: 말이 맞다). 루틴의 한 세트는 75초까지다(SEC_MAX)
+    const off = { same: [], name: [], num: [] }; let words = 0, cuts = 0;
+    for (const id in EX) for (const lv of SC.LEVEL_KEYS) { if (!SC.exAt(id, lv).tp) continue;
+      for (const metro of [false, true]) { const o2 = SC.cueOf(id, lv, id === 'hip9090' ? 50 : 40, metro), end = metro ? Infinity : o2.sec * 1000;
+        for (const w of SC.cueWords(o2, 0, metro ? 30000 : end)) { if (w.of == null) continue; words++;
+          for (const late of [0, 16, 50]) { const t = SC.cueSay(w, w.count ? null : w.of, w.at + late, null).text, t2 = SC.cueSay(w, w.of, w.at + late, null).text;
+            if (t !== SC.cueText(w, null) || t2 !== w.text) { if (off.same.length < 4) off.same.push(`${id}@${lv} ${w.text}@${w.at} +${late} → ${t} / ${t2}`); } }
+          const len = Math.min(w.to, end) - w.of; let N = 1; while (len - N * 1000 >= C.KEEP) N++;
+          for (let late = 0; late <= C.NLATE; late += 50) { const at = w.at + late, r = SC.cueSay(w, null, at, null), k = SINO9.findIndex(x => r.text.endsWith(C.JOIN + x)) + 2;
+            if (!w.count && !r.text.includes(w.name)) { if (off.name.length < 4) off.name.push(`${id}@${lv} ${w.text} +${late} → "${r.text}"`); }
+            if (k < 2) { if (r.num > 1) off.num.push(`${id}@${lv} ${w.text} +${late}: 수 ${r.num}인데 글자에 없음`); continue; }
+            const heardAt = at + SC.sayMs(r.text.slice(0, r.text.length - SC.sinoKo(k).length), C.RATE), left = N - Math.min(Math.max(0, Math.floor((heardAt - w.of) / 1000)), N - 1); cuts += late > 0 && k < (w.count || w.num) ? 1 : 0;
+            if (k !== left || r.num !== k) { if (off.num.length < 4) off.num.push(`${id}@${lv} ${w.text}@${w.at} +${late} → "${r.text}" 들릴 때 남은 초 ${left}`); } } } } }
+    ok(!off.same.length && !off.name.length && !off.num.length && words > 3000 && cuts > 3000, `말하게 된 때의 글자 — 모든 템포 운동 × 난이도(40초 세트 · 좌우로 넘기는 동작은 50초)의 말 ${words}개: 제때 말하면 시간표의 글자 그대로. 0.7초까지 늦춰 보아도 이름은 빠지지 않고, 붙인 수는 언제나 그 수가 들리는 순간의 남은 초다(늦어져 수를 줄인 곳 ${cuts}곳) ` + off.same.concat(off.name, off.num).join(' / ')); }
   // 세트를 여는 말: 운동 소개가 끝나기를 기다리느라 늦게 말하게 되면 그때의 구간 이름으로
   { const o = SC.cueOf('bridge', 'normal', 45), t = at => SC.cueOpenAt(o, at).text, h = SC.cueOf('plank', 'normal', 30), e = SC.cueOf('bridge', 'easy', 40);
-    ok(t(0) === '시작, 올리기' && t(250) === '시작, 올리기' && SC.cueOpenAt(o, 0).of === 375 && t(1200) === '시작, 올리기' && t(1700) === '시작' && t(2400) === '시작, 멈춤' && SC.cueOpenAt(o, 2400).of === 2375 && t(3700) === '시작' && t(4500) === '시작, 내리기', `여는 말을 늦게 말할 때(브릿지 보통): 1.2초 '${t(1200)}' · 1.7초 '${t(1700)}'(올리기가 0.8초도 안 남음) · 2.4초 '${t(2400)}' · 4.5초 '${t(4500)}'`);
+    ok(t(0) === jn('시작, 올리기+이') && t(200) === jn('시작, 올리기+이') && t(250) === '시작, 올리기' && SC.cueOpenAt(o, 250).num === 1 && SC.cueOpenAt(o, 250).of === 375 && SC.cueOpenAt(o, 0).of === 375 && SC.cueOpenAt(o, 0).num === 2 && t(600) === '시작, 올리기' && t(1200) === '시작, 올리기' && SC.cueOpenAt(o, 1200).num === 1 && t(1700) === '시작' && t(2400) === '시작, 멈춤' && SC.cueOpenAt(o, 2400).of === 2375 && t(3700) === '시작' && t(4500) === jn('시작, 내리기+이') && SC.cueOpenAt(o, 4500).num === 2 && SC.cueOpenAt(o, 4500).n === 3 && SC.cueOpenAt(o, 4500).to === 7375 && t(4376) === jn('시작, 내리기+이') && [...Array(160)].every((x, i) => !/삼$/.test(t(301 + i * 50))),
+      `여는 말(브릿지 보통): 붙이는 수는 그 수가 들릴 때의 남은 초 — 제때 '${t(0)}' · 0.25초 늦게('바로 시작'으로 소개를 끊은 뒤) '${t(250)}'(수가 들릴 때는 1초 남짓: 이름만. '일'은 제 자리에서 센다) · 0.6초 · 1.2초 '${t(1200)}' · 1.7초 '${t(1700)}'(올리기가 0.8초도 안 남음) · 2.4초 '${t(2400)}' · 4.5초 '${t(4500)}'(3초 구간이지만 '시작, 내리기'를 말하는 데 1.2초가 걸린다: 수가 들릴 때는 2초 남았다 → 늦은 여는 말이 '삼'을 말하는 일은 없다)`);
+    { const sq = SC.cueOf('splitSquat', 'normal', 40), q = at => SC.cueOpenAt(sq, at);
+      ok(q(0).text === jn('시작, 내려가기+삼') && q(0).num === 3 && q(260).text === jn('시작, 내려가기+이') && q(260).num === 2 && q(260).n === 3 && SC.cueOpenAt(SC.cueOf('reverseCrunch', 'easy', 40), 250).text === '시작, 올리기', `긴 이름으로 여는 세트(스플릿 스쿼트 보통 3초 내려가기): 제때면 '${q(0).text}', 0.26초 늦으면 '${q(260).text}' — '시작, 내려가기'를 말하는 사이 1초를 넘긴다(전에는 그 뒤의 수가 여는 말에 밀려 버려졌다)`); }
     ok(SC.cueOpenAt(h, 0).text === '시작, 삼십 초 버티기' && SC.cueOpenAt(h, 2500).text === '시작, 삼십 초 버티기' && SC.cueOpenAt(h, 3500).text === '시작' && SC.cueOpenAt(h, 0).of === null && SC.cueOpenAt(e, 0).text === '시작' && SC.cueOpenAt(e, 500).text === '시작' && SC.cueOpenAt(e, 1000).text === '시작, 올리기' && SC.cueOpenAt({ tp: null, sec: 0 }, 0).text === '', '여는 말: 버티기는 3초까지 그대로, 그림이 쉬고 시작하는 템포(이지)는 첫 구간이 시작된 뒤에만 이름을 붙인다'); }
   const on = (phase, paused, left) => SC.cueOn({ phase, paused, left });
   ok(on('work', false, 30) && on('rest', false, 3) && on('switch', false, 2) && on('prep', false, 3) && on('prep', false, SC.T.PREP) && !on('prep', false, SC.T.PREP + 1) && !on('prep', false, SC.T.PREP_FIRST) && !on('work', true, 30) && !on('rest', true, 3) && !on('rate', false, 3) && !on('done', false, 0), '말하지 않는 때: 멈춰 있을 때(일시정지 · 단계별 보기) · 체감을 고를 때 · 끝난 뒤 · 새 동작을 익히는 시간');
 }
 
+// (v7.3) 목소리 목록의 견본. 아이폰 사파리가 내준다고 알려진 모양이다(웹의 보고를 옮긴 것. 실제 기기에서 읽은 목록이 아니다): 한국어는 옛 방식 합성음(Eloquence) 여덟 가지뿐이거나 거기에 Yuna가 섞여 있고, 모든 목소리가 default로 적혀 있다
+const ELO = ['Eddy', 'Flo', 'Grandma', 'Grandpa', 'Reed', 'Rocko', 'Sandy', 'Shelley'].map(n => ({ name: `${n} (한국어(대한민국))`, lang: 'ko-KR', voiceURI: 'com.apple.eloquence.ko-KR.' + n, localService: true, default: true }));
+const YUNA = { name: 'Yuna', lang: 'ko-KR', voiceURI: 'com.apple.voice.compact.ko-KR.Yuna', localService: true, default: true };
+const EN = [{ name: 'Samantha', lang: 'en-US', voiceURI: 'com.apple.voice.compact.en-US.Samantha', localService: true, default: true }, { name: 'Eddy (영어(미국))', lang: 'en-US', voiceURI: 'com.apple.eloquence.en-US.Eddy', localService: true, default: true }, { name: 'Kyoko', lang: 'ja-JP', voiceURI: 'com.apple.voice.compact.ja-JP.Kyoko', localService: true, default: true }];
+const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
 // 33) v7.1 말하기(app.js의 Voice): 안내와 세기, 우선순위 둘. 브라우저 없이, app.js에서 그 부분만 떼어 가짜 말하기 · 가짜 시계로 돌린다
 {
   const app = require('fs').readFileSync(D + '/app.js', 'utf8'), a = app.indexOf('const Voice = (() => {'), b = app.indexOf('\n})();', a);
   ok(a > 0 && b > a, 'app.js에 Voice가 있다');
   // 가짜 시계와 타이머
   const mk = (o = {}) => {
-    let now = 1000, seq = 0; const timers = [], log = [], S = { voice: o.voice !== false };
+    let now = 1000, seq = 0; const timers = [], log = [], S = { voice: o.voice !== false, vox: o.vox || '' };
     const st = (fn, ms) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, ms || 0), fn }); return id; }, ct = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
     const run = ms => { const end = now + ms; for (;;) { timers.sort((x, y) => x.at - y.at || x.id - y.id); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); now = t.at; t.fn(); } now = end; };
     // 가짜 말하기: 말마다 길이(dur)가 있고 줄을 선다. events = 끝났다는 신호를 주는가
-    let q = [], cur = null;
+    //   (v7.3) voices 목소리 목록(setVoices로 바꾸면 voiceschanged를 알린다) / mute 목소리를 정하지 않은 말(언어만)을 이 기기가 어떻게 하는가:
+    //     'drop' 아무 일도 없다 · 'stuck' 받아 놓고 영영 시작하지 않는다(그 뒤의 말도 줄에 선다. cancel이 풀어 준다) · 'error' 소리 없이 오류 신호만 준다. 어느 것이든 소리는 나지 않는다
+    //     code 그 오류의 종류(없으면 synthesis-failed. 'none' = 아무것도 싣지 않은 신호) / muteAt(n) 언어만 준 말 가운데 n번째(0부터)가 그런가(없으면 모두) / cold 이 기기의 첫 말은 이만큼(ms) 늦게 시작한다(목소리를 불러오는 시간)
+    let q = [], cur = null, voices = o.voices || [], warm = false, bares = 0; const heard = {}, flags = { paused: false };
     const dur = u => (o.dur ? o.dur(u.text) : 200 + 150 * u.text.replace(/[^가-힣]/g, '').length) / (u.rate || 1);
-    const next = () => { if (cur || !q.length) return; cur = q.shift(); const u = cur; u.e.start = now; if (o.starts && o.events !== false && u.onstart) u.onstart({}); st(() => { if (cur !== u) return; u.e.end = now; cur = null; if (o.events !== false && u.onend) u.onend({}); next(); }, dur(u)); };
-    const synth = { speak(u) { if (o.throws) throw new Error('x'); u.e = { t: now, text: u.text, rate: u.rate, lang: u.lang, voice: u.voice && u.voice.name, start: null, end: null }; log.push(u.e); q.push(u); next(); },
-      cancel() { log.push({ t: now, cancel: true }); const was = cur; q = []; if (cur) { cur.e.cut = true; cur = null; if (o.events !== false && was.onerror) was.onerror({ error: 'interrupted' }); } },
-      resume() {}, getVoices: () => o.voices || [], addEventListener() {} };
+    const next = () => { if (cur || !q.length) return; cur = q.shift(); const u = cur; if (u.e.dead) return;
+      const begin = () => { if (cur !== u) return; u.e.start = now; if (o.starts && o.events !== false && u.onstart) u.onstart({}); st(() => { if (cur !== u) return; u.e.end = now; cur = null; if (o.events !== false && u.onend) u.onend({}); next(); }, dur(u)); };
+      if (o.cold && !warm) { warm = true; st(begin, o.cold); } else begin(); };
+    const synth = { speak(u) { if (o.throws) throw new Error('x'); const dead = !!o.mute && !u.voice && (!o.muteAt || !!o.muteAt(bares++)); u.e = { t: now, text: u.text, rate: u.rate, lang: u.lang, voice: u.voice && u.voice.name, start: null, end: null, dead }; log.push(u.e);
+        if (dead && o.mute === 'drop') return; if (dead && o.mute === 'error') { st(() => { if (!u.onerror) return; if (o.code === 'none') u.onerror(); else u.onerror({ error: 'code' in o ? o.code : 'synthesis-failed' }); }, 20); return; } q.push(u); next(); },
+      cancel() { log.push({ t: now, cancel: true }); const was = cur; q = []; if (cur) { cur.e.cut = true; cur = null; if (o.events !== false && was.onerror && !was.e.dead) was.onerror({ error: 'interrupted' }); } },
+      resume() {}, getVoices: () => voices, addEventListener(t, f) { (heard[t] = heard[t] || []).push(f); }, get paused() { return flags.paused; } };
+    const setVoices = (l, tell = true) => { voices = l; if (tell) (heard.voiceschanged || []).forEach(f => f({})); };
     const win = { speechSynthesis: o.none ? undefined : synth, SpeechSynthesisUtterance: o.none ? undefined : function (t) { this.text = t; this.rate = 1; } };
     const V = new Function('S', 'SC', 'window', 'performance', 'setTimeout', 'clearTimeout', 'SpeechSynthesisUtterance', app.slice(a, b + 6) + '\nreturn Voice;')(S, SC, win, { now: () => now }, st, ct, win.SpeechSynthesisUtterance);
     V.init();
-    return { V, S, run, log, said: () => log.filter(e => !e.cancel).map(e => e.text), cancels: () => log.filter(e => e.cancel).length, at: text => { const e = log.find(x => x.text === text); return e ? e.start - 1000 : null; }, now: () => now - 1000 };
+    return { V, S, run, log, setVoices, flags, said: () => log.filter(e => !e.cancel).map(e => e.text), cancels: () => log.filter(e => e.cancel).length, at: text => { const e = log.find(x => x.text === text); return e ? e.start - 1000 : null; }, now: () => now - 1000 };
   };
   // 안내는 비어 있으면 그 자리에서 바로 말한다 (누르는 동작 안에서 말하기가 열린다)
   { const m = mk(); m.V.say('운동 시작'); ok(m.log.length === 1 && m.log[0].t === 1000 && m.log[0].lang === 'ko-KR' && m.log[0].rate === 1 && m.cancels() === 0, '안내: 비어 있으면 미루지 않고 그 자리에서 말한다 (cancel 없이, ko-KR, 보통 속도)'); }
@@ -1053,8 +1183,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   { const m = mk(); m.V.say('휴식. 다음 이 세트'); m.run(300); const r1 = m.V.count('삼'), r2 = m.V.count('이'); m.run(5000); const r3 = m.V.count('일'); m.run(1000);
     ok(r1 === false && r2 === false && r3 === true && String(m.said()) === '휴식. 다음 이 세트,일' && m.cancels() === 0 && m.log[1].rate === SC.CUE.RATE, '세는 말은 안내가 말하는 중이면 버린다: 쌓아 두었다가 뒤늦게 말하지 않고, 안내를 끊지 않는다(cancel 0번)'); }
   // 말을 함수로 주면 실제로 말하게 된 때에 정한다 (기다리다 늦어진 '시작'에 그때의 구간 이름을 붙이려고). 빈 글자면 말하지 않는다
-  { const m = mk({ dur: t => (/소개/.test(t) ? 1500 : 300) }); let n = 0; m.V.say('두 번째, 글루트 브릿지 소개'); m.run(500); m.V.say(() => '시작 ' + m.now(), 1.1, 2500); m.V.count('삼'); m.run(3000); m.V.say(() => { n++; return ''; }); const r = m.V.count('둘'); m.run(500);
-    ok(m.cancels() === 0 && !m.log[0].cut && m.said()[1] === '시작 1500' && n === 1 && r === true && String(m.said().slice(2)) === '둘', `운동 소개가 2.5초 안에 끝나면 끊지 않고 그 뒤에 말한다 (${m.said()[1]}ms), 말은 그때 정한다`); }
+  { const m = mk({ dur: t => (/소개/.test(t) ? 1500 : 300) }); let n = 0; m.V.say('두 번째, 글루트 브릿지 소개'); m.run(500); m.V.say(() => '시작 ' + m.now(), 1.1, 2500); m.V.count('삼'); m.run(3000); m.V.say(() => { n++; return ''; }); const r = m.V.count('이'); m.run(500);
+    ok(m.cancels() === 0 && !m.log[0].cut && m.said()[1] === '시작 1500' && n === 1 && r === true && String(m.said().slice(2)) === '이', `운동 소개가 2.5초 안에 끝나면 끊지 않고 그 뒤에 말한다 (${m.said()[1]}ms), 말은 그때 정한다`); }
   { const m = mk({ dur: t => (/소개/.test(t) ? 9000 : 300) }); m.V.say('삼십 분 보통 루틴 시작. 첫 번째, 글루트 브릿지 소개'); m.run(500); m.V.say(() => '시작', 1.1, 2500); m.run(4000); ok(m.cancels() === 1 && m.log[0].cut && m.at('시작') >= 3250 && m.at('시작') <= 3300, '그보다 길게 남았으면 2.5초 뒤에 끊고 말한다'); }
   // 세는 말이 말하는 중에 안내가 오면: 끊지 않고 그 말이 끝나자마자
   { const m = mk(); m.V.count('올리기'); m.run(100); m.V.say('휴식'); const queued = m.log.length; m.run(2000);
@@ -1062,47 +1192,175 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // 안내가 안내를 끊는다: cancel 한 번, 그 뒤 0.25초는 말하지 않는다
   { const m = mk(); m.V.say('첫 번째, 글루트 브릿지. 여섯 회'); m.run(1000); m.V.say('시작'); const n = m.said().length; m.run(2000);
     ok(n === 1 && m.cancels() === 1 && String(m.said()) === '첫 번째, 글루트 브릿지. 여섯 회,시작' && m.log[0].cut && m.at('시작') >= 1250 && m.at('시작') <= 1300, `새 안내는 말하던 안내를 끊는다(지금까지처럼). cancel 바로 뒤에는 말하지 않고 0.25초 뒤에: ${m.at('시작')}ms`); }
-  { const m = mk(); m.V.say('가'); m.run(100); m.V.say('나'); m.V.say('다'); m.V.count('둘'); m.run(3000); ok(String(m.said()) === '가,다' && m.cancels() === 1, '기다리는 안내는 하나뿐: 새것이 앞의 것을 대신하고, 그동안의 세는 말은 버려진다'); }
+  { const m = mk(); m.V.say('가'); m.run(100); m.V.say('나'); m.V.say('다'); m.V.count('이'); m.run(3000); ok(String(m.said()) === '가,다' && m.cancels() === 1, '기다리는 안내는 하나뿐: 새것이 앞의 것을 대신하고, 그동안의 세는 말은 버려진다'); }
   // 잠깐 기다려 주는 안내(grace): 말하던 안내가 그 안에 끝나면 끊지 않고 이어서, 안 끝나면 그때 끊는다
   { const m = mk({ dur: t => (t === '인식됐어요' ? 900 : t === '긴 소개' ? 5000 : 300) }); m.V.say('인식됐어요'); m.run(700); m.V.say('삼', 1.1, 400); m.run(2000);
     const m2 = mk({ dur: t => (t === '인식됐어요' ? 900 : t === '긴 소개' ? 5000 : 300) }); m2.V.say('긴 소개'); m2.run(700); m2.V.say('삼', 1.1, 400); m2.run(2000);
     ok(m.cancels() === 0 && String(m.said()) === '인식됐어요,삼' && m.at('삼') >= 800 && m.at('삼') <= 950 && !m.log[0].cut && m2.cancels() === 1 && m2.log[0].cut && m2.at('삼') >= 700 + 400 + 250 && m2.at('삼') <= 700 + 400 + 300, `곧 끝날 안내는 끝까지 듣고(끊지 않음) ${m.at('삼')}ms에, 길게 남은 안내는 0.4초 뒤에 끊고 ${m2.at('삼')}ms에`); }
   // 세는 말끼리: 앞의 말이 0.3초 안에 끝나면 이어서, 아니면 버린다. 이미 0.3초 넘게 늦은 말은 버린다
-  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('둘'); m.run(150); const r = m.V.count('셋'); m.run(1000);
-    ok(r === true && String(m.said()) === '둘,셋' && m.at('셋') >= 250 && m.at('셋') <= 300, `앞의 세는 말이 곧 끝나면(0.3초 안) 그 뒤에 이어서 말한다: ${m.at('셋')}ms`); }
-  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('긴말'); m.run(100); m.V.count('셋'); m.run(2000); ok(String(m.said()) === '긴말' && m.cancels() === 0, '앞의 세는 말이 0.3초 넘게 더 걸리면 버린다 (늦게 말하지 않는다 · 끊지도 않는다)'); }
-  { const m = mk(); const r1 = m.V.count('둘', 301), r2 = m.V.count('셋', 299); m.run(1000); ok(r1 === false && r2 === true && String(m.said()) === '셋', '0.3초 넘게 늦은 세는 말은 버린다'); }
+  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('이'); m.run(150); const r = m.V.count('일'); m.run(1000);
+    ok(r === true && String(m.said()) === '이,일' && m.at('일') >= 250 && m.at('일') <= 300, `앞의 세는 말이 곧 끝나면(0.3초 안) 그 뒤에 이어서 말한다: ${m.at('일')}ms`); }
+  { const m = mk({ dur: t => (t === '긴말' ? 800 : 300) }); m.V.count('긴말'); m.run(100); m.V.count('일'); m.run(2000); ok(String(m.said()) === '긴말' && m.cancels() === 0, '앞의 세는 말이 0.3초 넘게 더 걸리면 버린다 (늦게 말하지 않는다 · 끊지도 않는다)'); }
+  { const m = mk(); const r1 = m.V.count('이', 301), r2 = m.V.count('일', 299); m.run(1000); ok(r1 === false && r2 === true && String(m.said()) === '일', '0.3초 넘게 늦은 세는 말은 버린다'); }
   { const m = mk({ dur: () => 300 }); m.V.count('가'); m.run(50); m.V.count('나'); m.V.count('다'); m.run(1000); ok(String(m.said()) === '가,다', '기다리는 세는 말도 하나뿐 (줄을 세우지 않는다)'); }
   { const m = mk({ dur: () => 600 }); m.V.count('올리기'); m.run(100); const r = m.V.count('한 번', 0, 700); m.run(2000); ok(r && String(m.said()) === '올리기,한 번', '인정된 횟수는 조금 늦어도(0.7초까지) 말한다'); }
+  // 세는 말의 글자를 함수로 주면 실제로 말하게 된 때에 정한다 (검토: 안내나 앞말 뒤에서 0.7초까지 기다렸다 나오는 구간 이름이, 기다리기 전에 정한 수를 그대로 말했다)
+  //   비어 있으면 그 자리에서 묻고 말한다 · 앞말 뒤에서 기다리면 그 말이 끝난 때에 묻는다 · 그때 빈 글자를 돌려주면 말하지 않는다(버려졌다고 알린다) · 너무 늦어 버릴 말은 묻지도 않는다
+  { const m = mk({ dur: t => (t === '긴 이름' ? 660 : 330) }), f = [], at = () => Math.round(m.now()); let n = 0;
+    const r0 = m.V.count(() => { n++; return '바로 ' + at(); }, 0, 700, x => f.push('a' + x)); m.run(1000);
+    m.V.count('긴 이름'); m.run(100); const r1 = m.V.count(() => { n++; return '뒤에 ' + at(); }, 0, 700, x => f.push('b' + x)), n1 = n, f1 = f.join(); m.run(1000);
+    m.V.count('긴 이름'); m.run(100); const r2 = m.V.count(() => { n++; return ''; }, 0, 700, x => f.push('c' + x)); m.run(1000);
+    const r3 = m.V.count(() => { n++; return ''; }, 0, 700, x => f.push('d' + x));
+    m.V.count('긴 이름'); m.run(100); const r4 = m.V.count(() => { n++; return '늦음'; }, 0, 300, x => f.push('e' + x)); m.run(1000);
+    ok(r0 === true && r1 === true && n1 === 1 && f1 === 'atrue' && r2 === true && r3 === false && r4 === true && n === 4 && f.join() === 'atrue,btrue,cfalse,efalse' && m.said().join('|') === '바로 0|긴 이름|뒤에 1600|긴 이름|긴 이름' && m.cancels() === 0,
+      `세는 말의 글자를 함수로: 비어 있으면 그 자리에서('바로 0'), 앞말(0.6초) 뒤에서 기다린 말은 그 말이 끝난 때의 글자로('${m.said()[2]}': 0.5초 뒤). 그때 빈 글자면 말하지 않고 버려졌다고 알린다. 0.3초 넘게 기다리게 된 수는 묻지도 않고 버린다`); }
   { const d = t => (t === '인식됐어요' ? 900 : t === '긴 운동 소개 문장' ? 5000 : 300);
     const m = mk({ dur: d }); m.V.say('인식됐어요'); m.run(500); const r = m.V.count('삼', 0, 600); m.run(2000);
     const m2 = mk({ dur: d }); m2.V.say('긴 운동 소개 문장'); m2.run(500); const r2 = m2.V.count('삼', 0, 600); m2.run(6000);
     const m3 = mk({ dur: d }); m3.V.say('인식됐어요'); m3.run(500); m3.V.count('삼', 0, 600); m3.V.say('무릎을 세워요'); m3.run(3000);
     ok(r && String(m.said()) === '인식됐어요,삼' && m.cancels() === 0 && !m.log[0].cut && m.at('삼') >= 900 && m.at('삼') <= 960 && r2 && String(m2.said()) === '긴 운동 소개 문장' && m2.cancels() === 0 && !m3.said().includes('삼'), `조금 늦어도 되는 세는 말(인식된 순간의 '삼')은 곧 끝나는 안내 뒤에 이어 말하고(${m.at('삼')}ms), 길게 남은 안내는 끊지 않고 그 말을 버린다`); }
   // 끝났다는 신호가 오지 않는 기기(사파리): 어림한 길이로 '말하는 중'을 센다 → 1초마다의 세는 말이 하나도 빠지지 않고, 안내 뒤에도 다시 센다
-  { const m = mk({ events: false }); const got = []; for (const w of ['올리기', '둘', '멈춤', '둘', '내리기', '둘', '셋']) { got.push(m.V.count(w)); m.run(1000); }
-    ok(got.every(Boolean) && m.said().length === 7 && m.log.every((e, i) => e.start === 1000 + i * 1000), '끝 신호가 없어도 1초마다의 세는 말이 모두 제때 나간다');
-    m.V.say('십 초 남았어요'); m.run(200); const d = m.V.count('둘'); m.run(SC.sayMs('십 초 남았어요', 1) * 1.3 + 700); const e = m.V.count('셋'); m.run(500);
+  { const m = mk({ events: false }); const got = []; for (const w of [jn('올리기+이'), '일', jn('멈춤+이'), '일', jn('내리기+삼'), '이', '일']) { got.push(m.V.count(w)); m.run(1000); }
+    ok(got.every(Boolean) && m.said().length === 7 && m.log.every((e, i) => e.start === 1000 + i * 1000), "끝 신호가 없어도 1초마다의 세는 말('올리기 이 · 일 · 멈춤 이 · 일 · 내리기 삼 · 이 · 일')이 모두 제때 나간다");
+    { const m5 = mk({ events: false }), a = m5.V.count(jn('돌아오기+이')); m5.run(1000); const b = m5.V.count('일'); m5.run(1000); const late = m5.log[1] ? m5.log[1].start - 2000 : null;
+      ok(a && b && m5.said().length === 2 && late >= 0 && late <= SC.CUE.LATE - 100, `끝 신호가 없는 기기에서 가장 긴 이름과 수('돌아오기 이': 어림 ${SC.sayMs(jn('돌아오기+이'), SC.CUE.RATE)}ms + 0.15초) 바로 뒤의 '일'도 버려지지 않는다: ${late}ms 늦게 나간다 (0.3초를 넘으면 버려진다 — 이음말을 길게 바꿀 때 볼 곳)`); }
+    m.V.say('십 초 남았어요'); m.run(200); const d = m.V.count('이'); m.run(SC.sayMs('십 초 남았어요', 1) * 1.3 + 700); const e = m.V.count('일'); m.run(500);
     ok(d === false && e === true && m.cancels() === 0, '끝 신호가 없어도 안내가 끝났을 만큼(어림의 1.3배 + 0.7초) 지나면 다시 센다'); }
-  { const m = mk({ events: false, dur: () => 5000 }); m.V.count('둘'); m.run(1000); m.V.count('셋'); m.run(100); ok(m.said().length === 2 && m.cancels() === 0, '어림보다 길게 말하는 목소리여도 끊지 않는다 (다음 말은 그 뒤에 이어진다)'); }
+  { const m = mk({ events: false, dur: () => 5000 }); m.V.count('이'); m.run(1000); m.V.count('일'); m.run(100); ok(m.said().length === 2 && m.cancels() === 0, '어림보다 길게 말하는 목소리여도 끊지 않는다 (다음 말은 그 뒤에 이어진다)'); }
   // 멈춤
-  { const m = mk(); m.V.say('긴 안내 문장입니다'); m.run(100); m.V.say('다음 안내'); m.V.count('둘'); m.V.stop(); m.run(3000); const n = m.said().length; m.V.count('셋'); m.run(200); m.V.stop(); const t = m.now(); m.V.count('넷'); m.run(100); const n2 = m.said().length; m.run(900);
-    ok(n === 1 && m.log[0].cut && n2 === 2 && String(m.said()) === '긴 안내 문장입니다,셋,넷' && m.at('넷') - t >= 250 && m.at('넷') - t <= 300, `멈추면(일시정지 · 나가기 · 가려짐) 하던 말을 끊고 기다리던 안내도 버린다. 그 뒤 0.25초는 말하지 않는다: ${m.at('넷') - t}ms 뒤`); }
+  { const m = mk(); m.V.say('긴 안내 문장입니다'); m.run(100); m.V.say('다음 안내'); m.V.count('삼'); m.V.stop(); m.run(3000); const n = m.said().length; m.V.count('이'); m.run(200); m.V.stop(); const t = m.now(); m.V.count('일'); m.run(100); const n2 = m.said().length; m.run(900);
+    ok(n === 1 && m.log[0].cut && n2 === 2 && String(m.said()) === '긴 안내 문장입니다,이,일' && m.at('일') - t >= 250 && m.at('일') - t <= 300, `멈추면(일시정지 · 나가기 · 가려짐) 하던 말을 끊고 기다리던 안내도 버린다. 그 뒤 0.25초는 말하지 않는다: ${m.at('일') - t}ms 뒤`); }
   { const m = mk(); m.V.stop(); m.V.stop(); ok(m.cancels() === 0, '한 번도 말하지 않았으면 cancel도 부르지 않는다'); }
   // 꺼짐 · 말하기 기능 없음 · 오류
-  { const m = mk({ voice: false }); m.V.say('가'); const r = m.V.count('둘'); m.V.stop(); m.run(1000); ok(m.log.length === 0 && r === false, '음성 안내가 꺼져 있으면 아무것도 하지 않는다'); m.S.voice = true; m.V.say('켰어요'); ok(m.said().length === 1, '켜면 바로 말한다'); }
-  { let threw = false, r; try { const m = mk({ none: true }); m.V.say('가'); r = m.V.count('둘'); m.V.stop(); m.run(1000); } catch (e) { threw = true; } ok(!threw && r === false, '말하기 기능이 없는 브라우저: 아무 일도 없다 (오류 없음)'); }
-  { let threw = false, m; try { m = mk({ throws: true }); m.V.say('가'); m.V.count('둘'); m.run(5000); m.V.count('셋'); m.V.stop(); } catch (e) { threw = true; } ok(!threw, 'speak가 오류를 내도 밖으로 새지 않는다'); }
+  { const m = mk({ voice: false }); m.V.say('가'); const r = m.V.count('이'); m.V.stop(); m.run(1000); ok(m.log.length === 0 && r === false, '음성 안내가 꺼져 있으면 아무것도 하지 않는다'); m.S.voice = true; m.V.say('켰어요'); ok(m.said().length === 1, '켜면 바로 말한다'); }
+  { let threw = false, r; try { const m = mk({ none: true }); m.V.say('가'); r = m.V.count('이'); m.V.stop(); m.run(1000); } catch (e) { threw = true; } ok(!threw && r === false, '말하기 기능이 없는 브라우저: 아무 일도 없다 (오류 없음)'); }
+  { let threw = false, m; try { m = mk({ throws: true }); m.V.say('가'); m.V.count('이'); m.run(5000); m.V.count('일'); m.V.stop(); } catch (e) { threw = true; } ok(!threw, 'speak가 오류를 내도 밖으로 새지 않는다'); }
   // 목소리: 한국어가 목록에 있으면 그것으로(ko-KR · ko_KR), 없으면 언어만
   { const m = mk({ voices: [{ lang: 'en-US', name: 'E', localService: true }, { lang: 'ko_KR', name: 'K2', localService: false }, { lang: 'ko-KR', name: 'K1', localService: true }] }); m.V.say('가');
-    const m2 = mk({ voices: [{ lang: 'en-US', name: 'E' }] }); m2.V.say('가'); const m3 = mk({ voices: [{ lang: 'ko_KR', name: 'K2' }] }); m3.V.count('둘');
+    const m2 = mk({ voices: [{ lang: 'en-US', name: 'E' }] }); m2.V.say('가'); const m3 = mk({ voices: [{ lang: 'ko_KR', name: 'K2' }] }); m3.V.count('이');
     ok(m.log[0].voice === 'K1' && m.log[0].lang === 'ko-KR' && m2.log[0].voice == null && m2.log[0].lang === 'ko-KR' && m3.log[0].voice === 'K2', '한국어 목소리가 있으면 그것으로(기기 안의 것 먼저 · ko_KR도), 없으면 언어(ko-KR)만 정한다'); }
+  // --- (v7.3) 목소리: 무엇으로 말할지는 SC.voicePick(아래 36), 여기서는 Voice가 그 결과대로 말하는지와 안전장치를 본다 ---
+  // 아이폰처럼 한국어 목록이 기계음(Eloquence)뿐이면 목소리를 정하지 않는다(언어만 ko-KR) → 기기의 기본 한국어 목소리가 말한다. v7.1은 목록의 첫 목소리(Eddy)로 말했다
+  { const m = mk({ voices: [...EN, ...ELO], starts: true }); m.V.say('운동 시작'); m.run(3000); const r = m.V.count('삼'); m.run(3000); ok(r === true && m.log.length === 2 && m.log.every(e => e.voice == null && e.lang === 'ko-KR') && m.cancels() === 0, '목소리: 한국어 목록이 기계음 여덟 가지뿐이면 안내도 세는 말도 목소리를 정하지 않고 언어(ko-KR)만 준다 (끊는 일 없이)'); }
+  { const one = l => { const m = mk({ voices: l }); m.V.say('가'); m.run(2000); m.V.count('이'); return m.log.map(e => e.voice + '/' + e.lang).join(); }, y = 'Yuna/ko-KR,Yuna/ko-KR';
+    ok(one([...ELO, YUNA]) === y && one([YUNA, ...ELO]) === y && one([...EN, ...ELO.slice(0, 3), YUNA, ...ELO.slice(3)]) === y, '목소리: 기계음 사이에 Yuna가 있으면(목록의 어디에 있든) Yuna로 말한다'); }
+  // 고른 목소리(S.vox)는 그대로(기계음이어도). 저장된 선택이 바뀌면 다음 말부터 다시 고른다: 자동으로 돌리면 자동, 목록에 없는 것이면 자동
+  { const m = mk({ voices: [...ELO, YUNA], vox: SC.voiceKey(ELO[4]) }); m.V.say('가'); m.run(2000); m.S.vox = ''; m.V.count('이'); m.run(2000); m.S.vox = 'com.apple.voice.gone'; m.V.count('일'); m.run(2000); m.S.vox = SC.voiceKey(ELO[0]); m.V.say('나');
+    ok(m.log.map(e => e.voice).join('|') === `${ELO[4].name}|Yuna|Yuna|${EDDY}` && m.log.every(e => e.lang === 'ko-KR'), '목소리: 고른 목소리는 기계음이어도 그대로 쓰고, 저장된 선택이 바뀌면 다음 말부터 그것으로(자동 · 목록에 없는 선택 → 자동)'); }
+  // 목록은 나중에 올 수 있다: 알림(voiceschanged)이 오면 다시 고르고, 지난번에 목록이 비어 있었으면 알림이 없어도 다시 본다. 좋은 목소리가 목록에서 사라지면 언어만
+  { const m = mk(); m.V.say('가'); m.run(2000); m.setVoices([...ELO, YUNA]); m.V.count('이'); m.run(2000);
+    const m2 = mk(); m2.V.say('가'); m2.run(2000); m2.setVoices([YUNA], false); m2.V.count('이'); m2.run(2000);
+    const m3 = mk({ voices: [YUNA] }); m3.V.say('가'); m3.run(2000); m3.setVoices(ELO); m3.V.count('이'); m3.run(2000); m3.setVoices([...ELO, YUNA], false); m3.V.count('일');
+    ok(m.log.map(e => e.voice).join() === ',Yuna' && m2.log.map(e => e.voice).join() === ',Yuna' && m3.log.map(e => e.voice + '').join() === 'Yuna,undefined,undefined', '목소리: 처음에 비어 있던 목록이 나중에 오면 그때부터 그 목소리로(알림이 없어도). 목록이 바뀌었다는 알림이 오면 다시 고른다(알림 없이 바뀐, 비어 있지 않던 목록은 다시 읽지 않는다)'); }
+  // 안전장치: 목소리를 정하지 않으면 소리가 나지 않는 기기 → 아무 신호가 없으면 목록의 첫 한국어 목소리로 넘어가고, 읽던 안내를 그 목소리로 다시 읽는다.
+  //   그 화면에서 언어만 주고 처음 말을 건 뒤 4초(VOX.FIRST)까지는 결론을 내지 않는다(검토: 첫 말이 2.1초 뒤에 시작하는 멀쩡한 기기가 그 화면 내내 기계음으로 넘어갔다). 그 뒤의 말은 2초(VOX.WAIT)
+  { const intro = '첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.';
+    for (const mute of ['drop', 'stuck']) { const m = mk({ voices: [...EN, ...ELO], mute }); m.V.say(intro); m.run(SC.VOX.WAIT + 500); const c1 = m.cancels(); m.run(SC.VOX.FIRST - SC.VOX.WAIT - 501); const n1 = m.log.length; m.run(1); const c2 = m.cancels(), n2 = m.log.length; m.run(300); const again = m.log[2] || {}; m.run(20000); const r = m.V.count('삼'); m.run(1000); const cnt = m.log[m.log.length - 1], f = m.V.voices();
+      ok(SC.VOX.FIRST === 4000 && SC.VOX.WAIT === 2000 && c1 === 0 && n1 === 1 && m.log[0].voice == null && c2 === 1 && n2 === 2 && again.text === intro && again.voice === EDDY && again.lang === 'ko-KR' && again.rate === 1 && again.t - 1000 >= SC.VOX.FIRST + 250 && again.t - 1000 <= SC.VOX.FIRST + 300 && again.start === again.t && r === true && cnt.text === '삼' && cnt.voice === EDDY && m.cancels() === 1 && f.forced === true && f.key === '',
+        `안전장치(${mute === 'drop' ? '말을 받고도 아무 일이 없는 기기' : '말을 받아 놓고 시작하지 않는 기기'}): 그 화면의 첫 말(언어만 주고 한 운동 소개)에 ${SC.VOX.FIRST / 1000}초 동안 신호가 없으면(${SC.VOX.WAIT / 1000}초에는 아직 기다린다) 끊고(cancel 한 번: 막힌 줄을 푼다) ${again.t - 1000 - SC.VOX.FIRST}ms 뒤 목록의 첫 한국어 목소리(${EDDY.split(' ')[0]})로 소개를 다시 읽는다. 그 뒤의 말도 그 목소리로`); } }
+  // 세는 말은 다시 말하지 않는다(때가 지났다): 다음 말부터 그 목소리로. 끝난 것으로 본 짧은 안내는 그 뒤에 다른 말이 없었을 때만 다시 읽는다
+  { const m = mk({ voices: ELO, mute: 'stuck' }), r = []; for (const w of ['삼', '이', '일', '시작', '올리기', '멈춤']) { r.push(m.V.count(w)); m.run(1000); }
+    const sp = m.log.filter(e => !e.cancel);
+    ok(r.every(Boolean) && sp.map(e => e.text + ':' + (e.voice ? 'E' : '-')).join() === '삼:-,이:-,일:-,시작:-,올리기:E,멈춤:E' && m.cancels() === 1 && sp[4].start - 1000 >= SC.VOX.FIRST + 250 && sp[4].start - 1000 <= SC.VOX.FIRST + 300 && sp[5].start === 6000, `안전장치: 세는 말('삼 · 이 · 일 · 시작')이 소리 없이 지나갔으면 다시 말하지 않고, 4초 뒤의 다음 말('올리기': ${sp[4].start - 5000}ms 늦게)부터 목록의 목소리로`);
+    const a = mk({ voices: ELO, mute: 'drop' }); a.V.say('좋아요'); a.run(SC.VOX.FIRST - 100); const idle = a.V.idle(); a.run(400);
+    const b = mk({ voices: ELO, mute: 'drop' }); b.V.say('좋아요'); b.run(1700); b.V.count('삼'); b.run(SC.VOX.FIRST);
+    ok(idle === true && a.said().join() === '좋아요,좋아요' && a.log[2].voice === EDDY && b.said().join() === '좋아요,삼' && b.cancels() === 1, '안전장치: 어림으로 끝난 것으로 본 짧은 안내는 그 뒤에 다른 말이 없었으면 다시 읽고, 세는 말이 이어졌으면 다시 읽지 않는다');
+    // 첫 말이 늦게 시작하는 멀쩡한 기기(시작 · 끝 신호 정상): 2.1초 · 3.9초 뒤에 시작해도 기본 목소리 그대로다. 4.5초 뒤에야 시작하면 가려내지 못한다(넘어간다: 아래 '들어 보기'로 돌아올 수 있다)
+    const cold = ms => { const m = mk({ voices: ELO, starts: true, cold: ms }); m.V.say('첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.'); m.run(30000); m.V.count('삼'); m.run(1000); return { c: m.cancels(), v: m.log.filter(e => !e.cancel).map(e => (e.voice ? 'E' : '-')).join(''), forced: m.V.voices().forced, at: m.log[0].start - 1000 }; };
+    const c21 = cold(2100), c39 = cold(3900), c45 = cold(4500);
+    ok(c21.c === 0 && c21.v === '--' && !c21.forced && c21.at === 2100 && c39.c === 0 && c39.v === '--' && !c39.forced && c45.c === 1 && c45.v === '-EE' && c45.forced, `안전장치: 그 화면의 첫 말이 목소리를 불러오느라 2.1초 · 3.9초 뒤에 시작해도(시작 신호가 그때 온다) 넘어가지 않는다 — 기본 목소리 그대로, 끊지 않고 (검토: 2초를 넘기면 그 화면 내내 기계음이었다). 4초를 넘기면(4.5초) 넘어간다`); }
+  // 잘못 넘어가지 않는다: 신호가 오는 기기 · 끊은 말 · 멈춰 있는 말하기 · 오류로 답하는 기기 · 줄에 서 있는 말
+  { const intro = '첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.', slow = t => SC.sayMs(t, 1) * 1.7;
+    const m = mk({ voices: ELO, starts: true, dur: slow }); m.V.say(intro); m.run(30000); m.V.count('삼'); m.run(1000); m.V.say(intro); m.run(30000);
+    const e = mk({ voices: ELO }); e.V.say('좋아요'); e.run(5000); e.V.say(intro); e.run(30000);
+    ok(m.cancels() === 0 && m.log.length === 3 && m.log.every(x => x.voice == null) && m.V.voices().forced === false && e.cancels() === 0 && e.log.length === 2 && e.log.every(x => x.voice == null),
+      '안전장치는 신호가 오는 기기에서 넘어가지 않는다: 시작 신호가 오면 어림보다 1.7배 느린 긴 소개도 그대로(끊지 않고, 목소리를 정하지 않은 채). 끝 신호가 한 번 온 뒤로는 2초보다 긴 말도 지켜보지 않는다'); }
+  { const intro = '첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.';
+    const m = mk({ voices: ELO, mute: 'stuck' }); m.V.say(intro); m.run(1000); m.V.stop(); m.run(2000); const n1 = m.log.filter(e => !e.cancel).length, c1 = m.cancels(); m.V.say(intro); m.run(SC.VOX.WAIT - 10); const n2 = m.log.filter(e => !e.cancel).length, c2 = m.cancels(); m.run(400); const last = m.log[m.log.length - 1];
+    ok(n1 === 1 && c1 === 1 && n2 === 2 && c2 === 1 && m.log.filter(e => !e.cancel)[1].voice == null && m.cancels() === 2 && last.voice === EDDY && last.t - 1000 >= 3000 + SC.VOX.WAIT + 250, '안전장치: 끊은 말(일시정지 · 나가기 · 가려짐)로는 결론을 내지 않는다. 그 뒤의 말을 새로 2초 지켜본다');
+    const p = mk({ voices: ELO, mute: 'stuck' }); p.V.say(intro); p.run(1500); p.flags.paused = true; p.run(3000); const pc = p.cancels(); p.flags.paused = false; p.V.say('다음 안내'); p.run(SC.VOX.WAIT + 600);
+    ok(pc === 0 && p.log.filter(e => !e.cancel && e.voice === EDDY).map(e => e.text).join() === '다음 안내', '안전장치: 말하기가 멈춰 있을 때(paused)는 결론을 내지 않는다. 풀린 뒤의 말에서 다시 본다');
+    // 오류로 답하는 기기 (검토: 언어만 준 말에 오류 신호만 주고 소리를 내지 않는 기기에서 운동 내내 조용했다. v7.1은 거기서 목록의 첫 목소리로 말했다)
+    //   합성을 못 한다는 오류면 바로 넘어가 읽던 안내를 다시 읽는다. 그 밖의 오류(끊김 · 종류 없는 신호)는 한 번으로는 넘어가지 않고 잇달아 두 번째에. 누르지 않고 한 말이라 막힌 것(not-allowed)은 세지 않는다
+    for (const code of SC.VOX.FAIL) { const er = mk({ voices: [...EN, ...ELO], mute: 'error', code }); er.V.say(intro); er.run(19); const n0 = er.log.length; er.run(1); const c1 = er.cancels(); er.run(300); const again = er.log[2] || {}; er.run(20000); for (const w of ['삼', '이', '일']) { er.V.count(w); er.run(1000); }
+      const sp = er.log.filter(e => !e.cancel);
+      ok(n0 === 1 && sp[0].voice == null && c1 === 1 && again.text === intro && again.voice === EDDY && again.rate === 1 && again.t - 1000 >= 20 + 250 && again.t - 1000 <= 20 + 300 && sp.length === 5 && sp.slice(1).every(e => e.voice === EDDY && e.lang === 'ko-KR' && e.start != null) && er.cancels() === 1 && er.V.voices().forced === true,
+        `안전장치: 언어만 준 말에 오류(${code})로 답하는 기기 — 2초를 기다리지 않고 바로 목록의 첫 한국어 목소리로 넘어가 읽던 소개를 다시 읽는다(${again.t - 1000}ms째). 그 뒤의 말 ${sp.length - 2}개도 그 목소리로 들린다 (검토: 넘어가지 않아 말 ${sp.length}개가 모두 소리 없이 지나갔다)`); }
+    ok(SC.VOX.FAIL.join() === 'synthesis-failed,synthesis-unavailable,language-unavailable,voice-unavailable', '바로 넘어가는 오류: 합성을 못 한다 · 그 언어가 없다 · 그 목소리가 없다');
+    { const soft = code => { const m = mk({ voices: ELO, mute: 'error', code }); m.V.say(intro); m.run(3000); const f1 = m.V.voices().forced, c1 = m.cancels(); m.V.say('다음 안내'); m.run(19); const c2 = m.cancels(); m.run(301); const re = m.log[m.log.length - 1]; return { f1, c1, c2, re, f2: m.V.voices().forced, n: m.log.filter(e => !e.cancel).length }; };
+      const i = soft('interrupted'), u = soft(undefined), z = soft('none');
+      ok([i, u, z].every(x => x.f1 === false && x.c1 === 0 && x.c2 === 0 && x.re.text === '다음 안내' && x.re.voice === EDDY && x.re.t - 1000 >= 3020 + 250 && x.re.t - 1000 <= 3020 + 300 && x.f2 === true && x.n === 3), "안전장치: 그 밖의 오류(끊김 · 종류가 적히지 않은 신호 · 빈 신호)는 한 번으로는 넘어가지 않고, 언어만 준 말에 잇달아 두 번째 오면 넘어가 그 안내를 다시 읽는다");
+      const once = mk({ voices: ELO, mute: 'error', code: 'interrupted', muteAt: n => n === 0, starts: true }); once.V.say(intro); once.run(3000); once.V.say('다음 안내'); once.run(5000); once.V.say(intro); once.run(30000); once.V.count('삼'); once.run(1000);
+      const na = mk({ voices: ELO, mute: 'error', code: 'not-allowed' }); for (let k = 0; k < 3; k++) { na.V.say(intro); na.run(3000); }
+      ok(once.cancels() === 0 && once.log.length === 4 && once.log.every(e => e.voice == null) && once.V.voices().forced === false && na.cancels() === 0 && na.log.length === 3 && na.log.every(e => e.voice == null) && na.V.voices().forced === false, '안전장치: 한 번 끊기고 그다음 말이 제대로 시작한 기기는 넘어가지 않는다. 허락되지 않은 말(not-allowed)은 몇 번이 와도 세지 않는다(목소리와 상관없는 오류다)');
+      // 앱이 끊은 말에 오는 오류 신호(끊으면 기기가 interrupted를 준다)는 세지 않는다 · 언어만으로 말이 된 뒤의 오류도 · 말하기가 멈춰 있을 때의 오류도
+      const cut = mk({ voices: ELO }); for (let k = 0; k < 3; k++) { cut.V.say(intro); cut.run(500); cut.V.stop(); cut.run(500); } cut.V.say('좋아요'); cut.run(30000); cut.V.say(intro); cut.run(30000);
+      const late = mk({ voices: ELO, starts: true, mute: 'error', muteAt: n => n >= 1 }); late.V.say('좋아요'); late.run(3000); for (let k = 0; k < 3; k++) { late.V.say(intro); late.run(3000); }
+      const pz = mk({ voices: ELO, mute: 'error' }); pz.flags.paused = true; pz.V.say(intro); pz.run(3000); const pf = pz.V.voices().forced, pc = pz.cancels(); pz.flags.paused = false; pz.V.say(intro); pz.run(400);
+      ok(cut.cancels() === 3 && cut.log.filter(e => !e.cancel).length === 5 && cut.log.every(e => e.cancel || e.voice == null) && cut.V.voices().forced === false && late.cancels() === 0 && late.log.every(e => e.voice == null) && late.V.voices().forced === false && pf === false && pc === 0 && pz.V.voices().forced === true && pz.log[pz.log.length - 1].voice === EDDY,
+        '안전장치: 앱이 끊은 말(일시정지 · 나가기)에 오는 오류 신호는 세 번이 와도 세지 않는다. 언어만으로 말이 된 적이 있는 기기의 오류, 말하기가 멈춰 있는 동안의 오류로도 넘어가지 않는다(풀린 뒤의 말에서 다시 본다)'); } }
+  // 줄에 서 있는 말: 목소리를 정해 한 앞의 말(고른 목소리로 한 느린 말)이 기기에서 아직 말하는 중이면, 그 뒤에 선 말(자동으로 돌린 뒤의 언어만)의 2초는 앞의 말이 끝난 뒤부터 센다
+  { for (const [starts, end] of [[true, 3500], [false, 3500], [false, 2990]]) { const m = mk({ voices: ELO, vox: SC.voiceKey(ELO[0]), starts, dur: t => (t === '느린 말' ? end * SC.CUE.RATE : 300) }); m.V.count('느린 말'); m.run(1000); m.S.vox = ''; m.V.say('다음 안내'); m.run(9000); m.V.count('삼'); m.run(1000);
+      ok(m.cancels() === 0 && m.log.map(e => (e.voice ? 'E' : '-') + Math.round(e.start - 1000)).join() === `E0,-${end},-10000` && m.V.voices().forced === false, `안전장치: 기기의 줄에서 앞의 말(${end / 1000}초) 뒤에 서 있던 말은 ${(end - 1000) / 1000}초 늦게 시작해도 '소리가 안 난다'고 보지 않는다 — 2초는 앞의 말이 끝난 때부터 다시 센다 (${starts ? '시작 신호를 주는 기기' : '끝 신호만 주는 기기'})`); } }
+  // 대신 쓸 한국어 목소리가 목록에 없으면 바꿀 것이 없다(끊지도 않는다). 목록이 나중에 오면 그때 그 목소리로
+  { const m = mk({ voices: EN, mute: 'drop' }); m.V.say('운동 시작'); m.run(5000); m.V.count('삼'); m.run(1000); const c = m.cancels(), v0 = m.log.map(e => e.voice + '').join(); m.setVoices([...EN, ...ELO]); m.V.count('이'); m.run(1000);
+    ok(c === 0 && v0 === 'undefined,undefined' && m.log[2].voice === EDDY && m.V.voices().forced === true, '안전장치: 목록에 한국어 목소리가 없으면 그대로 둔다(끊지 않는다). 목록이 나중에 오면 그때부터 목록의 첫 한국어 목소리로'); }
+  // 들어 보기(sample): 음성 안내가 꺼져 있어도 누른 그 자리에서, 고른 목소리로, 세는 속도로. 말하던 들어 보기는 끊고 다시. 그 밖의 말은 꺼져 있으면 여전히 하지 않는다
+  { const m = mk({ voice: false, voices: [...ELO, YUNA], vox: SC.voiceKey(ELO[1]) }), r = m.V.sample(SC.VOX.SAMPLE), e = m.log[0] || {}; m.V.say('가'); const c = m.V.count('이'); m.run(500); m.S.vox = ''; m.V.sample(SC.VOX.SAMPLE); m.run(1000); const e2 = m.log[m.log.length - 1];
+    ok(r === true && e.t === 1000 && e.text === '올리기 삼, 이, 일. 여기까지' && e.voice === ELO[1].name && e.lang === 'ko-KR' && e.rate === SC.CUE.RATE && c === false && m.said().join('|') === `${SC.VOX.SAMPLE}|${SC.VOX.SAMPLE}` && m.cancels() === 1 && e2.voice === 'Yuna' && e2.t - 1000 >= 750 && e2.t - 1000 <= 800,
+      `들어 보기: 음성 안내가 꺼져 있어도 누른 그 자리에서 고른 목소리(${ELO[1].name.split(' ')[0]})로 "${e.text}"를 세는 속도로 말한다. 목소리를 바꿔 다시 누르면 하던 말을 끊고 새 목소리(Yuna)로. 다른 말은 꺼져 있으면 하지 않는다`);
+    const s = mk({ voice: false, voices: ELO, mute: 'stuck' }); s.V.sample(SC.VOX.SAMPLE); s.run(SC.VOX.FIRST + 300); const sp = s.log.filter(x => !x.cancel);
+    let threw = false, none = null, nv = null; try { const n = mk({ none: true }); none = n.V.sample(SC.VOX.SAMPLE); nv = n.V.voices(); } catch (x) { threw = true; }
+    ok(sp.length === 2 && sp[0].voice == null && sp[1].voice === EDDY && sp[1].text === SC.VOX.SAMPLE && s.V.voices().forced === true && !threw && none === false && nv.has === false && nv.list.length === 0, '들어 보기: 자동인데 기본 목소리가 소리를 내지 않는 기기에서는 (그 화면의 첫 말이면 4초) 뒤 목록의 목소리로 다시 들려준다. 말하기 기능이 없으면 아무 일도 없다(has: false)');
+    // 넘어간 뒤의 '들어 보기'(검토: 첫 말이 늦게 시작해 잘못 넘어간 기기가 돌아올 길이 없었다): 그 화면에서 한 번, 기본 목소리(언어만)로 다시 해 본다. 신호가 오면 그 뒤로 기본 목소리로 말하고 설정 화면에 알린다
+    { const m = mk({ voices: ELO, starts: true, cold: 4500 }); let told = 0; m.V.init(() => told++); m.V.say('첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.'); m.run(30000);
+      const f0 = m.V.voices().forced, t0 = told, at = m.now(); m.V.sample(SC.VOX.SAMPLE); m.run(300); const e1 = m.log[m.log.length - 1], f1 = m.V.voices().forced, t1 = told; m.run(5000); m.V.count('삼'); m.run(1000); m.V.sample(SC.VOX.SAMPLE); m.run(3000);
+      const tail = m.log.filter(x => !x.cancel).slice(-3);
+      ok(f0 === true && t0 === 1 && e1.text === SC.VOX.SAMPLE && e1.voice == null && e1.lang === 'ko-KR' && e1.t - 1000 - at >= 250 && e1.t - 1000 - at <= 300 && e1.start === e1.t && f1 === false && t1 === 2 && tail.map(x => x.text).join('|') === `${SC.VOX.SAMPLE}|삼|${SC.VOX.SAMPLE}` && tail.every(x => x.voice == null) && m.V.voices().forced === false,
+        "들어 보기(넘어간 뒤): 자동인데 목록의 첫 목소리로 넘어가 있으면 기본 목소리로 한 번 더 해 본다 — 시작 신호가 오면 그 뒤의 말(세는 말 · 들어 보기)은 다시 기본 목소리로 하고, 설정 화면의 설명 줄을 고치라고 알린다");
+      // 정말 소리가 나지 않는 기기: 다시 해 본 말에도 2초 동안 신호가 없으면 목록의 목소리로 다시 들려주고, 그 뒤로는 누를 때마다 바로 그 목소리로(다시 해 보는 것은 한 번뿐)
+      const d = mk({ voices: ELO, mute: 'stuck' }); d.V.say('첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.'); d.run(30000); const at2 = d.now(); d.V.sample(SC.VOX.SAMPLE); d.run(250 + SC.VOX.WAIT - 1); const a = d.log.filter(x => !x.cancel).pop(); d.run(300); const b = d.log.filter(x => !x.cancel).pop(), fb = d.V.voices().forced; d.run(5000); const at3 = d.now(); d.V.sample(SC.VOX.SAMPLE); d.run(300); const c = d.log.filter(x => !x.cancel).pop();
+      ok(a.text === SC.VOX.SAMPLE && a.voice == null && a.t - 1000 - at2 >= 250 && a.t - 1000 - at2 <= 300 && b.text === SC.VOX.SAMPLE && b.voice === EDDY && b.t - a.t >= SC.VOX.WAIT + 250 && b.t - a.t <= SC.VOX.WAIT + 300 && fb === true && c.voice === EDDY && c.t - 1000 - at3 >= 250 && c.t - 1000 - at3 <= 300 && d.V.voices().forced === true,
+        `들어 보기(넘어간 뒤 · 정말 소리가 나지 않는 기기): 기본 목소리로 다시 해 본 말에 ${SC.VOX.WAIT / 1000}초 동안 신호가 없으면 목록의 목소리(${EDDY.split(' ')[0]})로 다시 들려준다. 다음부터는 누르면 바로 그 목소리로(다시 해 보는 것은 그 화면에서 한 번)`);
+      // 목소리를 직접 골라 둔 동안에는 다시 해 보지 않는다(고른 목소리로 바로). 자동으로 돌린 뒤 누르면 그때 한 번 해 본다
+      const g = mk({ voices: ELO, mute: 'stuck' }); g.V.say('좋아요'); g.run(30000); g.S.vox = SC.voiceKey(ELO[2]); g.V.sample(SC.VOX.SAMPLE); g.run(300); const g1 = g.log.filter(x => !x.cancel).pop(); g.run(5000); g.S.vox = ''; g.V.sample(SC.VOX.SAMPLE); g.run(300); const g2 = g.log.filter(x => !x.cancel).pop();
+      ok(g1.voice === ELO[2].name && g2.voice == null && g2.text === SC.VOX.SAMPLE, '들어 보기(넘어간 뒤): 목소리를 직접 고른 동안에는 그 목소리로 바로 말한다(다시 해 보지 않는다). 자동으로 돌린 뒤 누르면 그때 한 번'); } }
+  // 설정 화면에 주는 것
+  { const m = mk({ voices: [...EN, ...ELO, YUNA], vox: SC.voiceKey(ELO[2]) }), v = m.V.voices(), auto = mk({ voices: [...ELO, YUNA] }).V.voices();
+    m.S.vox = SC.voiceKey(ELO[5]); const k2 = m.V.voices().key; m.setVoices([YUNA], false); const v3 = m.V.voices();
+    ok(v.has === true && v.key === SC.voiceKey(ELO[2]) && v.forced === false && v.list.length === 9 && v.list[0].label === 'Yuna' && !v.list[0].robot && v.list.slice(1).every(x => x.robot) && auto.key === '' && m.log.length === 0 && k2 === SC.voiceKey(ELO[5]) && v3.key === '' && v3.list.length === 1,
+      'Voice.voices(): 한국어 목소리 목록(기계음이 아닌 것 먼저) · 지금 쓰이는 선택(자동이면 빈 글자). 물을 때마다 목록과 저장된 선택을 새로 읽는다(고른 뒤 다시 그린 설정에 그 선택이 보인다). 묻기만 해서는 말하지 않는다'); }
+  // 설정에서 목소리를 고르면 설명 줄도 그 자리에서 따라온다. app.js의 고르는 자리(change) · voxFill · voxHelp · voxOpts를 그 글자 그대로, 진짜 Voice에 이어 돌린다
+  //   (검토: 기본 목소리가 응답하지 않아 목록의 첫 목소리(Eddy)로 넘어가 있을 때 Flo를 골라도 설명 줄은 '목록의 첫 목소리로 말해요' 그대로였고,
+  //    탭을 다시 연 뒤 자동으로 되돌리면 Eddy가 말하는데 '자동은 기기의 기본 한국어 목소리예요'라고 했다: 고르는 자리가 그 줄을 고치지 않았다)
+  { const m = mk({ voices: ELO, mute: 'stuck' }), FORCED = '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요', AUTO = '자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요', flo = SC.voiceKey(ELO[1]);
+    const sel = { id: 'voxSel', value: '', innerHTML: '' }, help = { textContent: '' }, on = {}; let saves = 0;
+    const env = { esc: appFn('t => String(t).replace(/[&<>"]/g', {}, '[c]));'), voxH: '', Voice: m.V, S: m.S, SC, save: () => { saves++; }, $: q => (q === '#voxSel' ? sel : q === '#voxD' ? help : null), setTxt: (el, t) => { if (el && el.textContent !== t) el.textContent = t; },
+      document: { activeElement: null, addEventListener: (t, f) => { on[t] = f; } } };
+    env.voxHelp = appFn('function voxHelp(forced) {', env); env.voxOpts = appFn('function voxOpts(v) {', env); env.voxFill = appFn('function voxFill() {', env); appFn("document.addEventListener('change', e => {", env, '\n});');
+    const choose = key => { sel.value = key; on.change({ target: sel }); }, spoken = () => m.log.filter(x => !x.cancel), tap = ms => { const n = spoken().length; m.V.sample(SC.VOX.SAMPLE); m.run(ms); return spoken().slice(n).map(x => x.voice || '-').join(); };
+    m.V.init(() => env.voxFill()); env.voxFill(); const h0 = help.textContent, o0 = sel.innerHTML;
+    const v1 = tap(8000), h1 = help.textContent; // 들어 보기: 언어만 준 말에 4초 동안 신호가 없다 → Eddy로 넘어간다
+    choose(flo); const h2 = help.textContent, o2 = sel.innerHTML, s2 = saves, x2 = m.S.vox; // Flo를 고른다: 설명 줄만 고친다. 선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다(초점이 선택 칸에 없는 브라우저에서도)
+    env.voxFill(); const o2b = sel.innerHTML; // 그 뒤에 목록이 다시 왔다(voiceschanged): 그때는 고른 것을 표시해 다시 그린다
+    const v3 = tap(3000); // 고른 목소리로 바로 (기본 목소리를 다시 해 보지 않는다)
+    help.textContent = env.voxHelp(m.V.voices().forced); // 탭을 다시 열었다(voxRow가 그 줄을 새로 그린다)
+    env.document.activeElement = sel; choose(''); const h4 = help.textContent, o4 = sel.innerHTML; // 자동으로 되돌린다(고르는 중: 선택 칸에 초점)
+    const v5 = tap(8000), h5 = help.textContent; // 자동에서 처음 누른 것: 기본 목소리를 한 번 다시 해 보고, 2초 동안 신호가 없어 Eddy로 다시 들려준다
+    ok(typeof on.change === 'function' && h0 === AUTO && v1 === `-,${EDDY}` && h1 === FORCED && x2 === flo && s2 === 1 && h2 === AUTO && o0.length > 0 && o2 === o0 && (o2b.match(/ selected/g) || []).length === 1 && o2b.includes(`<option value="${flo}" selected>Flo · 기계음</option>`)
+      && v3 === ELO[1].name && m.S.vox === '' && saves === 2 && h4 === FORCED && o4 === o2b && v5 === `-,${EDDY}` && h5 === FORCED,
+      `설정에서 목소리를 고르면 설명 줄이 그 자리에서 따라온다: 목록의 첫 목소리로 넘어간 뒤("${h1}") Flo를 고르면 그 말이 사라지고(선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다. 목록이 다시 오면 Flo를 표시해 그린다), 자동으로 되돌리면 다시 그 말이다 — 그때 말하는 것은 ${EDDY.split(' ')[0]}다. 고른 목소리로 들어 본 것은 '기본 목소리를 한 번 다시 해 보기'를 쓰지 않는다`); }
+  { const vt = app.slice(a, b);
+    ok(/u\.lang = 'ko-KR'; if \(v\) u\.voice = v; u\.rate = rate;/.test(vt) && (vt.match(/getVoices\(\)/g) || []).length === 1 && /SC\.voicePick\(all, want, bare < 0\)/.test(vt) && !/localService/.test(vt) && /syn\(\)\.speak\(u\); used = true; last = me;\s*if \(!v\) watch\(me\); else \{ busy = me; me\.at = now\(\); \}/.test(vt) && /unwatch\(\); busy = null;[^\n]*\n\s*if \(!used\) return;\s*gen\+\+;/.test(vt),
+      "Voice: 언어는 늘 ko-KR, 목소리는 SC.voicePick이 준 것이 있을 때만 정한다(목록을 읽는 곳도 고르는 규칙도 한 곳). 언어만 준 말만 지켜보고, 끊으면 지켜보기를 거둔다"); }
   // 화면이 시간표를 적용하는 자리 (app.js의 글자만 본다)
   const code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), fn = name => { const i = code.indexOf(name); return code.slice(i, code.indexOf('\nfunction ', i + 10)); };
   const vc = code.slice(code.indexOf('const Voice = (() => {'), code.indexOf('\n})();', code.indexOf('const Voice = (() => {')));
   ok((vc.match(/\.cancel\(\)/g) || []).length === 1 && /function hush\(\)[\s\S]*?\.cancel\(\)/.test(vc) && !/count\([^)]*\) \{[^}]*hush\(\)/.test(vc.slice(vc.indexOf('count(text'), vc.indexOf('stop()'))), '말을 끊는 곳(cancel)은 hush 한 곳뿐이고, 세는 말은 그것을 부르지 않는다');
   ok(!/speechSynthesis\.(speak|cancel)\(/.test(code.replace(vc, '')) && /const say = text => Voice\.say\(SC\.spoken\(text\)\);/.test(code) && /function releaseAudio\(\) \{[^\n]*Voice\.stop\(\); \}/.test(code), '화면의 모든 말은 Voice를 거친다 (speechSynthesis를 직접 부르는 곳이 없다)');
-  ok(/for \(let k = SC\.creditDue\(P\.at, P\.total, P\.left\); k > 0 && P\.phase === 'work'; k--\) creditSec\(\);\s*cueFrame\(\);/.test(code) && /while \(c\.q\.length && c\.q\[0\]\.at <= at\)/.test(fn('function cueFrame(')) && /const w = c\.q\.shift\(\), t = SC\.cueText\(w, c\.heard\);/.test(fn('function cueFrame(')) && /Voice\.count\(t, at - w\.at, name \|\| w\.fin \? SC\.CUE\.NLATE : SC\.CUE\.LATE, name \? ok => \{ if \(ok\) c\.heard = w\.of; \} : null\)/.test(fn('function cueFrame(')) && /SC\.cueCatch\(c\.ph, c\.heard, at, nx \? nx\.at : null\)/.test(fn('function cueFrame(')), '화면: 프레임마다 세트 시계(P.at)를 돌린 바로 뒤에 그 시계가 지나간 말을 한다 (그림 · 템포 칩과 같은 시계)');
+  ok(/for \(let k = SC\.creditDue\(P\.at, P\.total, P\.left\); k > 0 && P\.phase === 'work'; k--\) creditSec\(\);\s*cueFrame\(\);/.test(code) && /while \(c\.q\.length && c\.q\[0\]\.at <= at\)/.test(fn('function cueFrame(')) && /const name = w\.of != null && \(!w\.count \|\| c\.heard !== w\.of\);\s*if \(!name\) \{ Voice\.count\(w\.text, at - w\.at, w\.fin \? SC\.CUE\.NLATE : SC\.CUE\.LATE\); continue; \}/.test(fn('function cueFrame(')) && /SC\.cueSay\(w, c\.heard, P\.at, nx \? nx\.at : null\);\s*num = s\.num; return s\.text;\s*\}, at - w\.at, SC\.CUE\.NLATE, ok => \{ if \(ok\) \{ c\.heard = w\.of; c\.num = num; \} \}\);/.test(fn('function cueFrame(')) && /SC\.cueCatch\(c\.ph, c\.heard, at, nx \? nx\.at : null\)/.test(fn('function cueFrame(')), '화면: 프레임마다 세트 시계(P.at)를 돌린 바로 뒤에 그 시계가 지나간 말을 한다 (그림 · 템포 칩과 같은 시계)');
+  ok(/if \(w\.at === c\.skip\) \{ c\.heard = w\.of; c\.num = c\.sn; continue; \}\s*if \(w\.count && c\.heard === w\.of && w\.count >= Math\.max\(2, c\.num\)\) continue;/.test(fn('function cueFrame(')) && /if \(late && Voice\.idle\(\) && Voice\.count\(late\)\) \{ c\.heard = c\.ph\.of; c\.num = SC\.cueNow\(c\.ph, at\); \}/.test(fn('function cueFrame(')) && /if \(w\.of != null\) \{ c\.heard = w\.of; c\.num = w\.num;/.test(fn('function cueOpen(')) && /if \(fold\) \{ c\.skip = nx\.at; c\.sn = nx\.num; \}/.test(fn('function cueRepSay(')) && /const text = !fold \? word : \(\) => \{ const s = SC\.cueSay\(\{ \.\.\.nx, text: word \+ ', ' \+ SC\.cueName\(nx\.name, nx\.num\) \}, null, P && P\.cue === c \? P\.at : nx\.at\); c\.sn = s\.num; return s\.text; \};\s*const took = Voice\.count\(text, 0, SC\.CUE\.NLATE,/.test(fn('function cueRepSay(')),
+    "화면(v7.3): 이름과 함께 들려준 수를 적어 두고(c.num), 그 수와 그보다 큰 수는 다시 세지 않는다 — 늦게 말한 이름(여는 말 · 따라잡기 · 기다렸다 나온 이름)이 그때의 남은 초를 말한 뒤에 같은 수가 또 나오지 않게(수 없이 이름만 말했으면 '일'은 센다). 인정된 횟수에 묶는 이름도 수와 함께('한 번, 올리기 이'), 그 수도 말하게 된 때에 정한다");
   ok(/SC\.cueWords\(c\.o, c\.upto, c\.upto \+ 10000\)/.test(fn('function cueFrame(')) && /SC\.cueOf\(cur\(\)\.id, P\.lv, cur\(\)\.sec, P\.gk === 'reps'\)/.test(fn('function cueOpen(')) && /SC\.cueOpenAt\(c\.o, P\.at\)/.test(fn('function cueOpen(')) && /function cueOpen\(grace = 4000\)/.test(code) && /\}, SC\.CUE\.RATE, grace\);/.test(fn('function cueOpen(')) && /cueOpen\(btn \? 0 : 4000\);/.test(fn('function advance(')), "화면: 시간표는 SC.cueOf · SC.cueWords 그대로, 세트를 여는 말('시작…')은 세트가 시작될 때 안내처럼 꼭 말한다");
   ok(/if \(P\.left > 0\) \{ if \(P\.phase === 'work'\) cueSec\(\); else if \(cueOk\(\)\) Voice\.count\(SC\.cueTick\(P\.phase, P\.left\)\); \}/.test(fn('function tick(')) && /hintNext\(\);\s*cueSec\(\);/.test(fn('function creditSec(')) && /SC\.cueWords\(c\.o, el - 1000, el\)/.test(fn('function cueSec(')), "화면: 버티기의 남은 시간과 준비 · 휴식의 '삼, 이, 일'은 남은 시간이 1초 줄 때 (화면의 숫자 · 끝 3초 소리와 같은 눈금)");
   ok(/if \(gk === 'reps'\) cueRep\(P\.cr\);/.test(code) && !/say\(String\(/.test(code) && /function cueRep\(n\) \{ if \(P\.cue\) \{ P\.cue\.rep = n; cueRepSay\(\); \} \}/.test(code) && /SC\.repWord\(n\)/.test(fn('function cueRepSay(')) && /SC\.repCue\(\{ next: nx, at: P\.at, lead: SC\.sayMs\(word \+ ',', SC\.CUE\.RATE\), last: n >= repGoal\(\) \}\)/.test(fn('function cueRepSay(')) && /cueRepSay\(\);\s*\}\s*$/.test(fn('function cueFrame(').trimEnd()), '화면: 카메라가 이끄는 반복 세트에서 부르는 수는 인정된 횟수(P.cr), 인정된 순간에');
@@ -1111,19 +1369,19 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/<span id="pCount"><\/span><button class="vbtn" id="voiceBtn"><\/button><\/div>/.test(code) && !/P\.camMode \? '[^']*voiceBtn/.test(code) && /case 'voiceBtn': \{\s*if \(S\.voice\) introMark\(\);\s*S\.voice = !S\.voice; save\(\); updVoice\(\); renderCam\(\);\s*if \(S\.voice\) introRedo\('음성 안내를 켰어요'\); else Voice\.stop\(\);/.test(code), '화면: 음성 안내 켬 · 끔 버튼은 카메라 없이도 운동 화면 맨 윗줄에 있다 (스위치는 하나: S.voice)');
   // --- 검토 반영 ---
   // 안내를 말하는 중인가(guiding): 운동 소개가 끝난 뒤에 '삼, 이, 일'을 시작하려고 본다. 세는 말은 안내가 아니다
-  { const m = mk({ dur: t => (/소개/.test(t) ? 3000 : 300) }); const g0 = m.V.guiding(); m.V.count('둘'); const g1 = m.V.guiding(); m.run(500); m.V.say('두 번째, 글루트 브릿지 소개'); const g2 = m.V.guiding(); m.run(2900); const g3 = m.V.guiding(); m.run(200); const g4 = m.V.guiding();
+  { const m = mk({ dur: t => (/소개/.test(t) ? 3000 : 300) }); const g0 = m.V.guiding(); m.V.count('이'); const g1 = m.V.guiding(); m.run(500); m.V.say('두 번째, 글루트 브릿지 소개'); const g2 = m.V.guiding(); m.run(2900); const g3 = m.V.guiding(); m.run(200); const g4 = m.V.guiding();
     m.V.say('가'); m.V.say('나'); const g5 = m.V.guiding(); m.run(100); const g6 = m.V.guiding(); m.V.stop(); const g7 = m.V.guiding();
     ok(!g0 && !g1 && g2 && g3 && !g4 && g5 && g6 && !g7, '안내를 말하는 중(또는 말하려고 기다리는 중)에만 guiding — 세는 말 · 끝난 뒤 · 멈춘 뒤에는 아니다'); }
   // 끝났다는 신호가 오는 기기에서는 신호를 믿는다: 어림보다 느린 목소리여도 세는 말이 기기의 줄에 쌓이지 않고 버려진다
   { const slow = t => (200 + 190 * t.replace(/[^가-힣]/g, '').length) * 1.7, m = mk({ dur: slow }); const said = [];
     m.V.count('올리기'); m.run(3000); // 첫 말의 끝 신호가 왔다 → 그 뒤로는 신호를 믿는다
-    for (const w of ['두 번째, 올리기', '둘', '멈춤', '둘', '내리기', '둘', '셋']) { said.push(m.V.count(w)); m.run(1000); }
+    for (const w of [jn('두 번째, 올리기+이'), '일', jn('멈춤+이'), '일', jn('내리기+삼'), '이', '일']) { said.push(m.V.count(w)); m.run(1000); }
     const sp = m.log.filter(e => !e.cancel);
     ok(sp.every(e => e.start - e.t <= 300) && sp.length < 8 && sp.length >= 4 && m.cancels() === 0, `느린 목소리(어림의 1.7배)에 끝 신호가 오면: 줄 선 말 없이(가장 늦은 시작 ${Math.max(...sp.map(e => e.start - e.t))}ms) 못 말할 것은 버린다 — ${sp.map(e => e.text).join(' · ')}`);
-    const m2 = mk({ dur: t => (t === '멈춘 말' ? 60000 : 300) }); m2.V.count('올리기'); m2.run(1000); m2.V.count('멈춘 말'); m2.run(SC.sayMs('멈춘 말', SC.CUE.RATE) * 1.7 + 300 - 100); const busy = m2.V.idle(); m2.run(200); const r = m2.V.count('셋');
+    const m2 = mk({ dur: t => (t === '멈춘 말' ? 60000 : 300) }); m2.V.count('올리기'); m2.run(1000); m2.V.count('멈춘 말'); m2.run(SC.sayMs('멈춘 말', SC.CUE.RATE) * 1.7 + 300 - 100); const busy = m2.V.idle(); m2.run(200); const r = m2.V.count('일');
     const m4 = mk({ dur: t => (t === '멈춘 안내' ? 60000 : 300) }); m4.V.count('올리기'); m4.run(1000); m4.V.say('멈춘 안내'); m4.run(SC.sayMs('멈춘 안내', 1) * 3 + 2000 - 100); const g1 = m4.V.guiding(); m4.run(200); const g2 = m4.V.guiding();
-    ok(busy === false && r === true && m2.said().includes('셋') && g1 === true && g2 === false, '끝 신호를 놓쳐도 갇히지 않는다: 세는 속도의 짧은 말은 어림의 1.7배 + 0.3초, 안내는 어림의 3배 + 2초 뒤에 다시 말한다 (1초 남짓한 말 하나에 4~5초씩 막히지 않게)');
-    const m3 = mk({ events: false, dur: slow }); const got = []; for (const w of ['올리기', '둘', '멈춤']) { got.push(m3.V.count(w)); m3.run(1000); } ok(got.every(Boolean) && m3.said().length === 3, '끝 신호가 한 번도 안 온 기기에서는 지금처럼 어림으로 센다 (말이 빠지지 않는다)'); }
+    ok(busy === false && r === true && m2.said().includes('일') && g1 === true && g2 === false, '끝 신호를 놓쳐도 갇히지 않는다: 세는 속도의 짧은 말은 어림의 1.7배 + 0.3초, 안내는 어림의 3배 + 2초 뒤에 다시 말한다 (1초 남짓한 말 하나에 4~5초씩 막히지 않게)');
+    const m3 = mk({ events: false, dur: slow }); const got = []; for (const w of [jn('올리기+이'), '일', jn('멈춤+이')]) { got.push(m3.V.count(w)); m3.run(1000); } ok(got.every(Boolean) && m3.said().length === 3, '끝 신호가 한 번도 안 온 기기에서는 지금처럼 어림으로 센다 (말이 빠지지 않는다)'); }
   // 그 화면의 첫 말(운동 소개)부터 느린 목소리: 시작 신호가 오면 그 안내는 넉넉히 기다린다 → 소개가 끝나기 전에 '말이 끝났다'고 보지 않는다
   { const m = mk({ dur: t => (/소개/.test(t) ? SC.sayMs(t, 1) * 1.7 : 300), starts: true }), t = '십 분 보통 루틴 시작. 첫 번째, 글루트 브릿지 소개. 여섯 회, 위에서 이 초, 삼 초에 내리기.'; m.V.say(t);
     m.run(SC.sayMs(t, 1) * 1.3 + 800); const g1 = m.V.guiding(), r = m.V.count('삼'); m.run(SC.sayMs(t, 1) * 0.4 - 700); const g2 = m.V.guiding(); m.run(400); const r2 = m.V.count('이');
@@ -1185,14 +1443,14 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(rc({ at: 6375, count: 3 }, 6370) === 'wait' && rc({ at: 6375, count: 3 }, 5000) === 'wait', "인정된 횟수: 다음에 말할 것이 세는 말이면 기다린다 ('둘 · 두 번 · 셋'이 되지 않게)");
   ok(rc({ at: 7875 }, 6700) === 'wait' && rc({ at: 7875 }, 7200) === 'fold' && rc({ at: 7875 }, 7226) === 'fold' && rc({ at: 7875 }, 7174) === 'wait' && rc({ at: 9000 }, 7000) === 'now' && rc({ at: 8650 }, 7000) === 'wait' && rc({ at: 8651 }, 7000) === 'now', "다음 구간 이름까지 1초 넘게 비면 따로('한 번'), 아니면 그 이름 앞에 붙여 한마디로('한 번, 올리기': 말하는 시간만큼 앞에서 시작)");
   ok(rc(null, 5000) === 'now' && rc({ at: 6375, count: 3 }, 6370, true) === 'now' && rc({ at: 7875 }, 7000, true) === 'now', '말할 것이 더 없거나, 목표를 채운 마지막 횟수는 바로 말한다 (곧 세트가 끝난다)');
-  { // 브릿지 보통을 박자대로 하는 사람: 내리기의 2초째('셋')에 인정된다 → '셋' 다음, 다음 '올리기' 앞에 붙는다
+  { // 브릿지 보통을 박자대로 하는 사람: 내리기의 2초째('일')에 인정된다 → '일' 다음, 다음 '올리기' 앞에 붙는다
     const o = SC.cueOf('bridge', 'normal', 45, true), q = SC.cueWords(o, 0, 20000), said = []; let rep = 0;
     for (let at = 0; at <= 16000; at += 25) {
       if (at === 6375 || at === 13875) rep = at === 6375 ? 1 : 2;
       while (q.length && q[0].at <= at) { const w = q.shift(); if (w.at !== said.skip) said.push(w.text); }
-      if (rep) { const how = SC.repCue({ next: q[0] || null, at, lead: SC.sayMs(SC.repWord(rep) + ',', SC.CUE.RATE), last: false }); if (how !== 'wait') { said.push(SC.repWord(rep) + (how === 'fold' ? ', ' + q[0].name : '')); if (how === 'fold') said.skip = q[0].at; rep = 0; } }
+      if (rep) { const how = SC.repCue({ next: q[0] || null, at, lead: SC.sayMs(SC.repWord(rep) + ',', SC.CUE.RATE), last: false }); if (how !== 'wait') { said.push(SC.repWord(rep) + (how === 'fold' ? ', ' + SC.cueName(q[0].name, q[0].num) : '')); if (how === 'fold') said.skip = q[0].at; rep = 0; } }
     }
-    ok(said.join('|') === '둘|멈춤|둘|내리기|둘|셋|한 번, 올리기|둘|멈춤|둘|내리기|둘|셋|두 번, 올리기', '박자대로 하는 브릿지(카메라): ' + said.join(' · ')); }
+    ok(said.join('|') === jn('일|멈춤+이|일|내리기+삼|이|일|한 번, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|두 번, 올리기+이'), '박자대로 하는 브릿지(카메라): ' + said.join(' · ')); }
 }
 // 35) v7.1 두 번째 검토 반영: 운동 화면의 진행을 돌려 본다 — app.js에서 진행 부분(Voice · 세트의 진행 · 일시정지 · 카메라 알림 · 그림 루프의 운동 부분)을 떼어 가짜 시계 · 가짜 타이머 · 가짜 말하기 · 가짜 화면 · 가짜 코치로 돌린다.
 //     세트 시작 → 인정 → 일시정지 → 이어 가기 → 서 있음을 실제 코드로 지나간다 (글자만 견주는 시험은 동작이 틀려도 통과한다: 검토에서 세트 전체가 0초로 되돌아가는 것을 아무 시험도 보지 못했다)
@@ -1200,7 +1458,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   const app = require('fs').readFileSync(D + '/app.js', 'utf8');
   function rig(o = {}) {
     const cut = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i + 1); if (i < 0 || j < 0) throw new Error('app.js에서 찾지 못함: ' + (i < 0 ? a : b)); return app.slice(i, j); };
-    const src = [cut('const Voice = (() => {', '\nVoice.init();'), 'const say = text => Voice.say(SC.spoken(text));',
+    const src = [cut('const Voice = (() => {', '\nVoice.init('), 'const say = text => Voice.say(SC.spoken(text));',
       cut('let P = null, timer = 0;', '\nfunction rate(d, skip) {'), cut(app.includes('function introMark()') ? 'function introMark()' : 'function togglePause()', '\n// 운동 중에 그림을 눌렀다'), cut('function camDown(st, was) {', '\nfunction camStop() {'),
       'function frame(dt) { lastDt = dt; ' + cut("  if (P && P.phase === 'work' && !P.paused) {", '\n  // 새 동작의 준비 시간') + ' }',
       'return { Voice, startSession, advance, tick, frame, togglePause, cueRep, camDown, introRedo, tickPart, retick, waitText, P: () => P };'].join('\n');
@@ -1209,20 +1467,21 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     const add = (fn, ms, every) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, ms || 0), fn, every }); return id; }, del = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
     const runTo = end => { for (;;) { timers.sort((x, y) => x.at - y.at || x.id - y.id); const t = timers[0]; if (!t || t.at > end) break; now = t.at; if (t.every) t.at += t.every; else timers.shift(); t.fn(); } now = end; };
     // 가짜 말하기: 말마다 길이(앱의 어림 SC.sayMs × k)가 있고 줄을 선다. M = { k 빠르기, start 시작 신호를 주는가, end 끝 신호 'on' | 'late'(lag ms 늦게) | 'never' }
-    const M = { k: 1, start: true, end: 'on', lag: 400, ...(o.voice || {}) }, said = [];
+    //   (v7.3) mute = 목소리를 정하지 않은 말(언어만)은 받아 놓고 영영 시작하지 않는다(소리도 신호도 없다. cancel이 풀어 준다) / o.voices 목소리 목록 / o.vox 저장된 선택
+    const M = { k: 1, start: true, end: 'on', lag: 400, mute: false, ...(o.voice || {}) }, said = [];
     let q = [], cur = null;
-    const next = () => { if (cur || !q.length) return; const u = cur = q.shift(); u.e.start = now; if (M.start && u.onstart) u.onstart({});
+    const next = () => { if (cur || !q.length) return; const u = cur = q.shift(); if (u.e.dead) return; u.e.start = now; const Pn = h && h.P(); u.e.at = Pn ? Pn.at : null; u.e.ph = Pn ? Pn.phase : null; if (M.start && u.onstart) u.onstart({});
       add(() => { if (cur !== u) return; u.e.end = now; cur = null; if (M.end === 'on' && u.onend) u.onend({}); if (M.end === 'late' && u.onend) add(() => { if (!u.e.cut) u.onend({}); }, M.lag); next(); }, SC.sayMs(u.text, u.rate) * M.k); };
-    const synth = { speak(u) { u.e = { t: now, text: u.text, rate: u.rate, start: null, end: null }; said.push(u.e); q.push(u); next(); },
-      cancel() { said.push({ t: now, cancel: true }); const was = cur; q.forEach(u => { u.e.cut = true; }); q = []; if (cur) { cur.e.cut = true; cur.e.end = now; cur = null; if (M.end !== 'never' && was.onerror) was.onerror({ error: 'interrupted' }); } },
-      resume() {}, getVoices: () => [], addEventListener() {} };
+    const synth = { speak(u) { u.e = { t: now, text: u.text, rate: u.rate, lang: u.lang, voice: u.voice ? u.voice.name : null, dead: !!M.mute && !u.voice, start: null, end: null }; said.push(u.e); q.push(u); next(); },
+      cancel() { said.push({ t: now, cancel: true }); const was = cur; q.forEach(u => { u.e.cut = true; }); q = []; if (cur) { cur.e.cut = true; cur.e.end = now; cur = null; if (M.end !== 'never' && was.onerror && !was.e.dead) was.onerror({ error: 'interrupted' }); } },
+      resume() {}, getVoices: () => o.voices || [], addEventListener() {} };
     // 가짜 화면: 무엇을 찾아도 빈 칸 하나. '완료' 버튼은 가로 화면처럼 첫 화면 아래에 있고(위 531 · 화면 높이 390), 보이게 내리면 운동 화면의 스크롤이 368이 된다
     const els = {}, calls = [];
     const el = k => els[k] || (els[k] = { hidden: false, textContent: '', innerHTML: '', scrollTop: 0, style: {}, dataset: {}, firstChild: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, focus() {}, blur() {},
       getBoundingClientRect: () => (k === '#next' ? { top: 531 - els['#play'].scrollTop, bottom: 595 - els['#play'].scrollTop } : { top: 0, bottom: 10 }), scrollIntoView() { calls.push('scroll:' + k); els['#play'].scrollTop = 368; } });
     el('#play');
     const known = d => ({ date: d, t: 1, min: 5, lv: 'normal', cam: false, vr: 0, dur: 300, holes: Object.keys(EX).map(id => ({ id, sets: 1, sec: 30, d: 0, form: null, reps: null })), load: {} }); // 아는 동작(두 번 해 봄): 소개가 짧다
-    const S = { voice: o.voiceOn !== false, sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
+    const S = { voice: o.voiceOn !== false, vox: o.vox || '', sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
     const noop = new Set(['realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
     const env = { SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
       window: { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; this.rate = 1; } }, document: { hidden: false, body: { style: {} }, activeElement: null }, navigator: {}, innerHeight: 390,
@@ -1252,7 +1511,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     const start = steps => { h.startSession({ min: 5, level: 'normal', steps }); const P = h.P(); if (P.camMode) { P.camState = 'on'; P.cam = { setActive() {}, result: () => ({ form: null, reps: null, vt: 0, rej: 0 }), stop() {} }; } return P; };
     const go = () => { until(() => !h.Voice.guiding(), 20000); h.advance(); };
     const credit = () => { const P = h.P(); who.reps++; P.gk = 'reps'; P.cr++; h.cueRep(P.cr); };
-    return { h, V: h.Voice, env, who, C, run, until, start, go, credit, said, calls, els, now: () => now, heard: () => said.filter(e => !e.cancel && e.start != null).map(e => e.text), cancels: () => said.filter(e => e.cancel).length };
+    return { h, V: h.Voice, env, who, C, M, run, until, start, go, credit, said, calls, els, now: () => now, heard: () => said.filter(e => !e.cancel && e.start != null).map(e => e.text), cancels: () => said.filter(e => e.cancel).length };
   }
   // --- '동작을 시작해요'를 말하는 때 (app.js의 renderFb를 그 글자 그대로 돌린다): 카메라가 이끄는 세트에서는 뜨는 순간에 말하지 않고(2~3초째의 알림에 맡긴다), 카메라가 이끌지 않으면(영상 파일 연습) 지금처럼 바로 말한다.
   //     방향이 틀렸거나 그 운동의 자세가 아닐 때의 말은 카메라가 이끌어도 바로 한다 (v7.1 마무리: 바르게 움직이는 사람이 일렁이는 화면에서 인정이 잠깐 끊길 때마다 꾸중을 들었다) ---
@@ -1330,8 +1589,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // --- 카메라가 이끄는 반복 세트: 인정된 횟수는 세는 말 사이에 끼지 않고, 안내에 밀려 사라지지도 않는다 ---
   { const R = rig(), P = R.start(BR); R.go(); R.who.moving = true;
     R.until(() => P.at >= 5600); R.credit(); R.until(() => P.at >= 9000);
-    const w = R.heard(), i = w.indexOf('한 번, 올리기');
-    ok(i > 0 && w[i - 1] === '셋' && w[i - 2] === '둘' && !w.includes('한 번') && w.filter(t => /올리기/.test(t)).length === 2, `'내리기, 둘' 뒤에 인정된 횟수: 세는 말 사이에 끼우지 않고 '셋' 뒤 다음 구간 이름 앞에 붙인다 → ${w.slice(-6).join(' · ')}`);
+    const w = R.heard(), i = w.indexOf(jn('한 번, 올리기+이'));
+    ok(i > 0 && w[i - 1] === '일' && w[i - 2] === '이' && !w.includes('한 번') && w.filter(t => /올리기/.test(t)).length === 2, `'내리기 삼, 이' 뒤에 인정된 횟수: 세는 말 사이에 끼우지 않고 '일' 뒤 다음 구간 이름 앞에 붙인다(이름의 수는 그대로: '한 번, 올리기 이') → ${w.slice(-6).join(' · ')}`);
     P.cr = 3; R.who.reps = 3; R.until(() => P.at >= 13100); R.credit(); R.until(() => P.at >= 24000); // 마지막 세트에서 네 번째가 인정된다(두 번 남음)
     const v = R.heard(), a = v.findIndex(t => /^네 번/.test(t)), b = v.indexOf('두 번 남았어요'), after = v.slice(b + 1);
     ok(a > 0 && b > a && after.some(t => /올리기|멈춤|내리기/.test(t)), `마지막 세트: 방금 인정된 '네 번'을 말한 뒤에 '두 번 남았어요' (검토: 안내가 먼저 나가 '네 번'도 다음 '올리기'도 들리지 않았다) → ${v.slice(Math.max(0, a - 1), b + 4).join(' · ')}`);
@@ -1340,22 +1599,22 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   { const R = rig(), P = R.start(BR); R.go(); R.who.moving = true; R.until(() => P.at >= 5500); R.V.say('허리가 꺾였어요, 갈비뼈를 내려요'); R.run(100); R.credit(); R.until(() => P.at >= 12500); // 안내(2.8초)가 말하는 중에 첫 번째가 인정된다
     const w = R.heard(), g = w.indexOf('허리가 꺾였어요, 갈비뼈를 내려요'), one = w.findIndex(t => /^한 번/.test(t));
     ok(g > 0 && one > g && !R.said[g].cut && w.slice(g + 1).filter(t => /^한 번/.test(t)).length === 1, `안내가 말하는 중에 인정된 횟수: 안내를 끊지 않고, 기다리다 버려져도 사라지지 않는다 — 안내가 끝난 뒤 다음 기회에 한 번 말한다 → ${w.slice(g, one + 2).join(' · ')}`); }
-  { const R = rig({ cam: false }), P = R.start(BR); R.until(() => P.phase === 'work'); R.until(() => P.at >= 4200); R.V.say('인식됐어요'); R.until(() => P.at >= 7000); // '내리기'(4.4초)가 안내(1.1초) 뒤에서 0.7초 넘게 기다리다 버려진다
+  { const R = rig({ cam: false }), P = R.start(BR); R.until(() => P.phase === 'work'); R.until(() => P.at >= 4200); R.V.say('인식됐어요'); R.until(() => P.at >= 7000); // '내리기 삼'(4.4초)이 안내(1.1초) 뒤에서 0.7초 넘게 기다리다 버려진다
     const w = R.heard(), g = w.indexOf('인식됐어요');
-    ok(g > 0 && w[g + 1] === '내리기' && w[g + 2] === '셋' && !R.said.some(e => e.cut), `안내 뒤에서 기다리다 버려진 구간 이름은 들려준 것이 아니다: 안내가 끝나자마자 이름부터 말한다('둘'이 아니라) → ${w.slice(g - 1, g + 3).join(' · ')}`); }
+    ok(g > 0 && w[g + 1] === jn('내리기+이') && w[g + 2] === '일' && !R.said.some(e => e.cut), `안내 뒤에서 기다리다 버려진 구간 이름은 들려준 것이 아니다: 안내가 끝나자마자 이름과 그때의 남은 초부터 말한다('이'만이 아니라 '내리기 이'. '삼'은 이미 지나간 수다) → ${w.slice(g - 1, g + 3).join(' · ')}`); }
   // --- 세트를 여는 말과 운동 소개 ---
   { const R = rig({ cam: false }); R.start(BR); R.run(3000); const t0 = R.now(); R.h.advance(true); R.run(4000);
     const op = R.said.find(e => /^시작/.test(e.text || '')), intro = R.said[0], len = SC.sayMs(intro.text, 1);
     const R2 = rig({ cam: false }); R2.start(BR); R2.run(len - 2000); const t2 = R2.now(); R2.h.advance(); R2.run(6000); const op2 = R2.said.find(e => /^시작/.test(e.text || ''));
-    ok(intro.cut && op && op.text === '시작, 올리기' && op.start - t0 <= 400 && R.heard().slice(2, 5).join() === '둘,멈춤,둘' && op2 && op2.start - t2 >= 1900 && !R2.said[0].cut && R2.cancels() === 0, `'바로 시작'을 누르면 읽던 소개를 끊고 ${op && op.start - t0}ms 뒤에 '시작, 올리기 · 둘 · 멈춤' (검토: 소개가 세트의 첫 4초를 덮어 첫 반복의 세는 말이 없었다). 제 시간에 시작한 세트는 지금처럼 소개가 끝나기를 기다린다(${op2 && op2.start - t2}ms)`); }
+    ok(intro.cut && op && op.text === '시작, 올리기' && op.start - t0 <= 400 && R.heard().slice(2, 5).join() === jn('일,멈춤+이,일') && R.said.find(e => e.text === '일').start - t0 <= 1375 + 150 && op2 && op2.start - t2 >= 1900 && !R2.said[0].cut && R2.cancels() === 0, `'바로 시작'을 누르면 읽던 소개를 끊고 ${op && op.start - t0}ms 뒤에 '시작, 올리기 · 일 · 멈춤 이'(여는 말이 0.26초 늦어 수가 들릴 때는 올리기가 1초 남짓 남는다: 이름만 말하고 '일'은 제 자리에서) (검토: 소개가 세트의 첫 4초를 덮어 첫 반복의 세는 말이 없었다). 제 시간에 시작한 세트는 지금처럼 소개가 끝나기를 기다린다(${op2 && op2.start - t2}ms)`); }
   { const R = rig({ cam: false }), P = R.start(BR); R.run(2000); R.h.togglePause(); R.run(6000); R.h.togglePause(); R.until(() => P.phase === 'work'); R.run(1000);
     const w = R.heard(), i = w.indexOf('첫 번째, 글루트 브릿지');
-    ok(R.said[0].cut && i === 1 && w.slice(i + 1, i + 5).join() === '삼,이,일,시작, 올리기', `준비 중에 소개가 일시정지에 끊겼다: 이어 가면 무슨 운동인지부터 다시 말하고 그 뒤에 삼 · 이 · 일 · 시작 → ${w.slice(1, 6).join(' · ')}`);
+    ok(R.said[0].cut && i === 1 && w.slice(i + 1, i + 5).join() === jn('삼,이,일,시작, 올리기+이'), `준비 중에 소개가 일시정지에 끊겼다: 이어 가면 무슨 운동인지부터 다시 말하고 그 뒤에 삼 · 이 · 일 · 시작 → ${w.slice(1, 6).join(' · ')}`);
     const R2 = rig({ cam: false }), P2 = R2.start(BR); R2.until(() => P2.left <= 3); R2.h.togglePause(); R2.run(3000); R2.h.togglePause(); R2.until(() => P2.phase === 'work');
     const R3 = rig({ cam: false, voiceOn: false }), P3 = R3.start(BR);
     ok(!R2.heard().includes('첫 번째, 글루트 브릿지') && !P2.introCut && P3.introCut === true && R3.said.length === 0, '소개를 다 들은 뒤에 멈췄다 이어 가면 다시 말하지 않는다. 음성을 끈 채 시작한 운동은 소개를 못 들은 것으로 적어 둔다(준비 중에 켜면 함께 말한다)');
     const R4 = rig({ cam: false, voiceOn: false }), P4 = R4.start(BR); R4.until(() => P4.left <= 2); R4.env.S.voice = true; R4.h.introRedo('음성 안내를 켰어요'); const l4 = P4.left; R4.until(() => P4.phase === 'work'); R4.run(1500);
-    ok(l4 === 4 && String(R4.heard()) === '음성 안내를 켰어요. 첫 번째, 글루트 브릿지,삼,이,일,시작, 올리기,둘' && R4.cancels() === 0, `음성을 끈 채 시작해 '삼, 이, 일'이 이미 가는 중에 켰다: 무슨 운동인지 함께 말하고, 그 말이 끝난 뒤에 다시 삼 · 이 · 일 · 시작 (말이 세트의 첫머리를 덮지 않는다) → ${R4.heard().join(' · ')}`);
+    ok(l4 === 4 && String(R4.heard()) === jn('음성 안내를 켰어요. 첫 번째, 글루트 브릿지,삼,이,일,시작, 올리기+이,일') && R4.cancels() === 0, `음성을 끈 채 시작해 '삼, 이, 일'이 이미 가는 중에 켰다: 무슨 운동인지 함께 말하고, 그 말이 끝난 뒤에 다시 삼 · 이 · 일 · 시작 (말이 세트의 첫머리를 덮지 않는다) → ${R4.heard().join(' · ')}`);
     ok(SC.spoken(SC.introShort(2, 'bridge', 'normal')) === '두 번째, 글루트 브릿지' && SC.spoken(SC.introShort(1, 'breath9090', 'hard')) === '첫 번째, 구십 구십 벽 호흡' && /function introMark\(\) \{ if \(P && P\.phase === 'prep' && Voice\.guiding\(\)\) P\.introCut = true; \}/.test(app) && /introMark\(\); Voice\.stop\(\); if \(P\.cue\) P\.cue\.heard = null;/.test(app.slice(app.indexOf('function playLearn('))) && /updPlay\(\); resync\(\);\s*introRedo\(\);/.test(app.slice(app.indexOf('function tick('), app.indexOf('function waitNudge('))),
       "끊긴 소개의 짧은 꼴은 'N번째, 이름'. 단계별 보기로 끊겨도 적어 두고, 닫고 3초 뒤 이어 갈 때 다시 말한다"); }
   { const R = rig(), P = R.start(BR); P.okSince = R.now(); R.run(5000); const during = P.waitSec || 0; R.until(() => !R.V.guiding(), 20000); R.run(3200);
@@ -1375,8 +1634,8 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   // --- 카메라 없이: 마지막 반복이 끝나는 순간 "여기까지" (첫날의 브릿지 50초 세트) ---
   { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 2, sec: 50 }]); R.until(() => P.phase === 'work'); const t0 = R.now(); R.until(() => P.phase !== 'work');
     const inSet = R.said.filter(e => e.start != null && e.start >= t0 && e.start < t0 + 50000), fin = inSet.find(e => e.text === '여기까지'), last = inSet[inSet.length - 1];
-    ok(fin && last === fin && Math.abs(fin.start - t0 - 44875) <= 120 && inSet[inSet.length - 2].text === '셋' && R.now() - t0 >= 50000 && R.now() - t0 < 50300 && P.cue.fin === 44875,
-      `카메라 없는 브릿지 50초: '…내리기 · 둘 · 셋' 뒤 ${fin && ((fin.start - t0) / 1000).toFixed(2)}초에 "여기까지", 세트는 지금처럼 50초에 끝난다 (검토: '셋' 뒤 5.8초 동안 말이 없고 그림은 한 번 더 가기 시작했다)`); }
+    ok(fin && last === fin && Math.abs(fin.start - t0 - 44875) <= 120 && inSet[inSet.length - 2].text === '일' && inSet.slice(-4, -1).map(e => e.text).join('|') === jn('내리기+삼|이|일') && R.now() - t0 >= 50000 && R.now() - t0 < 50300 && P.cue.fin === 44875,
+      `카메라 없는 브릿지 50초: '…내리기 삼 · 이 · 일' 뒤 ${fin && ((fin.start - t0) / 1000).toFixed(2)}초에 "여기까지", 세트는 지금처럼 50초에 끝난다 (검토: 마지막 수 뒤 5.8초 동안 말이 없고 그림은 한 번 더 가기 시작했다)`); }
   // --- 카메라 모드, 움직임을 보는 세트의 자투리: "여기까지"를 듣고 멈춘 사람의 세트가 남은 시간 뒤에 끝난다 (캣카우 보통 40초: 마지막 반복이 33.5초에 끝나고 6.5초가 남는다) ---
   { const R = rig(), P = R.start([{ id: 'catCow', sets: 1, sec: 40 }]); R.go(); R.who.moving = true; R.until(() => P.at >= P.cue.fin);
     const at = P.at, n0 = R.heard().length; R.who.moving = false; const took = R.until(() => P.phase !== 'work', 40000), after = R.heard().slice(n0);
@@ -1385,9 +1644,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     ok(P2.phase === 'work' && P2.left >= 4 && P2.cs <= 36, '자투리에서도 자세를 풀면(일어나 버림) 지금처럼 선다: 남은 시간이 가지 않는다'); }
   // --- 말하기(Voice): 기다리던 세는 말이 끝내 어떻게 됐는지 알려 준다 · 구간 이름은 조금 더 기다린다 ---
   { const R = rig(), V = R.V, f = []; const fate = k => ok2 => f.push(k + ':' + ok2);
-    V.count('돌아오기', 0, 300, fate('a')); R.run(100); const r1 = V.count('둘', 0, 300, fate('b')); const mid = f.join(); R.run(1500); // '돌아오기'는 0.83초: '둘'은 0.3초 넘게 기다려야 한다 → 버려진다
+    V.count('돌아오기', 0, 300, fate('a')); R.run(100); const r1 = V.count('일', 0, 300, fate('b')); const mid = f.join(); R.run(1500); // '돌아오기'는 0.83초: '일'은 0.3초 넘게 기다려야 한다 → 버려진다
     ok(r1 === true && mid === 'a:true' && f.join() === 'a:true,b:false' && String(R.heard()) === '돌아오기', "기다리게 된 세는 말은 true를 돌려주지만 '말했다'는 아니다: 실제로 말했는지 버려졌는지는 fate로 한 번 알려 준다 (검토: 기다리다 버려진 구간 이름을 들려준 것으로 적어, 다시 말할 기회가 사라졌다)");
-    const R2 = rig(), g = []; R2.V.count('돌아오기'); R2.run(300); const r2 = R2.V.count('두 번째, 뒤로', 0, SC.CUE.NLATE, x => g.push(x)), r3 = R2.V.count('둘', 0, SC.CUE.LATE, x => g.push('c' + x)); R2.run(2000);
+    const R2 = rig(), g = []; R2.V.count('돌아오기'); R2.run(300); const r2 = R2.V.count(jn('두 번째, 뒤로+이'), 0, SC.CUE.NLATE, x => g.push(x)), r3 = R2.V.count('일', 0, SC.CUE.LATE, x => g.push('c' + x)); R2.run(2000);
     ok(SC.CUE.NLATE === 700 && r2 && r3 && String(g) === 'false,cfalse' && String(R2.heard()) === '돌아오기', '기다리는 세는 말은 하나뿐: 새 말이 자리를 차지하면 앞의 말은 버려졌다고 알린다');
     const R3 = rig(), k = []; R3.V.count('돌아오기'); R3.run(300); R3.V.count('두 번째, 뒤로', 0, SC.CUE.NLATE, x => k.push(x)); R3.run(2000);
     const R4 = rig(), k4 = []; R4.V.count('돌아오기'); R4.run(300); R4.V.count('두 번째, 뒤로', 0, SC.CUE.LATE, x => k4.push(x)); R4.run(2000);
@@ -1397,23 +1656,23 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
     ok(String(k5) === 'false' && String(k6) === 'false', '안내가 오거나 멈추면 기다리던 세는 말은 버려졌다고 알린다 (안내가 기다리는 동안의 세는 말은 받지 않는다: false)'); }
   // 끝 신호가 0.4초씩 늦게 오는 기기: 이지 락백의 '두 번째, 뒤로' … '마지막, 뒤로'가 빠지지 않는다
   { const R = rig({ cam: false, voice: { end: 'late', lag: 400 } }), P = R.start([{ id: 'rockback', sets: 1, sec: 40 }]); R.h.P().lv = 'easy'; P.side = 1; R.until(() => P.phase === 'work'); R.until(() => P.phase !== 'work');
-    const w = R.heard(), back = w.filter(t => /뒤로$/.test(t));
-    ok(SC.repsIn('rockback', 'easy', 40) === 8 && back.length === 8 && back[1] === '두 번째, 뒤로' && back[7] === '마지막, 뒤로' && w.filter(t => t === '돌아오기').length === 8, `끝 신호가 0.4초 늦는 목소리: 락백 이지 40초의 '뒤로' 여덟 번이 모두 들린다 (검토: 첫 번 뒤로는 '돌아오기'만 되풀이됐다) → ${back.join(' · ')}`); }
+    const w = R.heard(), back = w.filter(t => /뒤로/.test(t));
+    ok(SC.repsIn('rockback', 'easy', 40) === 8 && back.length === 8 && back[0] === jn('시작, 뒤로+이') && back[1] === jn('두 번째, 뒤로+이') && back[7] === jn('마지막, 뒤로+이') && w.filter(t => t === '돌아오기').length === 8 && w.filter(t => t === jn('멈춤+이')).length === 8, `끝 신호가 0.4초 늦는 목소리: 락백 이지 40초의 '뒤로' 여덟 번이 모두 들린다 (검토: 첫 번 뒤로는 '돌아오기'만 되풀이됐다) → ${back.join(' · ')}`); }
   // 시작 신호만 오고 끝 신호가 오지 않는 기기: 세트를 여는 말이 그 뒤 3초를 막지 않고, 운동 소개도 처음 한 번만 넉넉히 기다린다
-  { const R = rig({ voice: { end: 'never' } }), V = R.V; V.say('시작, 올리기', SC.CUE.RATE); R.run(1400); const r = V.count('둘'); R.run(1000); const r2 = V.count('멈춤');
-    ok(r === true && r2 === true && String(R.heard()) === '시작, 올리기,둘,멈춤' && R.said[1].start - R.said[0].start <= 1450, "시작 신호만 오는 기기: 여는 말 '시작, 올리기' 뒤의 '둘 · 멈춤'이 제때 나간다 (검토: 여는 말이 3.9초 동안 '말하는 중'이라 세트마다 첫머리의 세는 말이 사라졌다)");
+  { const R = rig({ voice: { end: 'never' } }), V = R.V; V.say(jn('시작, 올리기+이'), SC.CUE.RATE); R.run(1400); const r = V.count('일'); R.run(1000); const r2 = V.count(jn('멈춤+이'));
+    ok(r === true && r2 === true && String(R.heard()) === jn('시작, 올리기+이,일,멈춤+이') && R.said[1].start - R.said[0].start <= 1375 + 150 && R.said[2].start - R.said[0].start === 2400, `시작 신호만 오는 기기: 여는 말 '시작, 올리기 이' 뒤의 '일 · 멈춤 이'가 나간다 — '일'은 여는 말의 어림(${SC.sayMs(jn('시작, 올리기+이'), SC.CUE.RATE)}ms + 0.15초)이 지나는 ${R.said[1].start - R.said[0].start}ms에 (검토: 여는 말이 3.9초 동안 '말하는 중'이라 세트마다 첫머리의 세는 말이 사라졌다)`);
     const intro = '첫 번째, 글루트 브릿지. 육 회, 위에서 이 초, 삼 초에 내리기.', est = SC.sayMs(intro, 1), R2 = rig({ voice: { end: 'never' } });
     R2.V.say(intro); R2.run(est * 2 + 1400); const g1 = R2.V.guiding(); R2.run(200); const g2 = R2.V.guiding(); R2.V.say(intro); R2.run(est * 1.3 + 600); const g3 = R2.V.guiding(); R2.run(200); const g4 = R2.V.guiding();
     const R3 = rig(); R3.V.say(intro); R3.run(est + 100); const e1 = R3.V.guiding(); R3.V.say(intro); R3.run(est * 1.3 + 900); const e2 = R3.V.guiding();
     ok(g1 === true && g2 === false && g3 === true && g4 === false && e1 === false && e2 === false, '시작 신호만 오는 기기: 첫 안내는 끝 신호를 넉넉히(어림의 2배 + 1.5초) 기다려 보고, 오지 않았으면 그 뒤로는 신호가 없는 기기처럼 어림(1.3배 + 0.7초)으로 센다 — 운동마다 준비가 15초로 늘어나고 삼 · 이 · 일이 사라지지 않게');
     const Rf = rig({ voice: { end: 'never' } }); Rf.V.say(intro); Rf.run(11000); const f1 = Rf.V.guiding(); Rf.V.free(); const f2 = Rf.V.guiding(), c1 = Rf.V.count('삼'); Rf.run(1000); Rf.V.say(intro); Rf.run(est * 1.3 + 900); const f3 = Rf.V.guiding();
-    const Ra = rig({ voice: { k: 2.5 } }); Ra.V.count('둘'); Ra.run(2000); Ra.V.say(intro); Ra.run(11000); Ra.V.free(); const a1 = Ra.V.guiding(), a2 = Ra.V.count('삼');
+    const Ra = rig({ voice: { k: 2.5 } }); Ra.V.count('이'); Ra.run(2000); Ra.V.say(intro); Ra.run(11000); Ra.V.free(); const a1 = Ra.V.guiding(), a2 = Ra.V.count('삼');
     ok(f1 === true && f2 === false && c1 === true && f3 === false && Rf.cancels() === 0 && a1 === true && a2 === false, '놓아주기(Voice.free): 끝 신호가 한 번도 온 적 없는 기기에서 기다릴 만큼 기다린 안내는 끝난 것으로 본다(끊지는 않는다) → 세는 말이 나간다. 끝 신호가 오는 기기의 느린 목소리는 놓아주지 않는다(정말 말하는 중이다)');
     const Rd = rig({ cam: false, voice: { end: 'never' } }), Pd = Rd.start(BR); Rd.until(() => Pd.phase === 'work'); const td = Rd.now(); Rd.run(2000);
     const wd = Rd.heard(), od = Rd.said.find(e => /^시작/.test(e.text || ''));
-    ok(wd.slice(1, 6).join() === '삼,이,일,시작, 올리기,둘' && od.start - td <= 50 && Rd.cancels() === 0, `시작 신호만 오는 기기의 첫 운동: 준비가 소개를 기다릴 만큼 기다린 뒤(열 번) 놓아주고 삼 · 이 · 일 · 시작 (검토: 첫 세트는 세는 말 없이 시작하고 '시작'이 2.4초 늦었다) → ${wd.slice(1, 6).join(' · ')}`);
-    const R4 = rig(), V4 = R4.V; V4.say('시작, 올리기', SC.CUE.RATE); R4.run(SC.sayMs('시작, 올리기', SC.CUE.RATE) - 100); const q = V4.count('둘'); R4.run(600); V4.say('긴 안내 문장입니다'); R4.run(200); const q2 = V4.count('셋');
-    ok(q === true && String(R4.heard().slice(0, 2)) === '시작, 올리기,둘' && q2 === false, "여는 말이 막 끝나려는 참이면 세는 말은 0.3초까지 기다렸다 말한다(여는 말이 조금 늦게 나온 세트에서 첫 '둘'이 빠지지 않게). 보통 속도의 안내 중에는 지금처럼 버린다"); }
+    ok(wd.slice(1, 6).join() === jn('삼,이,일,시작, 올리기+이,일') && od.start - td <= 50 && Rd.cancels() === 0, `시작 신호만 오는 기기의 첫 운동: 준비가 소개를 기다릴 만큼 기다린 뒤(열 번) 놓아주고 삼 · 이 · 일 · 시작 (검토: 첫 세트는 세는 말 없이 시작하고 '시작'이 2.4초 늦었다) → ${wd.slice(1, 6).join(' · ')}`);
+    const R4 = rig(), V4 = R4.V; V4.say(jn('시작, 올리기+이'), SC.CUE.RATE); R4.run(SC.sayMs(jn('시작, 올리기+이'), SC.CUE.RATE) - 100); const q = V4.count('일'); R4.run(600); V4.say('긴 안내 문장입니다'); R4.run(200); const q2 = V4.count('이');
+    ok(q === true && String(R4.heard().slice(0, 2)) === jn('시작, 올리기+이,일') && q2 === false, "여는 말이 막 끝나려는 참이면 세는 말은 0.3초까지 기다렸다 말한다(여는 말이 조금 늦게 나온 세트에서 첫 '일'이 빠지지 않게). 보통 속도의 안내 중에는 지금처럼 버린다"); }
   // --- 판정 · 시간표 · 화면의 작은 규칙들 ---
   { const on = { cam: true, state: 'on', file: false, age: 30, phase: 'work', rep: false }, still = { ok: true, good: false, idle: 'move', errs: [], msg: '동작을 시작해요', view: 'side' };
     const g0 = SC.gate({ ...on, fb: still }), g1 = SC.gate({ ...on, tail: true, fb: still }), g2 = SC.gate({ ...on, tail: true, fb: { ...still, lead: true } });
@@ -1426,11 +1685,11 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   { const o = SC.cueOf('bridge', 'normal', 50), go3 = SC.cueWords(o, -1, 50000).find(w => w.r === 3 && w.go), p = t => { const w = SC.cuePh(o, t); return w ? w.name + '@' + w.of : null; };
     ok(p(0) === '올리기@375' && p(3000) === '멈춤@2375' && p(5000) === '내리기@4375' && p(go3.at - 1) === '내리기@11875' && p(go3.at) === '올리기@15375' && SC.cuePh(SC.cueOf('bridge', 'easy', 40), 0) === null && SC.cuePh(SC.cueOf('plank', 'normal', 30), 5000) === null && SC.cuePh(null, 0) === null,
       '세트 시계의 그 자리에 말하고 있을 구간(SC.cuePh): 무른 뒤 그 자리부터 다시 셀 때 그 구간의 이름부터 들려준다 → ' + [0, 3000, 5000].map(p).join(' · '));
-    ok([0, 0.5, 0.99, 1, 1.5, 2, 2.99].map(e => SC.chipCount(e, 3)).join('') === '1112233' && [0, 1, 2, 2.2].map(e => SC.chipCount(e, 2.3)).join('') === '1222' && SC.chipCount(0.4, 0.5) === 1 && [0, 1, 2, 3, 3.9].map(e => SC.chipCount(e, 4)).join('') === '12344' && SC.chipCount(-1, 3) === 1,
-      "템포 칩의 수는 목소리처럼 올려 센다: 3초 구간은 1 · 2 · 3('내리기, 둘, 셋'과 같은 순간에 바뀐다), 목소리가 세지 않는 자리(뒤로 0.4초가 안 남는 초)에서는 오르지 않는다");
+    ok([0, 0.5, 0.99, 1, 1.5, 2, 2.99].map(e => SC.chipCount(e, 3)).join('') === '3332211' && [0, 1, 2, 2.2].map(e => SC.chipCount(e, 2.3)).join('') === '2111' && SC.chipCount(0.4, 0.5) === 1 && [0, 1, 2, 3, 3.9].map(e => SC.chipCount(e, 4)).join('') === '43211' && SC.chipCount(-1, 3) === 3 && [0, 1, 1.4].map(e => SC.chipCount(e, 1.5)).join('') === '211' && SC.chipCount(0, 1.3) === 1 && [0, 1, 6, 6.9].map(e => SC.chipCount(e, 7)).join('') === '7611',
+      "템포 칩의 수는 목소리처럼 거꾸로 센다(v7.3. v7.1은 올려 세었다): 3초 구간은 3 · 2 · 1('내리기 삼 · 이 · 일'과 같은 순간에 바뀐다), 목소리가 세지 않는 자리(뒤로 0.4초가 안 남는 초)는 처음부터 세지 않는다 → 2.3초 구간은 2 · 1");
     const tempo = app.slice(app.indexOf('function updTempo('), app.indexOf('/* ---------- 수평계'));
-    ok(/const n = SC\.chipCount\(sg\[1\], sg\[2\]\), h = sg\[0\] \+ n;/.test(tempo) && /u < e1 \? \[ex\.mv\[0\], u - lead, a\] : u < e2 \? \['멈춤', u - e1, b\] : u < e3 \? \[ex\.mv\[1\], u - e2, c\] : rest\(u - e3\)/.test(tempo) && !/Math\.ceil/.test(tempo) && /if \(P\.cue && P\.at >= P\.cue\.fin\) \{ if \(el\.dataset\.h !== 'fin'\) \{ el\.dataset\.h = 'fin'; el\.innerHTML = el2\.innerHTML = `<b>\$\{SC\.CUE\.FIN\}<\/b>`; \} return; \}/.test(tempo),
-      '화면: 템포 칩은 구간에서 지난 초로 센다(남은 초가 아니라). 자투리에는 구간 대신 "여기까지"만 보여 준다');
+    ok(/const cut = P\.cue && P\.cue\.o && !P\.cue\.o\.metro \? P\.cue\.o\.sec - \(P\.at \/ 1000 - sg\[1\]\) : Infinity;\s*const n = SC\.chipCount\(sg\[1\], Math\.min\(sg\[2\], cut\)\), h = sg\[0\] \+ n;/.test(tempo) && /u < e1 \? \[ex\.mv\[0\], u - lead, a\] : u < e2 \? \['멈춤', u - e1, b\] : u < e3 \? \[ex\.mv\[1\], u - e2, c\] : rest\(u - e3\)/.test(tempo) && !/Math\.ceil/.test(tempo) && /if \(P\.cue && P\.at >= P\.cue\.fin\) \{ if \(el\.dataset\.h !== 'fin'\) \{ el\.dataset\.h = 'fin'; el\.innerHTML = el2\.innerHTML = `<b>\$\{SC\.CUE\.FIN\}<\/b>`; \} return; \}/.test(tempo),
+      '화면: 템포 칩의 수는 SC.chipCount 하나가 정한다(구간에서 지난 초와 구간의 길이 → 남은 초: 목소리와 같은 셈. 세트의 끝이 자르는 구간은 세트에 남는 시간이 그 길이다). 자투리에는 구간 대신 "여기까지"만 보여 준다');
     ok(/: Math\.min\(P\.at, P\.cue \? P\.cue\.fin : Infinity\)\) : L \?/.test(app) && /Math\.min\(n, \(P\.gk === 'reps' \? P\.cr : Math\.floor\(P\.at \/ per \* ex\.per\)\) \+ 1\) \+ '\/' \+ n/.test(app), '화면: 자투리에는 그림이 마지막 반복이 끝난 자리에 머문다(한 번 더 가기 시작하지 않는다). 카메라가 이끄는 반복 세트의 그림 밑 n/N은 인정된 횟수 다음 번'); }
   { const it = (id, lv, cam) => SC.spoken(SC.introText(id, lv, 40, true, cam, false));
     ok(it('singleLeg', 'easy', false) === '한발 밸런스, 골반 수평. 새 동작이에요. 한쪽 무릎을 들어 한발로 서기, 든 쪽 골반이 떨어지지 않게. 양 어깨도 수평 유지.' && /카메라에 등을 보이고 서기/.test(it('singleLeg', 'easy', true)) && it('rockback', 'normal', false) === '내전근 락백. 새 동작이에요. 네발 자세에서 한 다리를 옆으로 곧게 뻗기. 등을 평평하게 둔 채 엉덩이를 뒤꿈치 쪽으로 보내기.' && /카메라 쪽 다리/.test(it('rockback', 'normal', true)) && it('clamshell', 'easy', false) === '클램쉘. 새 동작이에요. 옆으로 누워 무릎 사십오 도. 발은 붙인 채 위쪽 무릎만 열기.'
@@ -1441,6 +1700,221 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/if \(P\.phase === 'prep' && P\.left === 4 && P\.iw >= SC\.CUE\.INTRO\) Voice\.free\(\);/.test(app) && /if \(Voice\.guiding\(\)\) Voice\.free\(\);[^\n]*\n\s*P\.ready = true;/.test(app) && /free\(\) \{ if \(cur && cur\.long && !ends\) \{ noEnd = true; done\(cur\); \} \},/.test(app), '화면(글자): 준비가 안내를 기다릴 만큼 기다렸으면(카메라 없이 · 카메라로 인식된 뒤 모두) 끝 신호 없는 안내를 놓아준다');
   ok(/if \(g\.kind === 'reps' && isLastWork\(\) && !P\.hinted && !\(P\.cue && P\.cue\.rep\)\) \{/.test(app) && /if \(how === 'wait'\) return;/.test(app.slice(app.indexOf('function cueRepSay('), app.indexOf('function hintNext('))) && /b\.scrollIntoView\(\{ block: 'center' \}\); P\.outScroll = true;/.test(app) && /if \(was && !P\.stall\) scrollBack\(\);/.test(app) && /unstall\(\); scrollBack\(\); \}/.test(app.slice(app.indexOf('function clearAuto('), app.indexOf('const camGate'))),
     "화면(글자): '두 번 남았어요'는 인정된 횟수가 말할 차례를 기다리는 동안 미루고, 인정된 횟수는 세는 말 사이에 끼우지 않고(wait), 내린 화면은 세트가 다시 가거나 단계가 바뀔 때 되돌린다");
+
+  /* ----- v7.3 거꾸로 세기: 운동 화면을 돌려 듣는다 (가짜 말하기 · 가짜 시계). 들은 말과 그 시각은 가짜 목소리의 것이다: 말의 길이는 앱의 어림(SC.sayMs) 그대로, 끝 신호가 오는 기기.
+   *       실제 아이폰의 목소리가 어림보다 빠른지 느린지, '올리기 이'가 어떻게 들리는지는 여기서 알 수 없다.
+   *       CUE_LOG=1 이면 두 세트(보통 브릿지 · 하드 버드독)에서 들은 말을 시각과 함께 적고, CUE_SWEEP=1 이면 느린 목소리의 표를 적는다 ----- */
+  // 들은 수가 참인가: 운동 중에 들은 수(이름에 붙은 수 · 수만 말한 것)마다, 그 수가 들리기 시작한 순간의 세트 시계에서 그 구간의 남은 초(SC.cueLeft = 템포 칩의 수)와 같은지 본다 → 틀린 것들
+  const SINO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => (k ? SC.sinoKo(k) : '')), J = SC.CUE.JOIN;
+  const numIn = t => { const k = SINO.findIndex((x, i) => i && (t === x || t.endsWith(J + x))); return k > 0 ? { k, pre: t === SINO[k] ? '' : t.slice(0, t.length - (J + SINO[k]).length) } : null; };
+  const untrue = (R, o, from = 0) => { const names = SC.cueWords(o, -1, 300000).filter(w => w.of != null && !w.count), bad = [];
+    for (const e of R.said) { if (e.cancel || e.start == null || e.start < from || e.ph !== 'work') continue; const n = numIn(e.text); if (!n) continue;
+      const at = e.at + (n.pre ? SC.sayMs(n.pre + J, e.rate) * R.M.k : 0), ph = names.filter(w => w.of <= at).pop();
+      if (!ph || at >= ph.to || (n.pre && !n.pre.endsWith(ph.name)) || SC.cueLeft(ph, at) !== n.k) bad.push(`${e.text}@${Math.round(e.at)}`); }
+    return bad; };
+  // 세트 하나를 듣는다: 세트가 시작된 때부터 끝날 때까지 들은 말 [{ text, t 말이 나오기 시작한 때의 세트 시계(ms: 틀의 그림 한 장이 50ms라 그 눈금으로 적힌다) }]. t0 = 세트 시계가 0이던 때
+  const hearSet = (R, P) => { R.until(() => P.phase === 'work', 60000); const t0 = R.now() - P.at, o = P.cue.o; R.until(() => P.phase !== 'work', 120000); const t1 = R.now();
+    return { t0, o, sec: Math.round((t1 - t0) / 1000), words: R.said.filter(e => !e.cancel && e.start != null && e.ph === 'work' && e.start >= t0 && e.start <= t1).map(e => ({ text: e.text, t: e.start - t0 })) }; };
+  const stamp = ws => ws.map(w => `${w.text} ${(w.t / 1000).toFixed(2)}`).join(' · ');
+  // 세트 시계가 at에 닿을 때까지 그림 한 장(50ms)씩 보낸다 (시계가 서 있어도 끝없이 돌지 않게 200초까지만)
+  const clockTo = (R, P, at) => { for (let i = 0; i < 4000 && P.at < at; i++) R.run(50); };
+  // --- 보통 브릿지 한 세트 · 하드 버드독 한 세트: 시간표의 말이 하나도 빠지지 않고 그 차례대로 들리고, 들은 수는 모두 그 순간의 남은 초다 ---
+  { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 2, sec: 50 }]), S1 = hearSet(R, P), tt = SC.cueWords(S1.o, -1, 50000), all = R.heard(), i0 = all.indexOf(S1.words[0].text), before = all.slice(i0 - 3, i0).join();
+    ok(before === '삼,이,일' && S1.words.map(w => w.text).join('|') === tt.map(w => w.text).join('|') && S1.words.slice(0, 9).map(w => w.text).join('|') === jn('시작, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|두 번째, 올리기+이|일') && S1.words.slice(-8).map(w => w.text).join('|') === jn('마지막, 올리기+이|일|멈춤+이|일|내리기+삼|이|일|여기까지') && S1.sec === 50,
+      `보통 브릿지 50초(카메라 없이)를 듣는다: "삼, 이, 일" 뒤에 ${S1.words.slice(0, 9).map(w => w.text).join(' · ')} … ${S1.words.slice(-8).map(w => w.text).join(' · ')} — 시간표의 말 ${tt.length}개가 모두 그 차례대로`);
+    const lag = S1.words.map((w, i) => w.t - tt[i].at), bad = untrue(R, S1.o, S1.t0);
+    ok(!bad.length && S1.words.filter(w => numIn(w.text)).length === 6 * 7 && Math.max(...lag) <= 100 && Math.min(...lag) >= 0, `들은 수 ${S1.words.filter(w => numIn(w.text)).length}개(여섯 번 × '올리기 이 · 일 · 멈춤 이 · 일 · 내리기 삼 · 이 · 일')가 모두 그 순간의 남은 초이고(구간의 남은 초 = 템포 칩의 수), 말마다 시간표의 때에서 ${Math.round(Math.max(...lag))}ms 안에 나온다(틀의 그림 한 장이 50ms) ` + bad.join(' / '));
+    if (process.env.CUE_LOG) console.log('     [보통 브릿지 50초] ' + stamp(S1.words)); }
+  { const R = rig({ cam: false }), P = R.start([{ id: 'birdDog', sets: 1, sec: 45 }]); R.until(() => P.phase === 'prep'); P.lv = 'hard'; const S1 = hearSet(R, P), tt = SC.cueWords(S1.o, -1, 45000), lag = S1.words.map((w, i) => w.t - (tt[i] ? tt[i].at : 0)), bad = untrue(R, S1.o, S1.t0);
+    ok(SC.exAt('birdDog', 'hard').tp.join('-') === '2-6-2-0.5' && S1.words.map(w => w.text).join('|') === tt.map(w => w.text).join('|') && S1.words.slice(0, 11).map(w => w.text).join('|') === jn('시작, 뻗기+이|일|멈춤+육|오|사|삼|이|일|돌아오기+이|일|두 번째, 뻗기+이') && !bad.length && Math.max(...lag) <= 100 && Math.min(...lag) >= 0,
+      `하드 버드독 45초(2-6-2)를 듣는다: ${S1.words.slice(0, 11).map(w => w.text).join(' · ')} … — 말 ${tt.length}개가 모두 들리고 수는 모두 참이다. 가장 긴 이름과 수("돌아오기 이": 어림 ${SC.sayMs(jn('돌아오기+이'), SC.CUE.RATE)}ms) 뒤의 "일"도 제때(${Math.round(Math.max(...lag))}ms 안) ` + bad.join(' / '));
+    if (process.env.CUE_LOG) console.log('     [하드 버드독 45초 · 첫 쪽] ' + stamp(S1.words)); }
+  // --- 어림한 목소리로는 어느 운동 × 난이도에서도 수가 버려지지 않는다: 가장 긴 세트(75초 · 정적 스트레칭이 아니므로 모두 75초까지)와 짧은 세트(20초)를 실제 화면 코드로 듣는다 ---
+  { const lost = [], late = { name: 0, num: 0, who: '' }; let sets = 0, heardN = 0, numN = 0;
+    for (const id in EX) for (const lv of SC.LEVEL_KEYS) { if (!SC.exAt(id, lv).tp) continue;
+      for (const sec of [20, 75]) { const R = rig({ cam: false }), P = R.start([{ id, sets: 1, sec }]); P.lv = lv; const S1 = hearSet(R, P), tt = SC.cueWords(S1.o, -1, sec * 1000); sets++; heardN += S1.words.length; numN += S1.words.filter(w => numIn(w.text)).length;
+        if (S1.words.map(w => w.text).join('|') !== tt.map(w => w.text).join('|')) { if (lost.length < 4) lost.push(`${id}@${lv} ${sec}초: ${tt.filter(w => !S1.words.some(x => x.text === w.text && Math.abs(x.t - w.at) < 800)).map(w => w.text + '@' + Math.round(w.at)).slice(0, 3).join(' ')}`); continue; }
+        const bad = untrue(R, S1.o, S1.t0); if (bad.length && lost.length < 4) lost.push(`${id}@${lv} ${sec}초 틀린 수 ${bad.slice(0, 3).join(' ')}`);
+        S1.words.forEach((w, i) => { const d = w.t - tt[i].at, k = tt[i].count ? 'num' : 'name'; if (d > late[k]) { late[k] = d; if (k === 'num') late.who = `${id}@${lv} "${tt[i - 1].text}" 뒤의 "${w.text}"`; } }); } }
+    ok(!lost.length && sets > 120 && numN > 3000 && late.num <= SC.CUE.LATE && late.name <= 100, `어림한 목소리(끝 신호가 오는 기기)로 모든 템포 운동 × 난이도의 20초 · 75초 세트 ${sets}개를 듣는다: 시간표의 말 ${heardN}개가 하나도 버려지지 않고, 들은 수 ${numN}개(이름에 붙은 수 · 수만 말한 것)는 모두 그 순간의 남은 초다. 가장 늦게 나온 수는 ${Math.round(late.num)}ms(${late.who}. 틀의 그림 한 장 50ms를 더한 값), 이름은 ${Math.round(late.name)}ms 안 ` + lost.join(' / ')); }
+  // --- 목소리가 어림보다 느리면: 먼저 빠지는 것은 수다. 이름(여는 말 · 차례 · 구간 이름 · "여기까지")은 빠지지 않는다 ---
+  { const run = k => { const R = rig({ cam: false, voice: { k } }), P = R.start([{ id: 'bridge', sets: 1, sec: 50 }]), S1 = hearSet(R, P), tt = SC.cueWords(S1.o, -1, 50000), names = tt.filter(w => !w.count), got = S1.words.filter(w => !/^[일이삼사오육칠팔구]$/.test(w.text));
+      return { names: names.map(w => w.text).join('|') === got.map(w => w.text).join('|'), nn: names.length, nums: tt.filter(w => w.count).length, heard: S1.words.length - got.length, lag: Math.round(Math.max(...got.map((w, i) => (names[i] ? w.t - names[i].at : Infinity)))), off: untrue(R, S1.o, S1.t0).length, first: S1.words.slice(0, 8).map(w => w.text).join(' · ') }; };
+    const a = run(1), b = run(1.3), c = run(1.7);
+    ok(a.names && b.names && c.names && a.heard === a.nums && a.off === 0 && b.heard < a.nums && c.heard < b.heard && c.heard > 0 && b.lag <= SC.CUE.NLATE + 50 && c.lag <= SC.CUE.NLATE + 50,
+      `느린 목소리(보통 브릿지 50초 · 이름 ${a.nn}개 · 수 ${a.nums}개): 이름은 1.3배 · 1.7배 느려도 하나도 빠지지 않고(말하기 시작하는 때는 ${b.lag}ms · ${c.lag}ms 안), 수가 먼저 빠진다 — 수만 말하는 말 ${a.heard} → ${b.heard}(1.3배) → ${c.heard}(1.7배)개. 다만 말이 길어진 만큼 이름에 붙은 수는 늦게 들린다: 들릴 때 이미 지나간 수 ${a.off} → ${b.off} → ${c.off}개. 1.3배: ${b.first} … / 1.7배: ${c.first} …`); }
+  // --- 느린 목소리의 표 (CUE_SWEEP=1 node tests/session.test.js 일 때만 · 1분쯤 걸린다): 모든 템포 운동 × 난이도 × 세트 시간(15~75초)을 목소리 빠르기 1 · 1.3 · 1.7배로 듣고 무엇이 빠지고 늦는지 적는다.
+  //     이음말(CUE.JOIN)이나 목소리를 바꾼 뒤에 다시 돌려 본다. 가짜 목소리의 표다: 실제 기기의 목소리가 어림보다 얼마나 느린지는 이 표가 말해 주지 않는다 ---
+  if (process.env.CUE_SWEEP) for (const k of [1, 1.3, 1.7]) {
+    const tot = { sets: 0, names: 0, nameLost: 0, nums: 0, numLost: 0, off: 0, start: 0, land: 0 }, lostBy = {}, noName = [], worst = { start: '', land: '' };
+    for (const id in EX) for (const lv of SC.LEVEL_KEYS) { if (!SC.exAt(id, lv).tp) continue;
+      for (let sec = 15; sec <= 75; sec += 5) { const R = rig({ cam: false, voice: { k } }), P = R.start([{ id, sets: 1, sec }]); P.lv = lv; const S1 = hearSet(R, P), tt = SC.cueWords(S1.o, -1, sec * 1000); tot.sets++; tot.off += untrue(R, S1.o, S1.t0).length;
+        let j = 0; // 시간표의 말을 차례대로, 들은 말과 짝짓는다(같은 글자 · 제때에서 0.8초 안)
+        tt.forEach((w, i) => { let m = -1; for (let q = j; q < S1.words.length && S1.words[q].t <= w.at + 800; q++) if (S1.words[q].text === w.text && S1.words[q].t >= w.at - 100) { m = q; break; }
+          if (m >= 0) j = m + 1;
+          if (w.count) { tot.nums++; if (m < 0) { tot.numLost++; const key = `${id}@${lv} "${tt[i - 1].text}" 뒤의 "${w.text}"`.replace(/"[^",]*번째, /, '"N번째, '); lostBy[key] = (lostBy[key] || 0) + 1; } return; }
+          tot.names++;
+          // 이름은 글자가 달라져도(따라잡기: '내리기 이') 그 구간 안에서 들리면 들은 것이다
+          const any = m >= 0 ? S1.words[m] : S1.words.find(x => (w.name ? x.text.includes(w.name) : x.text === w.text) && x.t >= w.at - 100 && x.t < (w.to || w.at + 1500));
+          if (!any) { tot.nameLost++; if (noName.length < 6) noName.push(`${id}@${lv} ${sec}초 ${w.text}@${Math.round(w.at)}`); return; }
+          const d = Math.round(any.t - w.at); if (d > tot.start) { tot.start = d; worst.start = `${id}@${lv} ${any.text}`; }
+          if (w.lead && m >= 0) { const land = Math.round(any.t + w.lead * k - w.of); if (land > tot.land) { tot.land = land; worst.land = `${id}@${lv} ${w.text}`; } } }); } }
+    const top = Object.entries(lostBy).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([t, n]) => `${t} ×${n}`).join(' · ');
+    console.log(`     [목소리 ${k}배 느림 · 세트 ${tot.sets}개] 이름 ${tot.names}개 가운데 못 들은 것 ${tot.nameLost} · 수만 말하는 말 ${tot.nums}개 가운데 버려진 것 ${tot.numLost} · 들릴 때 이미 지나간 수 ${tot.off} · 이름이 가장 늦게 시작한 것 ${tot.start}ms(${worst.start}) · 차례 뒤의 이름이 구간 시작보다 가장 늦게 들린 것 ${tot.land}ms(${worst.land})`);
+    if (top) console.log('       많이 버려진 수: ' + top);
+    if (noName.length) console.log('       못 들은 이름: ' + noName.join(' / '));
+  }
+  // --- 멈췄다 이어 갈 때(일시정지 · 단계별 보기 뒤의 3초): 이름을 그때의 남은 초와 함께 다시 들려주고, 이미 지나간 수 · 방금 말한 수는 다시 말하지 않는다 (브릿지 보통: 내리기 4.375~7.375초) ---
+  { const go = at => { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.until(() => P.phase === 'work', 60000); clockTo(R, P, at); return { R, P }; };
+    const after = (x, n0) => x.R.said.filter((e, i) => i >= n0 && !e.cancel && e.start != null).map(e => e.text);
+    const pause = (at, ms = 3000) => { const x = go(at); x.R.h.togglePause(); x.R.run(ms); const n0 = x.R.said.length, t1 = x.R.now(); x.R.h.togglePause(); clockTo(x.R, x.P, 8900); return { w: after(x, n0), bad: untrue(x.R, x.P.cue.o, t1), quiet: x.R.said.filter(e => !e.cancel && e.start > t1 - ms + 300 && e.start < t1).length }; };
+    const p1 = pause(4500), p2 = pause(4900), p3 = pause(5600), p4 = pause(6500);
+    ok(p1.w.join('|') === jn('내리기+삼|이|일|두 번째, 올리기+이|일') && p2.w.join('|') === jn('내리기+이|일|두 번째, 올리기+이|일') && p3.w.join('|') === jn('내리기+이|일|두 번째, 올리기+이|일') && p4.w.join('|') === jn('두 번째, 올리기+이|일') && ![p1, p2, p3, p4].some(p => p.bad.length || p.quiet),
+      `3초 구간(내리기)에서 멈췄다 이어 간다: 0.1초 지난 데서 → ${p1.w.slice(0, 3).join(' · ')} / 0.5초 지난 데서 → ${p2.w.slice(0, 2).join(' · ')}('삼'은 수가 들릴 때 이미 지나간 수다. '이'를 두 번 말하지 않는다) / 1.2초 지난 데서 → ${p3.w.slice(0, 2).join(' · ')} / 0.9초 남은 데서 → 다음 이름(${p4.w[0]})을 기다린다. 들은 수는 모두 그 순간의 남은 초이고, 멈춰 있는 동안에는 말이 없다 ` + [p1, p2, p3, p4].flatMap(p => p.bad).join(' / '));
+    // 단계별 보기를 닫았다(P.resume: 3 · 2 · 1을 세고 이어 간다 — tick의 그 갈래). 2초 멈춤(2.375~4.375초)의 0.3초 지난 데서 열었다
+    const x = go(2700); x.P.paused = true; x.R.V.stop(); x.P.cue.heard = null; x.R.run(2000); const n0 = x.R.said.length, t1 = x.R.now(); x.P.resume = 3; let wait = 0; while (x.P.paused && wait < 9000) { x.R.run(50); wait += 50; } clockTo(x.R, x.P, 5500);
+    const w = after(x, n0), bad = untrue(x.R, x.P.cue.o, t1);
+    ok(w.join('|') === jn('멈춤+이|일|내리기+삼|이') && !bad.length && wait > 2000 && wait <= 3000 && x.R.said.slice(n0).every(e => e.cancel || e.start >= t1 + wait - 50), `단계별 보기를 닫고 3 · 2 · 1 뒤(${wait / 1000}초. 그동안은 말이 없다) 이어 간다(2초 멈춤의 0.3초 지난 데서): ${w.join(' · ')} ` + bad.join(' / ')); }
+  // --- (검토) 안내 뒤에서 기다렸다 나오는 구간 이름: 이름은 0.7초까지 기다렸다 말한다 → 글자는 말하게 된 그때 정한다(SC.cueSay). 기다리기 전에 정한 수를 그대로 말하면 이미 지나간 수가 들린다 ---
+  //     보통 브릿지: 올리기 0.375~2.375 · 멈춤 ~4.375 · 내리기 ~7.375 · 두 번째 올리기 7.875~9.875. 안내의 길이는 앱의 어림(인식됐어요 1.1초 · 음성 안내를 켰어요 1.67초 · 허리가 꺾였어요, 갈비뼈를 내려요 2.99초)
+  { const hear = (at0, guide, cam) => { const R = rig(cam ? {} : { cam: false }), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); if (cam) { R.go(); R.who.moving = true; R.until(() => P.at >= 5600); R.credit(); } else R.until(() => P.phase === 'work', 60000);
+      clockTo(R, P, at0); const t1 = R.now(), n0 = R.said.length; R.V.say(guide); clockTo(R, P, 11500); const ws = R.said.filter((e, i) => i > n0 && !e.cancel && e.start != null);
+      return { w: ws.map(e => e.text).join('|'), at: ws.map(e => e.at), g: R.said[n0].text, bad: untrue(R, P.cue.o, t1) }; };
+    // 이름("내리기 삼" · 4.375초)이 안내 뒤에서 0.43초 · 0.63초 기다린다: 이름을 말하는 0.65초 뒤 '수'가 들릴 때는 구간이 1.08초 · 1.28초 갔다 → "내리기 이". 그 뒤의 '이'는 다시 말하지 않고 '일'은 제 자리에
+    const a = hear(3700, '인식됐어요'), a2 = hear(3900, '인식됐어요');
+    ok(a.g === '인식됐어요' && a.w.startsWith(jn('내리기+이|일|두 번째, 올리기+이|일')) && a2.w.startsWith(jn('내리기+이|일|두 번째, 올리기+이|일')) && a.at[0] >= 4750 && a.at[0] <= 4850 && a2.at[0] >= 4950 && a2.at[0] <= 5050 && !a.bad.length && !a2.bad.length,
+      `안내("인식됐어요") 뒤에서 0.4~0.6초 기다렸다 나온 이름: "내리기 삼"이 아니라 "${a.w.split('|')[0]}" — 수가 들릴 때는 3초 구간이 1초 넘게 갔다. 이어서 ${a.w.split('|').slice(1, 3).join(' · ')} (검토: '삼'이 2초 남았을 때 들렸다) ` + a.bad.concat(a2.bad).join(' / '));
+    // 이름을 못 들려준 구간의 '이' 자리(5.375초)에서 이름과 함께 말할 것이 안내 뒤에서 0.5초 기다린다(안내 4.2~5.87초): 수가 들릴 때(6.52초)는 1초 남짓 남는다 → 이름만. '일'은 제 자리(6.375초. 이름이 끝나는 6.52초에)
+    const b = hear(4200, '음성 안내를 켰어요');
+    ok(b.w.startsWith(jn('내리기|일|두 번째, 올리기+이|일')) && b.at[0] >= 5800 && b.at[0] <= 5900 && !b.bad.length, `수만 말할 자리의 이름이 안내("음성 안내를 켰어요") 뒤에서 0.5초 기다렸다 나온다: "내리기 이"가 아니라 "${b.w.split('|')[0]}" · ${b.w.split('|')[1]} (검토: '이'가 0.68초 남았을 때 들렸다) ` + b.bad.join(' / '));
+    // 긴 안내(3.9~6.89초)가 '일' 자리(6.375초)까지 덮었다: 그 자리의 이름은 0.5초 기다렸지만 구간이 0.49초밖에 안 남았고 다음 이름이 0.17초 뒤다 → 말하지 않는다. 다음 이름 "두 번째, 올리기 이"가 제때(7.06초) 나온다
+    const c = hear(3900, '허리가 꺾였어요, 갈비뼈를 내려요');
+    ok(c.w.startsWith(jn('두 번째, 올리기+이|일|멈춤+이')) && c.at[0] <= 7100 && !c.bad.length, `끝나 가는 구간의 이름은 뒤늦게 말하지 않는다: 긴 안내 뒤에 바로 "${c.w.split('|')[0]}"(세트 시계 ${c.at[0]}ms: 제때) (검토: "내리기"가 구간이 끝나기 0.35초 전에 나와 다음 "두 번째, 올리기 이"를 0.5초 밀었고, 그 '이'는 1초 남았을 때 들렸다) ` + c.bad.join(' / '));
+    // 차례를 붙인 이름(7.06초에 말하기 시작할 "두 번째, 올리기 이")이 안내(5.9~7.57초) 뒤에서 0.51초 기다린다: 수는 1.34초 뒤(8.91초)에 들린다 = 2초 구간의 1.03초째 → "두 번째, 올리기". '일'은 제 자리(8.875초)에
+    const d = hear(5900, '음성 안내를 켰어요');
+    ok(d.w.startsWith(jn('두 번째, 올리기|일|멈춤+이|일')) && d.at[0] >= 7500 && d.at[0] <= 7600 && d.at[1] >= 8850 && d.at[1] <= 8950 && !d.bad.length, `차례를 붙인 이름이 안내 뒤에서 0.5초 기다렸다 나온다: "${d.w.split('|')[0]}" · ${d.w.split('|')[1]} — 수 없이 이름만 말하고 '일'을 제 자리에서 센다 ` + d.bad.join(' / '));
+    // 카메라가 이끄는 반복 세트: 인정된 횟수와 한마디로 묶은 이름("한 번, 올리기 이" · 7.18초에 말하기 시작할 것)이 안내(6.7~7.8초) 뒤에서 0.62초 기다린다 → 수는 8.96초 = 구간의 1.09초째에 들린다 → "한 번, 올리기" · '일'
+    const e = hear(6700, '인식됐어요', true);
+    ok(e.w.startsWith(jn('한 번, 올리기|일|멈춤+이|일')) && !e.bad.length, `인정된 횟수와 묶은 이름이 안내 뒤에서 기다렸다 나온다: "${e.w.split('|')[0]}" · ${e.w.split('|')[1]} (묶은 이름의 수도 말하게 된 때에 정한다) ` + e.bad.join(' / '));
+    // 묶은 이름의 수가 2 이상으로 줄었을 때(3초 구간): 그 수를 '들려준 수'로 적어 두어 같은 수를 또 세지 않는다. 스플릿 스쿼트 보통(3-2-2): 내려가기 0.375~3.375 · 멈춤 ~5.375 · 올라오기 ~7.375 · 다음 내려가기 7.875~10.875.
+    //   5.6초에 인정된 '한 번'은 7.18초에 "한 번, 내려가기 삼"으로 말하기 시작할 것인데, 안내("좋아요" 6.85~7.57초) 뒤에서 0.39초 기다린다 → 수는 8.91초 = 구간의 1.03초째에 들린다 → "한 번, 내려가기 이". 8.875초의 '이'는 다시 말하지 않고 '일'(9.875초)을 센다
+    { const fold = at0 => { const R = rig(); R.env.Coach.REPS.push('splitSquat'); const P = R.start([{ id: 'splitSquat', sets: 1, sec: 45 }]); R.go(); R.who.moving = true; R.until(() => P.at >= 5600); R.credit(); clockTo(R, P, at0); const t1 = R.now(), n0 = R.said.length; R.V.say('좋아요'); clockTo(R, P, 12500);
+        return { w: R.said.filter((x, i) => i > n0 && !x.cancel && x.start != null).map(x => x.text).join('|'), bad: untrue(R, P.cue.o, t1) }; }, f1 = fold(6850), f2 = fold(6900), f0 = fold(6750);
+      ok(SC.exAt('splitSquat', 'normal').tp.join('-') === '3-2-2-0.5' && f1.w.startsWith(jn('한 번, 내려가기+이|일|멈춤+이|일')) && f2.w.startsWith(jn('한 번, 내려가기+이|일|멈춤+이|일')) && f0.w.startsWith(jn('한 번, 내려가기+삼|이|일|멈춤+이')) && !f1.bad.length && !f2.bad.length && !f0.bad.length,
+        `인정된 횟수와 묶은 3초 구간의 이름이 0.4초 기다렸다 나온다: "${f1.w.split('|')[0]}" · ${f1.w.split('|')[1]} — 줄여 말한 수('이')를 제 자리에서 또 세지 않는다(0.3초만 기다렸으면 "${f0.w.split('|').slice(0, 3).join(' · ')}" 그대로) ` + f1.bad.concat(f2.bad, f0.bad).join(' / ')); }
+    // 어느 때에 어떤 안내가 끼어들어도(세트 시계 1~12초, 0.1초마다 × 안내 세 가지): 그 뒤로 듣는 수는 모두 그 순간의 남은 초다
+    const lies = []; let runs = 0;
+    for (const g of ['인식됐어요', '음성 안내를 켰어요', '허리가 꺾였어요, 갈비뼈를 내려요']) for (let at0 = 1000; at0 <= 12000; at0 += 100) { const R = rig({ cam: false }), P = R.start([{ id: 'bridge', sets: 1, sec: 45 }]); R.until(() => P.phase === 'work', 60000); clockTo(R, P, at0); const t1 = R.now(); R.V.say(g); clockTo(R, P, 17000); runs++;
+      const u = untrue(R, P.cue.o, t1); if (u.length && lies.length < 6) lies.push(`${g.slice(0, 5)}@${at0}: ${u.join()}`); }
+    ok(!lies.length && runs === 333, `안내가 세트의 어느 때에 끼어들어도(${runs}가지): 그 뒤에 듣는 수는 모두 그 순간의 남은 초다 (검토 전의 코드에서는 53가지에서 지나간 수가 들렸다) ` + lies.join(' / ')); }
+  // --- 음성 안내를 운동 중에 켠다 · 읽던 소개 때문에 여는 말이 늦는다 · 카메라가 이끄는 세트가 서 있다가 다시 간다 ---
+  { const R = rig({ cam: false, voiceOn: false }), P = R.start([{ id: 'birdDog', sets: 1, sec: 45 }]); R.until(() => P.phase === 'prep'); P.lv = 'hard'; R.until(() => P.phase === 'work', 60000); clockTo(R, P, 2500);
+    const silent = R.said.length; R.env.S.voice = true; R.h.introRedo('음성 안내를 켰어요'); const t1 = R.now(); clockTo(R, P, 10500);
+    const w = R.heard(), bad = untrue(R, P.cue.o, t1);
+    ok(silent === 0 && w.join('|') === jn('음성 안내를 켰어요|멈춤+사|삼|이|일|돌아오기+이|일|두 번째, 뻗기+이') && !bad.length, `음성 안내를 끈 채 하던 세트에서 켠다(하드 버드독의 6초 멈춤, 0.1초 지난 데서): 켰다는 말이 끝난 뒤 이름과 그때의 남은 초부터 → ${w.slice(1, 6).join(' · ')} ` + bad.join(' / ')); }
+  { const R = rig({ cam: false }); R.start([{ id: 'bridge', sets: 1, sec: 45 }]); const len = SC.sayMs(R.said[0].text, 1); R.run(len - 1000); const P = R.h.P(), t1 = R.now(); R.h.advance(); clockTo(R, P, 5500);
+    const w = R.said.filter(e => !e.cancel && e.start >= t1).map(e => e.text), op = R.said.find(e => /^시작/.test(e.text || '')), bad = untrue(R, P.cue.o, t1);
+    ok(!R.said[0].cut && op.at >= 900 && op.at <= 1100 && w.join('|') === jn('시작, 올리기|멈춤+이|일|내리기+삼|이') && !bad.length, `운동 소개가 1초 더 읽히는 동안 세트가 시작됐다: 여는 말은 소개 뒤(세트 시계 ${op.at}ms)에 "${w[0]}" — 수가 들릴 때는 올리기가 1초 남짓 남는다: 수 없이 이름만, 지나간 '일'도 말하지 않는다 → ${w.join(' · ')} ` + bad.join(' / ')); }
+  { const R = rig(), P = R.start([{ id: 'openBook', sets: 1, sec: 35 }]); P.side = 1; R.go(); R.who.moving = true; clockTo(R, P, 600);
+    R.who.pose = false; let still = 0, at0 = -1; for (let i = 0; i < 60; i++) { R.run(50); if (P.at === at0) still += 50; at0 = P.at; } const held = P.at, n0 = R.said.length, t1 = R.now(); R.who.pose = true; clockTo(R, P, 4600);
+    const w = R.said.filter((e, i) => i >= n0 && !e.cancel && e.start != null).map(e => e.text), bad = untrue(R, P.cue.o, t1);
+    ok(P.gk === 'time' && SC.exAt('openBook', 'normal').tp.join('-') === '3-2-2-0.5' && still >= 1500 && held >= 1500 && held <= 1800 && w.join('|') === jn('열기+이|일|멈춤+이|일') && !bad.length,
+      `카메라가 이끄는 세트(오픈북 3-2-2)가 ${still / 1000}초 서 있다가 다시 간다(3초 열기의 ${((held - 375) / 1000).toFixed(1)}초 지난 데서): 이름과 그때의 남은 초부터 → ${w.join(' · ')} ` + bad.join(' / ')); }
+  // --- '바로 시작'으로 소개를 끊고 연 세트(여는 말이 0.26초 늦다): 긴 이름으로 여는 세트에서도 수가 버려지지 않고, 들은 수는 모두 참이다 ---
+  { const press = id => { const R = rig({ cam: false }), P = R.start([{ id, sets: 1, sec: 40 }]); R.run(3000); const t1 = R.now(), n0 = R.said.length; R.h.advance(true); clockTo(R, P, 4700); return { w: R.said.filter((e, i) => i >= n0 && !e.cancel && e.start != null).map(e => e.text), bad: untrue(R, P.cue.o, t1), cut: R.said[0].cut }; };
+    const a = press('splitSquat'), b = press('bridge');
+    ok(a.cut && a.w.join('|') === jn('시작, 내려가기+이|일|멈춤+이|일') && !a.bad.length && b.w.join('|') === jn('시작, 올리기|일|멈춤+이|일|내리기+삼') && !b.bad.length,
+      `'바로 시작'으로 연 스플릿 스쿼트(3초 내려가기): ${a.w.join(' · ')} — 여는 말이 그 수가 들릴 때의 남은 초('이')를 말하고 그 뒤의 '일'이 제 자리에 온다 (시간표 그대로 '삼'을 말하면 바로 뒤의 '이'가 0.4초 늦어 버려진다). 브릿지: ${b.w.join(' · ')} ` + a.bad.concat(b.bad).join(' / ')); }
+  // --- 음성 안내가 꺼져 있으면 아무 말도 없고, 세트의 길이와 운동 시간은 켠 때와 같다 (달라지는 것은 템포 칩의 방향뿐이다) ---
+  { const one = voiceOn => { const R = rig({ cam: false, voiceOn }), P = R.start([{ id: 'bridge', sets: 2, sec: 50 }]); R.until(() => P.phase === 'work', 60000); const t0 = R.now(), a0 = P.act; R.until(() => P.phase !== 'work', 120000); return { len: R.now() - t0, act: P.act - a0, said: R.said.length, next: P.phase }; };
+    const on = one(true), off = one(false);
+    ok(off.said === 0 && on.said > 40 && on.len === off.len && on.act === off.act && on.act === 50 && on.next === 'rest' && off.next === 'rest', `음성 안내를 끄면 아무 말도 없다(말 ${off.said}개). 세트의 길이(${off.len / 1000}초) · 운동 시간(${off.act}초) · 다음 단계는 켠 때와 같다`); }
+  // --- (v7.3) 목소리: 운동 화면의 진행 안에서 — 무엇으로 말하든 '언제 무엇을 말하는지'는 그대로다. 기본 목소리가 소리를 내지 않는 기기에서도 세트는 들린다 ---
+  { const one = o => { const R = rig({ cam: false, ...o }), P = R.start([{ id: 'bridge', sets: 1, sec: 50 }]); R.until(() => P.phase === 'work', 60000); R.until(() => P.phase !== 'work', 120000); return R; };
+    const sig = R => JSON.stringify(R.said.map(e => (e.cancel ? ['x', e.t] : [e.text, e.t, e.start, e.rate]))), voice = R => [...new Set(R.said.filter(e => !e.cancel).map(e => e.voice + '/' + e.lang))].join();
+    const none = one({}), ios = one({ voices: [...EN, ...ELO] }), yuna = one({ voices: [...ELO, YUNA] }), mine = one({ voices: [...ELO, YUNA], vox: SC.voiceKey(ELO[3]) });
+    ok(none.heard().length > 40 && sig(ios) === sig(none) && sig(yuna) === sig(none) && sig(mine) === sig(none) && voice(ios) === 'null/ko-KR' && voice(yuna) === 'Yuna/ko-KR' && voice(mine) === ELO[3].name + '/ko-KR',
+      `브릿지 한 세트(말 ${none.heard().length}개): 목록이 기계음뿐이면 모든 말이 목소리 없이 언어(ko-KR)만, Yuna가 있으면 모두 Yuna, 고른 목소리가 있으면 모두 그것 — 말과 그 시각은 어느 경우나 목록이 없을 때와 똑같다`);
+    // 끝 신호를 주지 않는 기기(시작 신호만) · 끝 신호가 늦는 기기 · 느린 목소리: 언어만 준 말이 들리는 한 넘어가지 않는다
+    const never = one({ voices: ELO, voice: { end: 'never' } }), never0 = one({ voice: { end: 'never' } }), late = one({ voices: ELO, voice: { end: 'late', lag: 400 } }), slow = one({ voices: ELO, voice: { k: 1.7 } }), slow0 = one({ voice: { k: 1.7 } });
+    ok(voice(never) === 'null/ko-KR' && sig(never) === sig(never0) && voice(late) === 'null/ko-KR' && voice(slow) === 'null/ko-KR' && sig(slow) === sig(slow0) && never.cancels() === never0.cancels(),
+      `끝 신호를 주지 않는 기기(시작 신호만) · 끝 신호가 0.4초 늦는 기기 · 어림보다 1.7배 느린 목소리: 한 세트 내내 목소리를 정하지 않은 채 그대로다 (끊은 횟수도 목록이 없을 때와 같다: ${never.cancels()}번)`); }
+  { // 목소리를 정하지 않으면 소리가 나지 않는 기기: 운동 소개에 2초 동안 신호가 없으면 목록의 첫 목소리로 소개를 다시 읽고, '삼, 이, 일'부터 세트의 모든 말이 그 목소리로 들린다
+    const base = rig({ cam: false }), P0 = base.start([{ id: 'bridge', sets: 1, sec: 50 }]); base.until(() => P0.phase === 'work', 60000); base.until(() => P0.phase !== 'work', 120000);
+    const R = rig({ cam: false, voices: ELO, voice: { mute: true } }), P = R.start([{ id: 'bridge', sets: 1, sec: 50 }]), t0 = R.said[0].t, intro = R.said[0].text; R.until(() => P.phase === 'work', 60000); R.until(() => P.phase !== 'work', 120000);
+    const sp = R.said.filter(e => !e.cancel), x = R.said[1], re = R.said[2];
+    ok(sp[0].voice === null && sp[0].start === null && x.cancel && x.t - t0 === SC.VOX.FIRST && re.text === intro && re.voice === EDDY && re.start - t0 >= SC.VOX.FIRST + 250 && re.start - t0 <= SC.VOX.FIRST + 300 && sp.slice(1).every(e => e.voice === EDDY && e.lang === 'ko-KR' && e.start != null) && R.heard().join('|') === base.heard().join('|') && R.cancels() === 1,
+      `기본 목소리가 소리를 내지 않는 기기에서 시작한 운동: ${SC.VOX.FIRST / 1000}초 뒤(그 화면의 첫 말이다) 소개를 목록의 첫 목소리(${EDDY.split(' ')[0]})로 다시 읽고(${re.start - t0}ms째), 그 뒤 '삼, 이, 일' · 여는 말 · 세는 말 ${sp.length - 2}개가 모두 그 목소리로 들린다. 들은 말은 보통 기기와 같다`);
+    // 그 2초가 차는 때에 화면이 가려져 있으면 결론을 내지 않는다(그 말로는). 다시 보인 뒤의 말에서 새로 본다
+    const H = rig({ cam: false, voices: ELO, voice: { mute: true } }), V = H.V; H.env.S.voice = true; V.say(intro); H.run(SC.VOX.FIRST - 100); H.env.document.hidden = true; H.run(2000); const c1 = H.cancels(); H.env.document.hidden = false; V.stop(); H.run(500); V.say(intro); H.run(SC.VOX.WAIT + 400);
+    const hs = H.said.filter(e => !e.cancel);
+    ok(c1 === 0 && hs.length === 3 && hs[0].voice === null && hs[1].voice === null && hs[2].voice === EDDY && hs[2].text === intro, '안전장치: 지켜보는 시간이 차는 때에 화면이 가려져 있으면 넘어가지 않는다. 다시 보인 뒤의 말을 새로(2초) 지켜본다'); }
+}
+
+// 36) v7.3 목소리 고르기 (SC.voicePick): 목록(브라우저가 내주는 그대로)과 저장된 선택 → 말할 목소리(null = 정하지 않고 언어만) + 설정 화면의 목록. 견본 목록은 위(33 앞)의 ELO · YUNA · EN
+{
+  const P = SC.voicePick, key = SC.voiceKey, nm = r => (r.voice ? r.voice.name : null), labels = r => r.list.map(x => x.label + (x.robot ? '*' : '')).join('|');
+  // 아이폰: 한국어가 Eloquence 여덟 가지뿐 → 정하지 않는다(null). v7.1의 규칙(목록의 첫 한국어 목소리)이면 Eddy였다
+  { const r = P([...EN, ...ELO], ''); ok(r.voice === null && r.key === '' && r.forced === false && labels(r) === 'Eddy*|Flo*|Grandma*|Grandpa*|Reed*|Rocko*|Sandy*|Shelley*' && r.list.every((x, i) => x.key === ELO[i].voiceURI), '아이폰 같은 목록(한국어는 기계음 여덟 가지뿐): 목소리를 정하지 않는다(null → 기기의 기본 한국어 목소리). 설정의 목록에는 여덟 가지가 기계음으로 표시된다'); }
+  { const a = P([...ELO, YUNA], ''), b = P([YUNA, ...ELO], ''), c = P([...EN, ...ELO.slice(0, 5), YUNA, ...ELO.slice(5)], '');
+    ok(a.voice === YUNA && b.voice === YUNA && c.voice === YUNA && [a, b, c].every(r => r.key === '' && r.list[0].label === 'Yuna' && !r.list[0].robot && r.list.length === 9 && r.list.slice(1).every(x => x.robot)), '기계음 + Yuna(목록의 앞 · 뒤 · 가운데 어디든): Yuna. 돌려주는 것은 목록에 있던 그 객체이고, 설정의 목록은 기계음이 아닌 것부터'); }
+  // 기계음 가려내기: voiceURI의 eloquence, 또는 괄호 앞의 이름(사파리는 voiceURI가 이름과 같을 수 있다). 이름이 비슷하기만 한 것은 아니다
+  { const byUri = { name: '어떤 목소리', lang: 'ko-KR', voiceURI: 'com.apple.Eloquence.ko-KR.Whoever' }, byName = n => ({ name: n, lang: 'ko-KR', voiceURI: n }), R = SC.voiceRobot;
+    ok(ELO.every(R) && R(byUri) && R(byName('Eddy (한국어(대한민국))')) && R(byName('grandma')) && R(byName('Shelley（한국어）')) && R(byName('Rocko [ko-KR]')) && R({ name: 'Zarvox', lang: 'ko-KR' }) && !R(YUNA) && !R(byName('Eddyson')) && !R(byName('Sandy Kim')) && !R(byName('Yuna (Eddy)')) && !R({ name: 'Google 한국의', lang: 'ko-KR' }) && !R({}) && P([byName('Eddy (한국어(대한민국))'), byName('Flo (한국어(대한민국))')], '').voice === null,
+      '기계음: voiceURI에 eloquence(대소문자 무관)가 있거나 괄호 앞의 이름이 여덟 가지 가운데 하나(voiceURI가 이름과 같은 목록에서도) · 장난 목소리. 이름이 비슷하기만 한 목소리는 아니다'); }
+  // 같은 것이 두 번(사파리): 한 번만. 이름이 같은 다른 목소리는 번호를 붙여 구분한다
+  { const twin = { ...YUNA }, plain = { name: 'Yuna', lang: 'ko-KR', voiceURI: 'Yuna' }, other = { name: 'Yuna', lang: 'ko-KR', voiceURI: 'com.apple.ttsbundle.Yuna-compact' };
+    const r = P([...ELO, ...ELO, YUNA, twin], ''), s = P([plain, { ...plain }, plain], ''), t = P([YUNA, other], '');
+    ok(r.list.length === 9 && r.voice === YUNA && s.list.length === 1 && s.voice === plain && s.list[0].key === 'Yuna' && labels(t) === 'Yuna|Yuna 2' && t.list[0].key !== t.list[1].key && t.voice === YUNA, '같은 목소리가 두 번 나오는 목록: 한 번만 보여 주고 처음 것을 쓴다. 이름은 같고 열쇠가 다른 목소리는 번호를 붙인다(Yuna · Yuna 2)'); }
+  { const all = [P([], ''), P(null, ''), P(undefined, ''), P('x', ''), P({}, ''), P([null, 3, 'ko-KR', {}], ''), P(EN, ''), P([], 'x', true)];
+    ok(all.every(r => r.voice === null && r.key === '' && r.forced === false && r.list.length === 0), '빈 목록 · 목록이 아닌 것 · 한국어가 없는 목록: null(언어만), 설정의 목록은 비어 있다'); }
+  // 데스크톱 크롬: 인터넷이 필요한 'Google 한국의'와 기기 안의 'Microsoft Heami' → 기기 안의 것. 인터넷이 필요한 것뿐이면 그것
+  { const G = { name: 'Google 한국의', lang: 'ko-KR', voiceURI: 'Google 한국의', localService: false, default: false }, H = { name: 'Microsoft Heami - Korean (Korean)', lang: 'ko-KR', voiceURI: 'Microsoft Heami - Korean (Korean)', localService: true, default: true };
+    const en = { name: 'Google US English', lang: 'en-US', voiceURI: 'Google US English', localService: false, default: false }, a = P([en, G, H], ''), b = P([H, en, G], ''), c = P([en, G], '');
+    ok(a.voice === H && b.voice === H && c.voice === G && labels(a) === 'Google 한국의 · 온라인|Microsoft Heami - Korean' && a.list[1].key === 'Microsoft Heami - Korean (Korean)', '데스크톱 크롬(Google 한국의 = 인터넷 필요 · Microsoft Heami = 기기 안): 순서와 상관없이 기기 안의 것. 인터넷이 필요한 것뿐이면 그것을 쓰고, 목록에는 온라인이라고 적는다'); }
+  // 안드로이드: 기기 안의 한국어 목소리 하나(lang이 ko_KR). voiceURI가 없으면 열쇠는 이름|언어
+  { const A = { name: '한국어 대한민국', lang: 'ko_KR', voiceURI: '한국어 대한민국', localService: true, default: false }, bare = { name: 'Korean', lang: 'ko' }, r = P([{ name: 'English United States', lang: 'en_US', voiceURI: 'English United States', localService: true }, A], ''), s = P([bare], '');
+    ok(r.voice === A && r.list.length === 1 && r.list[0].key === '한국어 대한민국' && r.list[0].label === '한국어 대한민국' && s.voice === bare && s.list[0].key === 'Korean|ko' && P([bare], 'Korean|ko').key === 'Korean|ko', '안드로이드 같은 목록(기기 안의 한국어 목소리 하나 · ko_KR): 그 목소리. voiceURI가 없으면 이름|언어가 열쇠'); }
+  // 음질: 프리미엄 > 고품질 > 보통 > compact (이름이나 voiceURI에 적힌 것. 한글 표기도). 기기 안의 것이 음질보다 먼저, 같으면 목록 순서
+  { const v = (name, uri, local = true) => ({ name, lang: 'ko-KR', voiceURI: uri, localService: local }), C = v('Yuna', 'com.apple.voice.compact.ko-KR.Yuna'), O = v('Sora', 'com.apple.speech.synthesis.voice.sora'), E = v('Yuna (Enhanced)', 'com.apple.voice.enhanced.ko-KR.Yuna'), Pm = v('Yuna (Premium)', 'com.apple.voice.premium.ko-KR.Yuna');
+    const Ek = v('유나(고품질)', 'yuna-e'), Pk = v('유나(프리미엄)', 'yuna-p'), O2 = v('Minsu', 'minsu'), Rp = v('Jian (Premium)', 'jian-remote', false), all = [C, O, E, Pm];
+    const perms = [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]].map(p => p.map(i => all[i]));
+    ok(perms.every(l => P([...ELO, ...l], '').voice === Pm) && P([C, O, E], '').voice === E && P([E, O, C], '').voice === E && P([C, O], '').voice === O && P([O, C], '').voice === O && P([C], '').voice === C && P([C, Ek], '').voice === Ek && P([Ek, Pk], '').voice === Pk && P([O, O2], '').voice === O && P([O2, O], '').voice === O2 && P([Rp, C], '').voice === C && P([Rp], '').voice === Rp,
+      '음질: 프리미엄 > 고품질 > 보통 > compact(순서와 상관없이 · 한글 표기도). 음질이 같으면 목록 순서, 인터넷이 필요한 프리미엄보다 기기 안의 compact가 먼저');
+    ok(labels(P([C, E, Pm, Rp], '')) === 'Yuna|Yuna · 고품질|Yuna · 프리미엄|Jian · 프리미엄 · 온라인', '설정의 이름: 괄호 앞의 이름 + 음질(고품질 · 프리미엄) + 온라인'); }
+  // 저장된 선택: 목록에 있으면 그대로(기계음이어도), 없으면 자동. 엉뚱한 값도 자동
+  { const kE = key(ELO[5]), a = P([...ELO, YUNA], kE), b = P([...ELO, YUNA], key(YUNA)), c = P(ELO, kE), gone = P([...ELO, YUNA], 'com.apple.voice.premium.ko-KR.Gone'), gone2 = P(ELO, 'com.apple.voice.compact.ko-KR.Yuna');
+    ok(a.voice === ELO[5] && a.key === kE && b.voice === YUNA && b.key === key(YUNA) && c.voice === ELO[5] && gone.voice === YUNA && gone.key === '' && gone2.voice === null && gone2.key === '' && [3, {}, [], null, undefined, true, 'Yuna'].every(w => { const r = P([...ELO, YUNA], w); return r.voice === YUNA && r.key === ''; }),
+      '저장된 선택이 목록에 있으면 그대로 쓴다(Yuna가 있어도 고른 기계음 Rocko로). 목록에서 사라졌으면 자동(Yuna, 없으면 null)이고 key는 빈 글자. 열쇠가 아닌 값도 자동'); }
+  // 한국어가 아닌 목소리는 보지 않는다: en · ja, 그리고 ko로 시작하지만 한국어가 아닌 kok(콘칸어). ko · ko-KR · ko_KR · KO-kr은 한국어
+  { const L = lang => ({ name: 'V ' + lang, lang, voiceURI: 'v:' + lang }), r = P([L('en-US'), L('ja-JP'), L('kok-IN'), L('kok'), L('zh-KO'), L(''), { name: 'no lang' }, { name: 'num', lang: 5 }], ''), k = ['ko', 'ko-KR', 'ko_KR', 'KO-kr', 'ko-Kore-KR'].map(l => P([L('en-US'), L(l)], '').voice);
+    ok(r.voice === null && r.list.length === 0 && k.every(v => v && /^v:ko/i.test(v.voiceURI)) && P([...EN, YUNA], key(EN[0])).voice === YUNA && P([...EN, YUNA], key(EN[0])).key === '', '한국어가 아닌 목소리(en · ja · kok · lang 없음)는 고르지도 보여 주지도 않는다. 저장된 선택이 다른 언어의 목소리여도 쓰지 않는다'); }
+  // must(언어만 주면 소리가 나지 않는 기기로 드러났다): 좋은 목소리가 없을 때만 목록의 첫 한국어 목소리를(기계음이어도)
+  { const a = P([...EN, ...ELO], '', true), b = P([...ELO, YUNA], '', true), c = P(EN, '', true), d = P(ELO, key(ELO[6]), true), e = P([ELO[2], ELO[0]], 'gone', true);
+    ok(a.voice === ELO[0] && a.forced === true && a.key === '' && b.voice === YUNA && b.forced === false && c.voice === null && c.forced === false && d.voice === ELO[6] && d.forced === false && d.key === key(ELO[6]) && e.voice === ELO[2] && e.forced === true && P(ELO, '', false).voice === null,
+      'must: 기계음뿐인 목록에서는 목록의 첫 한국어 목소리(Eddy)를 준다(forced). Yuna가 있으면 Yuna, 고른 것이 있으면 고른 것, 한국어가 없으면 여전히 null'); }
+  // 열쇠는 그대로 저장할 수 있는 글자다(SC.okVox를 거쳐도 그대로): 태그로 읽힐 글자와 제어 문자를 빼고 VOX.MAX자까지. 목록은 받은 것을 건드리지 않는다
+  { const nasty = [{ name: '<img src=x onerror=alert(1)>', lang: 'ko-KR', voiceURI: '"><script>x</script>' }, { name: 'a'.repeat(500), lang: 'ko-KR', voiceURI: 'u'.repeat(500) }, { name: "탭\t줄\n'`&", lang: 'ko-KR' }], src = [...ELO, YUNA, ...nasty], copy = src.slice(), r = P(src, '');
+    ok(r.list.length === 12 && r.list.every(x => x.key && SC.okVox(x.key) === x.key && x.key.length <= SC.VOX.MAX && !/[<>&"'`\u0000-\u001f]/.test(x.key) && x.label.length <= 60) && new Set(r.list.map(x => x.key)).size === 12 && r.list.every(x => P(src, x.key).key === x.key) && src.every((v, i) => v === copy[i]) && JSON.stringify(Object.keys(r).sort()) === '["forced","key","list","voice"]' && JSON.stringify(Object.keys(r.list[0])) === '["key","label","robot"]',
+      `열쇠: 저장해도 되는 글자만(${SC.VOX.MAX}자까지), 목소리마다 다르고, 그 열쇠로 다시 찾으면 그 목소리다. 받은 목록의 순서는 건드리지 않는다. 돌려주는 모양 { voice, key, forced, list: [{ key, label, robot }] }`); }
+  // 설정의 '목소리' 줄 (app.js의 voxRow · voxOpts · voxHelp · voxFill을 그 글자 그대로 돌린다)
+  { const esc = appFn('t => String(t).replace(/[&<>"]/g', {}, '[c]));'), list = P([...ELO, YUNA, { name: '<b>"굵게"</b>', lang: 'ko-KR', voiceURI: 'x"y' }], '').list;
+    let cur = { has: true, list, key: list[2].key, forced: false };
+    const env = { esc, voxH: '', Voice: { voices: () => cur } }; env.voxHelp = appFn('function voxHelp(forced) {', env); env.voxOpts = appFn('function voxOpts(v) {', env);
+    const row = appFn('function voxRow() {', env), html = row(), opts = [...html.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)].map(m => m[1] + (m[2] ? '!' : '') + '=' + m[3]);
+    ok(/^<div class="set vox"><label for="voxSel">목소리<\/label><button class="btn ghost" id="voxTry" aria-label="목소리 들어 보기">들어 보기<\/button><span class="selw"><select id="voxSel" aria-describedby="voxD">.*<\/select><\/span><small class="st" id="voxD">자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요<\/small><\/div>$/.test(html) && opts.length === 11 && opts[0] === '=자동 · 기기 기본 목소리' && opts[1] === `${key(YUNA)}=Yuna` && opts[2] === 'xy=&lt;b&gt;&quot;굵게&quot;&lt;/b&gt;' && opts[3] === `${key(ELO[0])}!=Eddy · 기계음` && opts.filter(o => /!=/.test(o)).length === 1 && opts.slice(3).every(o => / · 기계음$/.test(o)) && !/<b>/.test(html),
+      "설정의 '목소리' 줄: 이름표(label for) · 선택 칸(설명 줄과 이어짐) · '들어 보기' 버튼(이름: 목소리 들어 보기). 첫 칸은 '자동 · 기기 기본 목소리', 그다음 한국어 목소리(기계음은 '· 기계음'), 지금 쓰이는 선택에 표시. 목소리 이름의 태그 글자는 글자로만 보인다");
+    cur = { has: false, list: [], key: '', forced: false }; const hidden = row(); cur = { has: true, list: [], key: '', forced: true }; const forced = row();
+    ok(hidden === '' && /<small class="st" id="voxD">기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요<\/small>/.test(forced) && (forced.match(/<option/g) || []).length === 1, "말하기 기능이 없는 브라우저에서는 '목소리' 줄을 그리지 않는다. 기본 목소리가 응답하지 않아(신호가 없었다 · 오류로 답했다) 목록의 것으로 말하는 중이면 설명 줄이 그렇게 알린다 — '소리가 나지 않는다'고 하지 않는다(검토: 첫 말이 늦게 시작했을 뿐인 기기에서는 틀린 말이었다)");
+    // 목록이 나중에 왔다(voxFill): 그 줄만 고친다. 고르는 중(선택 칸에 초점)이면 목록은 그대로 두고, 목록이 그대로면 다시 그리지 않는다
+    cur = { has: true, list: [], key: '', forced: false }; row(); let sets = 0; const sel = { set innerHTML(v) { sets++; this.h = v; }, h: env.voxH }, help = { textContent: env.voxHelp(false) };
+    const env2 = Object.assign(env, { $: q => (q === '#voxSel' ? sel : q === '#voxD' ? help : null), document: { activeElement: null }, setTxt: (el, t) => { if (el && el.textContent !== t) el.textContent = t; } }), fill = appFn('function voxFill() {', env2);
+    fill(); const s0 = sets; cur = { has: true, list, key: '', forced: false }; fill(); const s1 = sets, h1 = sel.h; fill(); const s2 = sets; cur = { has: true, list: list.slice(0, 2), key: '', forced: true }; env2.document.activeElement = sel; fill(); const s3 = sets, t3 = help.textContent; env2.document.activeElement = null; fill();
+    ok(s0 === 0 && s1 === 1 && (h1.match(/<option/g) || []).length === 11 && s2 === 1 && s3 === 1 && t3 === '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' && sets === 2 && (sel.h.match(/<option/g) || []).length === 3, "목록이 나중에 오면 선택 칸만 다시 채운다: 그대로면 건드리지 않고, 고르는 중이면 목록은 두고 설명 줄만 고친다"); }
+  // 화면의 자리 (글자만 본다): 설정에서 '음성 안내' 바로 아래, 누르면 들어 보기, 고르면 저장
+  { const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<div class="set"><span>카메라 코치/.test(code) && /case 'voxTry': if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \} Voice\.sample\(SC\.VOX\.SAMPLE\); break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{ S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\); \}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
+      "화면: '목소리' 줄은 설정의 '음성 안내' 바로 아래. '들어 보기'는 \"올리기 삼, 이, 일. 여기까지\"를 말하고, 고르면 바로 저장하고 설명 줄만 고친다(다음 말부터 그 목소리. 선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다). 두 탭이면 바꾼 쪽의 값"); }
 }
 
 /* ---------- v7.2 화면 간결화: 화면의 문구 (session.js '화면의 문구') ---------- */

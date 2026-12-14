@@ -1,10 +1,10 @@
 // 배포 전 브라우저 확인: node tests/e2e/smoke.js   (처음 한 번: tests/e2e에서 pnpm install --frozen-lockfile)
 //   배포 묶음을 pages.yml의 복사 목록 그대로 임시 폴더에 만들고, GitHub Pages처럼 하위 경로(/baro/) 아래에 올려 실제 브라우저(헤드리스 크롬)로 열어 본다.
-//   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 기록 탭의 도감 전체 → 바로 투어의 장면과 스윙 한 번
+//   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 기록 탭의 설정에 있는 '목소리' 줄 · 도감 전체 → 바로 투어의 장면과 스윙 한 번
 //   B. 서비스 워커를 켠 앱: 앱 파일과 자세 인식 파일이 저장되고, 인터넷을 끊고 다시 열어도 홈이 뜬다
 //   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 투어(치던 라운드)
 //   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다. 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
-//   보지 않는 것: 아이폰 사파리, 카메라와 자세 인식, 음성, 알림, 백업 내보내기 · 불러오기
+//   보지 않는 것: 아이폰 사파리, 카메라와 자세 인식, 음성(소리가 나는지 · 어떤 목소리인지: 헤드리스 크롬에는 목소리가 없다), 알림, 백업 내보내기 · 불러오기
 // 환경 변수
 //   SMOKE_SRC     확인할 소스 폴더 (기본: 이 저장소). 그 폴더는 읽기만 한다
 //   SMOKE_CHROME  쓸 브라우저 실행 파일(주면 그것만 쓴다). 없으면 CHROME_BIN, 그것이 안 열리면 설치된 크롬(channel: 'chrome'). 브라우저를 내려받지 않는다
@@ -257,6 +257,29 @@ async function flowA(browser, base, dir) {
     await page.locator('#tabs a[data-r="stats"]').click();
     await page.locator('#view #libD').waitFor();
     await fits(page, '기록 탭');
+    // 설정의 '목소리' 줄 (v7.3): 말하기 기능이 있는 브라우저에서만 그린다. 소리는 보지 않는다: 줄의 모양과 이름, 그리고 '들어 보기'가 음성 안내를 꺼 둔 채로도 누른 그 자리에서 말하기를 부르는지만 본다
+    step('목소리 줄');
+    const vox = await page.evaluate(() => {
+      const speech = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function', row = document.querySelector('#view .set.vox'); if (!row) return { speech, row: false };
+      const q = s => row.querySelector(s), sel = q('#voxSel'), btn = q('#voxTry'), lab = q('label'), help = sel && document.getElementById(sel.getAttribute('aria-describedby') || ''), sw = document.querySelector('#swVoice');
+      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; }, R = box(row), inRow = el => { const b = box(el); return b.h >= 44 && b.l >= R.l - 0.5 && b.r <= R.r + 0.5; };
+      return { speech, row: true, after: !!sw && sw.closest('.set').nextElementSibling === row, lab: !!lab && lab.htmlFor === 'voxSel' && lab.textContent.trim() === '목소리', first: sel ? sel.options[0].textContent : '', auto: !!sel && sel.value === '' && sel.selectedIndex === 0,
+        help: help ? help.textContent.trim() : '', btn: btn ? btn.textContent.trim() + '|' + (btn.getAttribute('aria-label') || '') : '', fit: !!sel && !!btn && inRow(sel) && inRow(btn) && R.r <= innerWidth };
+    });
+    ok(vox.speech ? vox.row && vox.after && vox.lab && vox.first === '자동 · 기기 기본 목소리' && vox.auto && /아이폰/.test(vox.help) && vox.btn === '들어 보기|목소리 들어 보기' && vox.fit : !vox.row,
+      vox.speech ? `설정의 '목소리' 줄: '음성 안내' 바로 아래, 이름표가 선택 칸에 이어져 있고 첫 칸 '${vox.first}'가 골라져 있음, 설명 줄과 '들어 보기' 버튼이 있고 줄 안에 들어감` : "말하기 기능이 없는 브라우저: '목소리' 줄을 그리지 않음");
+    if (vox.speech && vox.row) {
+      // 음성 안내를 끄고 누른다. 말하기를 부르는 것을 지켜본다(부른 그대로 넘긴다). 앞의 운동에서 이미 말한 화면이라 앱은 하던 말을 끊고 0.25초 뒤에 말한다: 시계를 0.3초 돌린다
+      await page.locator('#view #swVoice[aria-checked="true"]').click();
+      await page.locator('#view #swVoice[aria-checked="false"]').waitFor();
+      await page.evaluate(() => { const s = window.speechSynthesis, speak = s.speak.bind(s); window.__said = []; s.speak = u => { window.__said.push({ text: u.text, lang: u.lang, voice: u.voice ? u.voice.name : '', rate: u.rate }); return speak(u); }; });
+      await page.locator('#view #voxTry').click();
+      await run(300);
+      const said = await page.evaluate(() => window.__said), off = await stored(page);
+      ok(said.length === 1 && said[0].text === '올리기 삼, 이, 일. 여기까지' && said[0].lang === 'ko-KR' && !!off && off.voice === false && off.vox === '',
+        `'들어 보기': 음성 안내를 꺼 둔 채로도 누르면 말하기를 한 번 부름 ("${said[0] ? said[0].text : ''}" · ${said[0] ? said[0].lang : '?'}${said[0] && said[0].voice ? ' · ' + said[0].voice : ' · 목소리는 정하지 않음'}). 저장된 선택은 자동('')`);
+    } else ok(!vox.row, "말하기 기능이 없는 브라우저: '들어 보기'도 없음");
+    step('기록 탭');
     await page.locator('#libD > summary').click();
     const tile = '#libBody button[data-ex]';
     await page.locator(tile).first().waitFor();
