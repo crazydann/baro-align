@@ -92,6 +92,10 @@ const sitAt = th => {
   // 옆모습: 먼 쪽 팔다리가 안 보여도(가까운 쪽만) 충분히 인식
   const nearOnly = full.map((q, i) => [12, 14, 16, 24, 26, 28].includes(i) ? { ...q, visibility: 0.1 } : q);
   ok(C.signal(nearOnly).sig === 3 && C.signal(nearOnly).hint === '', 'side view, near limbs only → signal ' + C.signal(nearOnly).sig);
+  const missing = ids => full.map((p, i) => ids.includes(i) ? { ...p, visibility: 0.1 } : p);
+  ok([full, nearOnly, missing([0, 7, 31])].every(l => !C.framingHint(l)), '운동 전 구도 점검은 옆모습과 뒷모습에서도 머리와 발끝이 보이면 통과');
+  ok([null, half, missing([0, 7, 8]), missing([31, 32])].every(l => C.framingHint(l) === 'body'), '운동 전 구도 점검은 머리나 발끝이 가려지면 전신 안내');
+  ok(C.framingHint(small) === 'far' && C.framingHint(full.map((p, i) => i === 31 ? { ...p, y: 1.04 } : p)) === 'near', '운동 전 구도 점검은 너무 작거나 발끝이 잘리면 거리 조절 안내');
 }
 // 난이도 변형 동작(하드)도 지금 규칙으로 그대로 판정된다: 반복은 세어지고, 바른 자세에 오류가 뜨지 않음
 {

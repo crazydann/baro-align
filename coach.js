@@ -328,6 +328,15 @@ window.Coach = (() => {
     return { sig, seen, hint };
   }
   const HINT = { body: '머리부터 발끝까지 화면에 들어오게 해 주세요', far: '조금 더 가까이 (한두 걸음)', near: '조금 뒤로 물러나 주세요' };
+  // 운동 전 점검은 방향이나 자세 점수 대신 구도만 본다. 운동 중에 쓰는 네 묶음에 머리와 발끝도 확인한다.
+  // 옆·뒷모습에서 코나 반대쪽 발이 가려질 수 있으므로 귀와 한쪽 발도 받아들인다.
+  function framingHint(lm) {
+    const { hint } = signal(lm);
+    if (hint) return hint;
+    const visible = i => (lm[i].visibility ?? 1) > 0.5;
+    if (![0, 7, 8].some(visible) || ![31, 32].some(visible)) return 'body';
+    return [0, 7, 8, 31, 32].some(i => visible(i) && Math.min(lm[i].x, lm[i].y, 1 - lm[i].x, 1 - lm[i].y) < 0.03) ? 'near' : '';
+  }
   const VIEW_MSG = { side: '몸 옆면이 카메라를 향하게 돌아서 주세요', front: '카메라를 정면으로 봐 주세요', back: '카메라에 등을 보여 주세요', none: '온몸이 화면에 들어오게 2~3m 떨어져 주세요' };
   // tracker(id, want, { tp, per }): tp 그 난이도의 템포 [가기, 끝에서 멈춤, 오기, 숨 고르기](초), per 안내 그림 한 바퀴에 세는 횟수
   // step(lm, asp, now): now = 그 프레임의 시각(ms). 주지 않으면 초당 30장으로 본다.
@@ -614,7 +623,7 @@ window.Coach = (() => {
   // 멈춤을 아는 길 세 가지: ① 카메라 트랙이 끝났거나(ended) 잠깐 끊김(muted) ② 영상이 멈춤(paused · currentTime이 그대로)
   // ③ 그림이 1.5초째 한 점도 안 바뀜 — 스트림이 멈춰도 currentTime은 계속 흐르는 브라우저가 있어서, 1초에 네 번 32×32로 줄인 그림을 견줘 본다
   //    (진짜 카메라는 가만히 있어도 잡음 때문에 늘 조금씩 다르다). 그림이 그대로인 동안은 분석도 인정도 하지 않는다
-  function open({ video, canvas, file, onFrame, onState }) {
+  function open({ video, canvas, file, onFrame, onState, preview = false }) {
     let stream = null, track = null, stopped = false, last = -1, raf = 0;
     let seenAt = 0, loopAt = 0, nudged = false, stalled = false, probe = null, probeAt = 0, probeSig = '', changedAt = 0, zk = 1;
     const ses = session();
@@ -625,12 +634,14 @@ window.Coach = (() => {
         else {
           if (!navigator.mediaDevices?.getUserMedia) throw new Error('nocam');
           stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+          if (stopped) return end(); // 권한 창에서 기다리는 동안 점검을 닫았으면 새로 열린 영상도 바로 놓는다
           video.srcObject = stream;
           track = stream.getVideoTracks()[0] || null;
           if (track) track.addEventListener('ended', () => { if (!stopped && !stalled) { stalled = true; onState('stalled'); } }); // 카메라가 끊김(권한 회수·다른 앱이 가져감)
         }
         if (stopped) return end();
         await video.play().catch(() => {});
+        if (stopped) return end();
         await load();
         if (stopped) return end();
         onState('on');
@@ -672,6 +683,12 @@ window.Coach = (() => {
       if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
       let lm = null;
       try { lm = model.detectForVideo(video, now).landmarks[0] || null; } catch (e) { return; }
+      if (preview) {
+        const hint = framingHint(lm);
+        draw(canvas, lm, !!hint);
+        onFrame({ hint });
+        return;
+      }
       const out = ses.feed(lm, video.videoWidth / video.videoHeight, now);
       draw(canvas, lm, out && out.errs.length, zk);
       if (out) onFrame(out, { box: boxOf(lm), w: video.videoWidth, h: video.videoHeight });
@@ -685,5 +702,5 @@ window.Coach = (() => {
     };
   }
 
-  return { open, load, tracker, session, build, view, signal, boxOf, draw, HINT, RULES, POSE, E, REPS, WHY_FAST, IDLE_MSG, VIEW_MSG, START_MSG, BASE_MSG };
+  return { open, load, tracker, session, build, view, signal, framingHint, boxOf, draw, HINT, RULES, POSE, E, REPS, WHY_FAST, IDLE_MSG, VIEW_MSG, START_MSG, BASE_MSG };
 })();

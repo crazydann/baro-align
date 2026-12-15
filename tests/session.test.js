@@ -2117,7 +2117,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     // 옆모습 표시(vTag)와 운동 안내의 폰 위치 칸: 카메라 코치를 켰을 때만. 운동 중의 단계별 보기는 그 운동을 카메라로 시작했는가로 정한다
     const S = { cam: false }, vTag = new Function('env', 'with (env) { return (' + (appSrc.match(/\nconst vTag = ([^\n]*);\n/) || [, 'null'])[1] + '); }')({ S, VIEWS, EX });
     const off = [vTag('bridge'), vTag('bridge', true)]; S.cam = true; const on = [vTag('bridge'), vTag('bridge', false)];
-    ok(off[0] === '' && off[1] === '<span class="vt">옆모습</span>' && on[0] === '<span class="vt">옆모습</span>' && on[1] === '' && /\$\{gTag\(h\.id\)\}\$\{vTag\(h\.id, P\.camMode\)\}/.test(fn('function playLearn(')) && /\$\{gTag\(id\)\}\$\{vTag\(id\)\}<span class="lrp">/.test(fn('function learnSheet(')) && /\$\{S\.cam \? `<div class="cgrow">\$\{camGuide\(id\)\}<p>\$\{camText\(id\)\}<\/p><\/div>` : ''\}/.test(fn('function exSheet(')) && (code.match(/class="cgrow"/g) || []).length === 1,
+    ok(off[0] === '' && off[1] === '<span class="vt">옆모습</span>' && on[0] === '<span class="vt">옆모습</span>' && on[1] === '' && /\$\{gTag\(h\.id\)\}\$\{vTag\(h\.id, P\.camMode\)\}/.test(fn('function playLearn(')) && /\$\{gTag\(id\)\}\$\{vTag\(id\)\}<span class="lrp">/.test(fn('function learnSheet(')) && /\$\{S\.cam \? `<div class="cgrow">\$\{camGuide\(id\)\}<p>\$\{camText\(id\)\}<\/p><\/div>` : ''\}/.test(fn('function exSheet(')) && (code.match(/class="cgrow"/g) || []).length === 2 && fn('function cameraCheck(').includes('class="cgrow"'),
       "'옆모습' 표시와 운동 안내의 폰 위치 칸은 카메라 코치를 켰을 때만(운동 중의 단계별 보기는 카메라로 시작한 운동일 때만)");
     ok(!/stepInfo/.test(appSrc) && !/세트 × /.test(appSrc), "쓰이지 않게 된 stepInfo('5세트 × 40초')는 지웠다"); }
   // (v7.4) 익히기 화면의 요령 줄과 '천천히': 꾸밈의 글자만 본다 (화면에서 잰 값은 docs)

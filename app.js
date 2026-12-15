@@ -986,7 +986,7 @@ const mixBar = r => { // 목적별 실제 운동 시간 비율 (막대 안에 �
 // 켜면 무엇이 달라지는지(바른 자세만 인정 → 인정된 만큼 바로 투어 코인)와 되돌릴 수 없다는 점을 한 줄로
 // quiet = 그 한 줄을 눈에 보이지 않게만 한다(.sr: 새 동작이 있는 날의 홈 카드 — 미리 익히기 줄만큼 자리를 줄인다). 스위치의 설명(aria-describedby)으로는 그대로 읽힌다.
 //   (v7.2 재검토: display:none으로 숨겼더니 화면 읽기 프로그램에 따라 설명이 읽히지 않을 수 있었다)
-const camSwitch = (id, quiet) => `<div class="camset"><span>카메라 코치<small id="${id}D"${quiet ? ' class="sr"' : ''}>${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span><button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="${id}D"></button></div>`;
+const camSwitch = (id, quiet) => `<div class="camset"><span>카메라 코치<small id="${id}D"${quiet ? ' class="sr"' : ''}>${S.cam ? '바른 자세만 인정 · 인정된 만큼 코인' : '켜면 코인도 받아요 · 시작한 뒤엔 못 켜요'}</small></span>${S.cam ? `<button class="check-link" id="${id}Check" data-cam-check="${id}" aria-label="카메라 10초 점검">10초 점검</button>` : ''}<button class="sw" role="switch" id="${id}" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="${id}D"></button></div>`;
 // 시작 버튼: 카메라 모드로 시작하는지 버튼에서도 보이게 (시작한 뒤에는 바꿀 수 없으므로)
 const startBtn = () => `<button class="btn big" data-start>${S.cam ? '카메라로 시작' : '시작'}</button>`;
 
@@ -1392,6 +1392,7 @@ function openerKey(el) {
 // 시트가 열려 있는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 하고(syncInert), 키보드 초점을 시트로 옮긴다: 탭 키가 밑의 화면을 돌지 않고, 화살표로 단계 칩을 고를 수 있게.
 // (운동 화면 위에 여는 단계별 보기는 playLearn이 따로 한다.) 시트 안에서 다시 그릴 때는 초점이 시트 밖으로 떨어졌을 때만 닫기 버튼으로 옮긴다
 function openSheet(html, top = 0) {
+  if (stopCheck) stopCheck();
   const b = $('#sheetBody'), sh = $('#sheet');
   if (sh.hidden) sheetFrom = openerKey(document.activeElement);
   b.innerHTML = html; sh.hidden = false; b.scrollTop = top; figScan(); animKick();
@@ -1403,6 +1404,7 @@ function openSheet(html, top = 0) {
 //   그림을 눌러 멈춘 것이면(P.viewHold) 3초를 세고 이어 간다: 다시 자세를 잡을 시간. 그 사이 '계속'을 누르면 바로 이어진다
 //   그 전에 직접 일시정지해 둔 운동이면 멈춘 채로 두고, '계속' 버튼이 화면에 보이게 한다(작은 화면에서는 버튼 줄이 아래에 가려져 있을 수 있다)
 function closeSheet() {
+  if (stopCheck) stopCheck();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   if (!P) { // 화면을 다시 그리고(밑의 앱도 다시 켜진다), 초점을 시트를 연 버튼으로 돌려준다
     const k = sheetFrom; sheetFrom = ''; route();
@@ -2121,6 +2123,69 @@ function renderRate() {
 }
 
 /* 카메라 코치 */
+// 운동 전 10초 점검. 운동(P)과 추적기를 시작하지 않는다. 모델 준비가 끝나 첫 판정이 온 뒤부터 센다.
+let stopCheck = null;
+function cameraCheck(from) {
+  if (P || document.hidden) return;
+  if (from === 'camSheet' && $('#camSheetCheck')) routineTop = $('#sheetBody').scrollTop;
+  const id = rec().steps[0].id, sheet = from === 'camSheet';
+  openSheet(`<button class="close" data-close>닫기</button>
+    <h2 class="check-title">카메라 10초 점검</h2>
+    <div class="cgrow">${camGuide(id)}<p>첫 동작 · ${xName(id, S.level)}<br>${camText(id)}</p></div>
+    <div class="cam mirror check-box" role="img" aria-label="내 모습과 인식된 관절"><video id="checkVideo" playsinline muted></video><canvas id="checkBones"></canvas></div>
+    <div class="check-msg"><b id="checkClock">준비 중</b><span id="checkHint" role="status">카메라와 자세 인식을 준비하고 있어요</span></div>
+    <p class="note">영상은 저장하지 않아요. 운동 시간과 기록에는 포함되지 않아요.</p>
+    <div class="go2"><button class="btn ghost" id="checkAgain" data-cam-check="${from}" hidden>다시 점검</button><button class="btn" data-check-back="${from}">${sheet ? '루틴으로' : '홈으로'}</button></div>`);
+  const video = $('#checkVideo'), canvas = $('#checkBones'), clock = $('#checkClock'), msg = $('#checkHint');
+  const again = $('#checkAgain');
+  const unavailable = '자세 인식을 시작하지 못했어요. 카메라 없이도 운동할 수 있어요';
+  const stalled = '영상이 멈췄어요. 다시 점검해 주세요';
+  let camera, deadline = 0, lastFrame = 0, hint = '', steadyAt = 0;
+  function end(reason) {
+    if (stopCheck !== end) return;
+    stopCheck = null;
+    clearInterval(timer);
+    if (camera) camera.stop();
+    canvas.width = 0;
+    video.parentElement.hidden = true;
+    clock.textContent = '점검 종료';
+    setTxt(msg, reason || (hint ? '구도를 조정해 보세요. ' + Coach.HINT[hint] : '전신이 잘 보여요. 이대로 준비해 주세요'));
+    again.hidden = false;
+  }
+  const limit = performance.now() + 30000; // 권한을 기다리거나 첫 판정이 오지 않을 때도 무한히 켜 두지 않는다
+  function tick() {
+    const now = performance.now();
+    if (!deadline) { if (now >= limit) end(unavailable); return; }
+    if (now - lastFrame > 3000) return end(stalled);
+    if (now >= deadline) return end();
+    setTxt(clock, Math.ceil((deadline - now) / 1000) + '초');
+  }
+  stopCheck = end;
+  const timer = setInterval(tick, 200);
+  camera = Coach.open({
+    video, canvas, preview: true,
+    onState: st => {
+      if (st === 'denied') end('설정에서 카메라를 허용해 주세요. 카메라 없이도 운동할 수 있어요');
+      if (st === 'error' || st === 'stalled') end(st === 'error' ? unavailable : stalled);
+    },
+    onFrame: fb => {
+      if (stopCheck !== end) return;
+      lastFrame = performance.now();
+      if (deadline && lastFrame >= deadline) return end();
+      // 한 장만 우연히 잡힌 경우에는 전신이 보인다고 알리지 않는다.
+      if (fb.hint) steadyAt = 0;
+      else if (!steadyAt) steadyAt = lastFrame;
+      hint = fb.hint || (lastFrame - steadyAt < 400 ? 'body' : '');
+      setTxt(msg, Coach.HINT[hint] || '전신이 잘 보여요');
+      if (!deadline) { deadline = lastFrame + 10000; tick(); }
+    }
+  });
+}
+function interruptCheck() { if (stopCheck) stopCheck('점검을 멈추고 카메라를 껐어요'); }
+window.addEventListener('pagehide', interruptCheck);
+window.addEventListener('hashchange', interruptCheck);
+document.addEventListener('visibilitychange', () => { if (document.hidden) interruptCheck(); });
+
 // 카메라 상태(P.camState): off 꺼짐 / loading 준비 중 / on 인식 중 / denied 권한 없음 / error 시작 실패 / stalled 켜졌는데 영상이 멈춤
 // 인정은 'on'일 때만 쌓인다. 그 밖에는 인정만 멈추고 운동은 그대로 간다
 let camNoteT = 0, shownAt = 0; // shownAt 화면이 가려졌다 다시 보인 때 (그 직후에는 영상이 아직 돌아오지 않았을 수 있다)
@@ -2513,6 +2578,9 @@ document.addEventListener('click', async e => {
     startSession(r); return;
   }
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
+  if (d.camCheck) { cameraCheck(d.camCheck); return; }
+  if (d.checkBack === 'camQuick') { closeSheet(); return; }
+  if (d.checkBack === 'camSheet') { routineSheet(true); $('#camSheetCheck')?.focus({ preventScroll: true }); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : ''); return; }
   if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }

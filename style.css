@@ -287,6 +287,13 @@ input[type=time]{font:inherit;font-size:18px;padding:10px 12px;border-radius:12p
 .mixl .pelvis{background:var(--pelvis)}.mixl .mobility{background:var(--mobility)}.mixl .strength{background:var(--strength)}
 .camset{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0 0;font-weight:700;font-size:15px}
 .camset small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.camset .check-link{flex:none;min-height:44px;margin:-7px 0 -7px auto;padding:0 4px;color:var(--blue);white-space:nowrap;font-size:14px}
+.check-title{display:flex;align-items:center;min-height:44px;margin:0;font-size:21px}
+.check-box{height:min(40vh,390px)}
+.check-msg{display:flex;gap:12px;align-items:center;margin-top:12px;min-height:54px;font-weight:700}
+.check-msg b{flex:none;min-width:58px;padding:5px 8px;text-align:center;background:var(--vial);color:#1a2600;border-radius:14px;font-variant-numeric:tabular-nums}
+.check-msg+.note{margin-top:6px}
+@media(max-width:350px){.camset{gap:6px}.check-box{height:34vh}}
 .go2{display:flex;gap:8px}.go2 .btn{flex:1}.go2 .btn.big{flex:2}
 .bars .legend{display:flex;grid-template-columns:none;margin-top:10px}
 .fbars small{white-space:nowrap;font-size:11px;letter-spacing:-.3px}
