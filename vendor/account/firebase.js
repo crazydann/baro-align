@@ -1,0 +1,240 @@
+// Load only when the user opens the account feature. Auth is shared with
+// Golfer Maker, but the browser session and all documents belong to Baro.
+import {
+  initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
+  browserPopupRedirectResolver, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
+  signInWithCredential, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  sendEmailVerification, sendPasswordResetEmail, reload, getIdToken, signOut,
+  connectAuthEmulator, getFirestore, connectFirestoreEmulator,
+  doc, getDoc, serverTimestamp, runTransaction
+} from './firebase-sdk.js';
+
+const APP = 'baro-align';
+const error = code => Object.assign(new Error(code), { code });
+const online = () => { if (navigator.onLine === false) throw error('records/offline'); };
+
+// Whitelist public web options. Never accept an arbitrary auth handler, project,
+// API host, custom token, or the Golfer Maker web app's ID.
+function options(config, emulator) {
+  const { projectId, apiKey, appId, authDomain } = config || {};
+  if (emulator === true) {
+    if (!['localhost', '127.0.0.1'].includes(location.hostname) ||
+        projectId !== 'demo-golfer-maker' || apiKey !== 'demo-key') throw error('records/config');
+    return { projectId, apiKey, appId: '1:123:web:baro' };
+  }
+  if (emulator !== false || projectId !== 'golfer-maker-mvp' ||
+      authDomain !== 'golfer-maker-mvp.firebaseapp.com' ||
+      typeof apiKey !== 'string' || !/^AIza[\w-]{35}$/.test(apiKey) ||
+      typeof appId !== 'string' || !/^1:653777966785:web:[0-9a-f]{22}$/.test(appId) ||
+      appId === '1:653777966785:web:0c493b67d5697e1055a640') throw error('records/config');
+  return { projectId, apiKey, appId, authDomain };
+}
+
+let services;
+function open(config, emulator) {
+  const app = initializeApp(options(config, emulator), APP);
+  if (!services) {
+    // The popup resolver can preload Google's iframe on mobile. Supply it only
+    // on a Google button click, never when checking the current session.
+    const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+    auth.languageCode = 'ko';
+    const db = getFirestore(app);
+    if (emulator) {
+      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    }
+    services = { auth, db };
+  }
+  return services;
+}
+
+function checkPayload(payload, count) {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 20000 || typeof payload !== 'string' ||
+      payload.length > 800000 || new TextEncoder().encode(payload).byteLength > 800000 ||
+      !payload.startsWith('[{') || !payload.endsWith('}]')) throw error('records/invalid');
+  let rows;
+  try { rows = JSON.parse(payload); } catch { throw error('records/invalid'); }
+  if (!Array.isArray(rows) || rows.length !== count ||
+      !rows.every(r => r && typeof r === 'object' && !Array.isArray(r))) throw error('records/invalid');
+}
+
+function snapshot(snap) {
+  if (!snap.exists()) return null;
+  const { version, revision, count, payload, updatedAt } = snap.data();
+  if (version !== 1 || !Number.isSafeInteger(revision) || revision < 1 ||
+      typeof updatedAt?.toMillis !== 'function') throw error('records/invalid');
+  checkPayload(payload, count);
+  return { version, revision, count, payload, updatedAt: updatedAt.toMillis() };
+}
+
+// No Firebase User, credential, token, document reference or raw server error
+// is exposed to the page. ready resolves after the initial onUser notification.
+export function connect(firebaseConfig, onUser, emulator = false) {
+  const { auth, db } = open(firebaseConfig, emulator);
+  let session, generation = 0, closed = false;
+  const current = () => session && auth.currentUser === session.user ? { ...session.view } : null;
+  function ensure(user) {
+    if (closed || !user || auth.currentUser !== user) throw error('records/identity');
+  }
+
+  // The token's actual sign-in provider matters when a user has linked several
+  // identities. Ignore stale async results after a tab switches accounts.
+  async function observe(user) {
+    if (closed || user !== auth.currentUser) return;
+    const ticket = ++generation;
+    session = null;
+    if (!user || user.isAnonymous) { onUser(null); return; }
+    let verified = false;
+    try {
+      let token = await user.getIdTokenResult();
+      if (ticket !== generation || user !== auth.currentUser) return;
+      if (token.signInProvider === 'password' && user.emailVerified && !token.claims.email_verified) {
+        token = await user.getIdTokenResult(true);
+      }
+      verified = token.signInProvider === 'google.com' ||
+        (token.signInProvider === 'password' && user.emailVerified === true && token.claims.email_verified === true);
+    } catch { /* A failed token refresh cannot grant document access. */ }
+    if (ticket !== generation || user !== auth.currentUser) return;
+    const view = { uid: user.uid, email: user.email || '', verified };
+    session = { user, view };
+    onUser({ ...view });
+  }
+  let initialized;
+  const ready = new Promise(resolve => { initialized = resolve; });
+  const stop = onAuthStateChanged(auth, async user => {
+    await observe(user);
+    if (user === auth.currentUser) initialized();
+  });
+
+  // Firestore Lite never queues writes offline. Each operation captures the
+  // calling session and checks it again after reads, on transaction retries,
+  // and before returning a result. Rules independently check the token and UID.
+  async function access(uid, collection, operation) {
+    const owner = session;
+    function check() {
+      online();
+      ensure(owner?.user);
+      if (session !== owner || !owner.view.verified || uid !== owner.view.uid ||
+          !uid || uid.includes('/')) throw error('records/identity');
+    }
+    check();
+    const ref = doc(db, 'services', APP, collection, uid);
+    const result = await operation(ref, check);
+    check();
+    return result;
+  }
+
+  // A deleted document can be recreated with the same revision. Require the
+  // server timestamp from the preview too, preserving fractional milliseconds.
+  function edit(uid, expected, expectedAt, replacement) {
+    return access(uid, 'workouts', (ref, check) => runTransaction(db, async tx => {
+      check();
+      const before = await tx.get(ref);
+      check();
+      const previous = before.data();
+      const revision = previous ? previous.revision : 0;
+      if (!Number.isSafeInteger(expected) || expected < 0 || revision !== expected ||
+          (previous && (previous.version !== 1 || revision < 1 || !Number.isFinite(expectedAt) ||
+            typeof previous.updatedAt?.toMillis !== 'function' || previous.updatedAt.toMillis() !== expectedAt)) ||
+          (!previous && (!replacement || expectedAt != null))) throw error('records/conflict');
+      if (!replacement) { tx.delete(ref); return; }
+      if (!Number.isSafeInteger(revision + 1)) throw error('records/invalid');
+      tx.set(ref, { version: 1, revision: revision + 1, count: replacement.count,
+        payload: replacement.payload, updatedAt: serverTimestamp() });
+      return revision + 1;
+    }));
+  }
+
+  function signedOut() {
+    online();
+    if (closed || auth.currentUser) throw error('records/identity');
+  }
+
+  const actions = {
+    async google() {
+      signedOut();
+      // No imports, setup awaits or reads before requesting the popup.
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const result = emulator
+        ? await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({
+          sub: 'baro-emulator', email: 'baro-emulator@example.test', email_verified: true
+        })))
+        : await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      ensure(result.user);
+    },
+    async login(email, password) {
+      signedOut();
+      const result = await signInWithEmailAndPassword(auth, email, password);
+      ensure(result.user);
+    },
+    async signup(email, password) {
+      signedOut();
+      const { user } = await createUserWithEmailAndPassword(auth, email, password);
+      ensure(user);
+      await sendEmailVerification(user);
+      ensure(user);
+    },
+    async resend() {
+      online();
+      const user = auth.currentUser;
+      ensure(user);
+      if (!user.emailVerified && user.providerData.some(p => p.providerId === 'password')) {
+        await sendEmailVerification(user);
+        ensure(user);
+      }
+    },
+    async refresh() {
+      online();
+      const user = auth.currentUser;
+      ensure(user);
+      await reload(user);
+      ensure(user);
+      await getIdToken(user, true);
+      ensure(user);
+      await observe(user);
+      return current();
+    },
+    async resetPassword(email) {
+      online();
+      try { await sendPasswordResetEmail(auth, email); }
+      catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+    },
+    async logout() {
+      if (closed) throw error('records/identity');
+      await signOut(auth);
+    },
+    enrolled(uid) {
+      return access(uid, 'members', async ref => (await getDoc(ref)).exists());
+    },
+    join(uid) {
+      return access(uid, 'members', (ref, check) => runTransaction(db, async tx => {
+        check();
+        const before = await tx.get(ref);
+        check();
+        if (!before.exists()) tx.set(ref, { version: 1, joinedAt: serverTimestamp() });
+      }));
+    },
+    read(uid) {
+      return access(uid, 'workouts', async (ref, check) => {
+        const result = await getDoc(ref);
+        check();
+        return snapshot(result);
+      });
+    },
+    write(uid, revision, payload, count, updatedAt) {
+      checkPayload(payload, count);
+      return edit(uid, revision, updatedAt, { payload, count });
+    },
+    remove(uid, revision, updatedAt) { return edit(uid, revision, updatedAt, null); }
+  };
+
+  const api = { ready, current, close() { closed = true; generation++; session = null; stop(); } };
+  for (const [key, action] of Object.entries(actions)) {
+    api[key] = async (...args) => {
+      try { return await action(...args); }
+      catch (e) { throw error(e?.code || 'records/unavailable'); }
+    };
+  }
+  return api;
+}

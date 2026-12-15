@@ -1,0 +1,9 @@
+{
+  "name": "baro-align-firebase",
+  "private": true,
+  "scripts": {
+    "build": "esbuild exports.mjs --bundle --format=esm --platform=browser --target=es2020 --minify --legal-comments=eof --outfile=../../vendor/account/firebase-sdk.js"
+  },
+  "dependencies": { "firebase": "12.19.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
