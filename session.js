@@ -1368,7 +1368,7 @@
   };
   // 이어 가는 설정: 예시 기록에서 내 기록으로 넘어갈 때, 운동 기록을 지울 때, 저장된 예시 기록을 오늘 기준으로 다시 만들 때 모두 이 목록이다 (+ 바로 투어)
   const PREFS = ['plan', 'min', 'level', 'mode', 'voice', 'vox', 'sound', 'cam', 'profile'];
-  const prefsOf = s => { const o = {}; for (const k of PREFS) o[k] = s[k]; if (s.golf) o.golf = s.golf; return o; };
+  const prefsOf = s => { const o = {}; for (const k of PREFS) o[k] = s[k]; if (s.favorites) o.favorites = s.favorites.slice(); if (s.golf) o.golf = s.golf; return o; };
   // 추천 엔진에 넘길 것. 예시 기록(demo)은 내가 한 운동이 아니다: 빈 기록으로 짠다. 시작하면 예시가 지워지므로, 그래야 미리 본 루틴(과 미리 익힌 새 동작)이
   // 내 첫 기록의 루틴과 같고, 단순 구성에서 다음 날에도 같은 주의 같은 동작이 이어진다
   function recInput(s, minutes, today) {
@@ -1543,6 +1543,7 @@
       // 음성 안내: 켜 준 적이 없는 저장본(von 없음)은 여기서 한 번 켠다. 켜 준 뒤로는 고른 값 그대로
       Object.assign(s, { demo: !!m.demo, voice: d.von === 1 ? !!m.voice : true, vox: okVox(m.vox), sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
         min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), mode: okMode(d.mode), plan: okPlan(m.plan), history, checks, profile: okProfile(m.profile) });
+      if (Array.isArray(m.favorites)) s.favorites = [...new Set(m.favorites.filter(id => known(id) && !EX[id].retired))];
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
       s.bk = isNum(m.bk, 1, 1e14) ? Math.round(m.bk) : 0; s.up = okDate(m.up) ? m.up : ''; // v7.2: 백업한 때 · '그대로'를 고른 날 (모양이 틀리면 없는 것으로)
       const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;

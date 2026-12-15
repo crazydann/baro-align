@@ -9,6 +9,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const today = '2026-12-12';
 const read = d => SC.readState(d, Gf.clean);
 
+{
+  const clean = read({ ...SC.fresh(), favorites: ['bridge', 'bridge', null, '__proto__', 'constructor', 'birdDog', '<svg>'] }).state;
+  ok(same(clean.favorites, ['bridge', 'birdDog']) && same(SC.prefsOf(clean).favorites, clean.favorites), '즐겨찾기는 유효한 동작만 한 번씩 백업하고 예시 기록을 끝내도 유지');
+  ok(!('favorites' in read({ ...SC.fresh(), favorites: 'bridge' }).state) && !('favorites' in read(SC.fresh()).state), '잘못된 즐겨찾기와 이전 저장본에 빈 목록을 강제로 쓰지 않는다');
+}
+
 /* ---------- 1) 운동 기록 만들기 ---------- */
 const rec = SC.recommend({ minutes: 30, today, level: 'hard' });
 const resOk = rec.steps.map((h, i) => ({ d: i === 1 ? 1 : 0, form: 80, reps: null, v: Math.round(SC.planSec(h) * 0.75) }));

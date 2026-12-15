@@ -63,7 +63,7 @@ function parse(raw) {
 }
 // lastRaw 마지막으로 읽거나 쓴 저장 문자열 / synced 그때의 운동·체크 기록 열쇠(h · c)와 동작 구성·알림(p): 다른 탭이 그 사이 저장했는지, 이 탭에서 새로 생기거나 바뀐 것이 무엇인지 가려낸다
 // lost 저장본을 읽지 못했다(원본은 LOST_KEY에) / newer 더 새 버전이 쓴 저장본이라 이 버전은 덮어쓰지 않는다 / saveBad 마지막 저장이 실패했다 / dry 저장 없이 그려 보기만
-let lastRaw = null, synced = { h: new Set(), c: new Set(), p: {} }, lost = false, newer = false, saveBad = false, dry = false;
+let lastRaw = null, synced = { favorites: new Set(), h: new Set(), c: new Set(), p: {} }, lost = false, newer = false, saveBad = false, dry = false;
 // 위쪽 알림 줄(renderTop)에 띄울 것: update 새 버전 준비됨 / notice 한 번 보고 닫는 알림 / lostSeen '읽지 못했어요'를 확인함
 let update = false, notice = '', lostSeen = false;
 let myT0 = 0; // 이 탭에서 가장 최근에 시작한 운동의 시작 시각 (임시 기록이 누구 것인지 가리는 데 쓴다)
@@ -89,8 +89,10 @@ function load() {
   return demo();
 }
 let S = load();
+// 투어에서 옷을 입어 볼 때만 임시 팔레트를 쓴다. 백업 복원이나 다른 탭의 저장 뒤에도 최신 설정을 읽는다.
+Object.defineProperty(SC, 'look', { get: () => SC.previewLook || S.golf?.look || {} });
 const entryKey = e => Golf.entryKey(e);
-const markSynced = () => { synced = { h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice, vox: S.vox } }; };
+const markSynced = () => { synced = { favorites: new Set(S.favorites), h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice, vox: S.vox } }; };
 markSynced();
 // 기록을 날짜·시각 순서 자리에 끼워 넣는다 (다른 탭의 기록과 합치거나 끊긴 운동을 되살릴 때)
 function addEntry(list, e) {
@@ -117,6 +119,8 @@ function mergeExt(raw) {
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
   const marks = SC.laterMarks(S, E, Date.now()); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것 (앞날로 적힌 값은 버린다)
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
+  // 다른 창에서 별표를 단 동작은 이 창에서 별표를 바꾸지 않은 한 그대로 둔다.
+  if (S.favorites || E.favorites) prefs.favorites = LIB.filter(id => SC.pick3(synced.favorites.has(id), !!S.favorites?.includes(id), !!E.favorites?.includes(id)));
   delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode); prefs.voice = SC.pick3(synced.p.voice, S.voice, E.voice); prefs.vox = SC.pick3(synced.p.vox, S.vox, E.vox);
   S = Object.assign(E, prefs, { notified: S.notified, prog: settled ? E.prog : S.prog }, golf ? { golf } : {});
   if (draft && !SC.recorded(S.history, draft.t0)) S.draft = draft; else delete S.draft;
@@ -369,7 +373,12 @@ function figScan() {
 function figFree() { if (!artOn() || P || document.querySelector('canvas.pfig.live')) return; try { window.PoseArt.free(); } catch (e) {} }
 // 테마·성별·화면 크기가 바뀌었다: 작은 그림은 보이는 것부터 다시, 큰 그림은 다음 프레임에 다시 (바뀐 것이 없는 그림은 그림 쪽이 그대로 둔다)
 // again: 앱으로 돌아왔다 → 그림 쪽 기억을 비워 모든 그림을 새로 그리게 한다 (뒤에 가 있는 동안 브라우저가 캔버스를 비웠을 수 있다. 비워진 것을 그림 쪽이 늘 알아채지는 못한다)
+function heroPaint() {
+  const cv = $('#heroAvatar');
+  if (cv && window.GolfArt?.paintAvatar) try { cv.hidden = false; cv.hidden = !window.GolfArt.paintAvatar(cv, figGender(), true); } catch (e) { cv.hidden = true; }
+}
 function figRefresh(again) {
+  heroPaint();
   if (!figs.size) return;
   if (again === true) try { window.PoseArt.free(); } catch (e) {}
   for (const cv of figs) if (cv.isConnected && !cv.classList.contains('live')) figWatch(cv);
@@ -1011,14 +1020,22 @@ function nextCard() {
   if (r) return `<section class="next hot"><div><small>${r.state === 'now' ? '지금 운동 시간이에요' : untilText(r.n - new Date()) + ' 시작'}</small><h3>${minLabel(S.plan.min)} 루틴이 준비됐어요</h3><p>${dayLabel(r.n)}</p></div><div class="acts"><button class="btn" data-planstart>바로 시작</button></div></section>`;
   return `<section class="next"><div><small>다음 운동 · ${untilText(n - new Date())}</small><h3>${dayLabel(n)} · ${minLabel(S.plan.min)}</h3><p>${S.plan.days.map(d => DAYS[d]).join('·')} ${S.plan.time}</p></div><div class="acts"><button class="btn ghost" data-plan>변경</button></div></section>`;
 }
-// 홈의 수평계 한 줄(v7.2): 수평계 · 정렬 지수 · 처음 체크보다 얼마나 달라졌는지. 앱의 얼굴(수평계)은 맨 위에 두되 한 줄로 줄여, 시간 · 난이도 · 시작이 첫 화면에 들어오게 한다.
+// 홈에서 정렬 지수와 수평계를 같은 카드에 보여 준다. 캐릭터 그림 없이도 체크할 수 있다.
 // 줄 전체가 누르는 자리다: 주간 체크할 때가 됐으면(한 번도 안 했을 때 포함) 체크를 열고, 아니면 기록 탭으로 간다.
 // 세 가지 점수(골반 정렬 · 유연성 · 하체·코어)와 '다음 체크' 날짜는 기록 탭의 정렬 지수 카드에서 본다
 // 처음 체크와 지수가 같으면 '처음과 같아요'(v7.4): 오른 것처럼 보이는 초록색 '+0'이 아니다. 오르거나 내린 날의 글과 색은 그대로
 function levelRow() {
   const c = lastCheck(), first = S.checks[0], idx = SC.alignIndex(c), d0 = first && first !== c ? SC.alignIndex(first) : null, due = checkDue();
   const chg = idx == null || d0 == null ? '' : idx === d0 ? '<i class="same">처음과 같아요</i>' : `<i class="${idx > d0 ? 'up' : 'down'}">처음보다 ${idx > d0 ? '+' : ''}${idx - d0}</i>`;
-  const body = `<span class="lvn"><small>정렬 지수</small><span><b${idx == null ? ' class="none"' : ''}>${idx ?? '–'}</b>${chg}</span></span>
+  const body = `<svg class="vista" viewBox="0 0 264 112" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <defs><linearGradient id="dawn"><stop stop-color="#14191c"/><stop offset="1" stop-color="#778f66"/></linearGradient></defs>
+      <path fill="url(#dawn)" d="M0 0h264v112H0z"/><circle cx="196" cy="74" r="63" fill="#dcfa68"/>
+      <path fill="#93ad6a" d="M72 76l46-25 13 5 35-22 34 25 21-6 22-23 21 15v67H72z"/>
+      <path fill="#48674e" d="M54 100l57-21 20-13 9-2 19-12 25 13 35 10 45-24v61H54z"/>
+      <path fill="#233c34" d="M77 112l75-31 5-12 4 10 4-15 4 16 23 14 38-13 6-20 4 16 6-23 7 20 5-13 6 19v32z"/>
+      <path stroke="white" opacity=".65" stroke-width="1.3" fill="none" d="M97 31q5-1 8 3 0-5 6-6M114 23q4 0 6 2 1-4 4-4"/>
+    </svg><canvas id="heroAvatar" width="200" height="200" aria-hidden="true"></canvas>
+    <span class="lvn"><small>정렬 지수</small><span><b${idx == null ? ' class="none"' : ''}>${idx ?? '–'}</b>${chg}</span></span>
     <span class="lvg">${level(c, true)}${due ? `<em>${c ? '주간 체크하기' : '1분 주간 체크로 시작'}</em>` : ''}</span>
     <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
   return due ? `<button class="hero lvrow" data-check>${body}</button>` : `<a class="hero lvrow" href="#stats">${body}<span class="sr">기록 보기</span></a>`;
@@ -1045,7 +1062,7 @@ function homeView() {
   const r = rec(), pl = planOf(r), wk = regionLoad(ago(6), today());
   const now = new Date();
   return `
-  <div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
+  <div class="home-shell"><div class="home-plan"><div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
   ${interruptedCard(S.draft)}
   ${levelRow()}
   <section class="today">
@@ -1056,17 +1073,18 @@ function homeView() {
     <div class="rec${pl.extra ? ' lrn' : ''}">
       <div class="rh"><small>오늘 루틴${gearNote(r)}</small><h3>${GOALS[r.focus]} 중심</h3>${recChip(r)}</div>
       ${caddieNote(r)}
-      <div class="strip">${r.steps.map((h, i) => `<div>${poseFig(h.id, false, r.level)}<span>${i + 1}. ${SC.stripName(h.id, r.level)}</span></div>`).join('')}</div>
+      <div class="strip">${r.steps.map((h, i) => `<div><button id="preview${i}" data-ex="${h.id}">${poseFig(h.id, false, r.level)}<span>${i + 1}. ${SC.stripName(h.id, r.level)}</span></button></div>`).join('')}</div>
       ${learnBtn(pl, 'home')}
       ${camSwitch('camQuick', !!pl.extra)}
       <div class="go2"><button class="btn ghost" data-routine>자세히</button>${startBtn()}</div>
     </div>
   </section>
+  </div><aside class="home-records">
   ${nextCard()}
   ${weekCard()}
-  <section class="card"><h2>이번 주 단련 부위</h2>
+  <section class="card"><h2>최근 7일 단련 부위</h2>
   <div class="bm">${bodyMap(wk)}<div><p class="lead">${Object.keys(wk).length ? '<b>' + topRegions(wk).join(' · ') + '</b>' : '아직 이번 주 기록이 없어요.'}</p><a class="more" href="#stats">기록 자세히</a></div></div></section>
-  <p class="note">통증이 있으면 바로 멈추세요. 의료 조언이 아니에요.</p>`;
+  <p class="note">통증이 있으면 바로 멈추세요. 의료 조언이 아니에요.</p></aside></div>`;
 }
 function goalWeek() {
   const G = goalLoad(ago(6), today()), t = sum(Object.values(G)), tg = target();
@@ -1173,6 +1191,50 @@ function learnSheet(i) {
     <div class="go2 stick">${i ? `<button class="btn ghost" data-learn="${i - 1}">이전</button>` : ''}${last ? startBtn() : `<button class="btn big" data-learn="${i + 1}">다음</button>`}</div>`);
   announce(`새 동작 ${ids.length}개 가운데 ${i + 1}번째 · ${e.name}`);
 }
+
+// 운동 탭. 검색어와 필터는 이 창에서만 유지한다. 즐겨찾기는 기록과 함께 백업하지만 추천에는 쓰지 않는다.
+let libraryQuery = '', exerciseGoal = 'all', savedOnly = false;
+const bookmark = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q1 0 1 1v17l-7-5-7 5V4q0-1 1-1z"/></svg>';
+function exerciseMatches() {
+  const compact = str => str.toLowerCase().replace(/\s/g, '');
+  const term = compact(libraryQuery);
+  return LIB.filter(id => {
+    const e = EX[id];
+    if ((exerciseGoal !== 'all' && e.goal !== exerciseGoal) || (savedOnly && !S.favorites?.includes(id))) return false;
+    return !term || [e.name, xName(id, S.level), GOALS[e.goal], ...Object.keys(e.mus).map(k => REGIONS[k]), ...SC.gearFor([{ id }])].some(s => compact(s).includes(term));
+  });
+}
+function exerciseTiles(ids) {
+  if (!ids.length) return `<p class="empty-library">${savedOnly && !S.favorites?.length ? '동작 카드의 책갈피를 눌러 자주 보는 운동을 모아 두세요.' : '일치하는 동작이 없어요. 검색어나 필터를 바꿔 보세요.'}</p>`;
+  return ids.map(id => {
+    const e = EX[id], label = xName(id, S.level), gear = SC.gearFor([{ id }]);
+    return `<article class="exercise-tile">
+      <button data-ex="${id}" id="exercise-${id}"><span class="exercise-pose">${poseFig(id, false, S.level)}</span>
+        <b>${label}</b><span>${topRegions(e.mus, 2).join(' · ')}</span><small>${gear.join(' · ') || '준비물 없음'}</small></button>
+      <button class="bookmark" data-favorite="${id}" aria-label="${label} 즐겨찾기" aria-pressed="${!!S.favorites?.includes(id)}">${bookmark}</button>
+    </article>`;
+  }).join('');
+}
+function exercisesView() {
+  const r = rec(), ids = exerciseMatches();
+  return `<div class="library-title"><h1>운동 도감</h1><span id="matchCount" role="status">${ids.length}가지 동작</span></div>
+    <button class="quick-plan" data-routine><span>오늘 루틴<b>${GOALS[r.focus]} 중심 · ${minLabel(r.min)}</b></span>
+      ${poseFig(r.steps[0].id, false, r.level)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div class="exercise-find"><label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+      <input type="search" id="exerciseQuery" maxlength="60" aria-label="동작, 부위, 준비물 검색" placeholder="동작, 부위, 준비물 검색"></label>
+      <button id="savedOnly" aria-pressed="${savedOnly}">${bookmark}즐겨찾기</button></div>
+    <div class="exercise-filter" role="radiogroup" aria-label="운동 목적">${['all', ...GKEYS].map(k => `<button ${rad(k === exerciseGoal)} data-goal="${k}">${GOALS[k] || '전체'}</button>`).join('')}</div>
+    <div class="exercise-grid" id="exerciseTiles">${exerciseTiles(ids)}</div>`;
+}
+function refreshExercises() {
+  const ids = exerciseMatches();
+  $('#matchCount').textContent = ids.length + '가지 동작';
+  $('#exerciseTiles').innerHTML = exerciseTiles(ids);
+  figScan();
+}
+document.addEventListener('input', e => {
+  if (e.target.id === 'exerciseQuery') { libraryQuery = e.target.value; refreshExercises(); }
+});
 
 // 운동 도감 (기록 탭 맨 아래): 접힌 한 줄로 있다가 누르면 그 자리에서 펼쳐진다(details/summary: 키보드·화면 읽기 프로그램이 펼침 상태를 안다).
 // 기록 탭을 다시 열면 접혀 있다(libOpen은 route가 탭을 바꿀 때 끈다). 같은 탭 안에서 다시 그릴 때(운동 안내를 닫음, 목적 칩)는 펼친 그대로
@@ -1329,7 +1391,7 @@ function statsView() {
   <tbody>${perRows.map(([id, r]) => `<tr><td>${EX[id].name}</td><td>${r.n}회</td><td>${Math.round(r.sec / 60)}분</td><td>${r.best ?? '–'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">아직 운동 기록이 없어요.</p>'}
   </section>
   </div></details>
-  <section class="card"><h2>설정</h2>
+  <section class="card" id="settingsPanel" tabindex="-1"><h2>설정</h2>
   <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">${S.mode === 'simple' && (S.profile.ch || []).some(c => c.until > today()) ? '다음 주 월요일부터 반영해요 · 이번 주 루틴은 그대로' : '나이에 맞춘 목표 비중'}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
@@ -1419,7 +1481,7 @@ function closeSheet() {
 const RESUME = 3; // 단계별 보기를 닫고 운동이 이어지기까지(초)
 
 /* ---------- 라우팅 ---------- */
-const ROUTES = Object.assign(Object.create(null), { home: homeView, stats: statsView }); // 물려받는 이름(#toString, #__proto__)이 화면 이름으로 읽히지 않게
+const ROUTES = Object.assign(Object.create(null), { home: homeView, exercises: exercisesView, stats: statsView }); // 물려받는 이름(#toString, #__proto__)이 화면 이름으로 읽히지 않게
 // 화면을 그리지 못했을 때(뜻밖의 기록 모양·코드 오류)의 마지막 화면: 기록을 내보내고, 다른 백업을 불러오거나, 처음부터 시작할 수 있다
 const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했어요</h1>
   <section class="card"><p class="note">기록은 이 기기에 그대로 있어요. 먼저 백업을 내보내 두고, 다시 열어도 같으면 백업을 불러오거나 처음부터 시작해 주세요.</p>
@@ -1437,8 +1499,12 @@ function route() {
     v.dataset.r = r; v.classList.add('enter'); clearTimeout(v._t); v._t = setTimeout(() => v.classList.remove('enter'), 700);
     if (window.scrollY) window.scrollTo(0, 0);
   }
-  for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.r === r);
-  renderTop(); syncInert(); figScan();
+  for (const a of document.querySelectorAll('#tabs a')) {
+    a.classList.toggle('on', a.dataset.r === r);
+    if (a.dataset.r === r) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  if ($('#exerciseQuery')) $('#exerciseQuery').value = libraryQuery;
+  renderTop(); syncInert(); figScan(); heroPaint();
 }
 // 운동 화면 · 투어 · 시트가 화면을 덮는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 한다 (키보드로 밑의 '시작'이 다시 눌리던 문제 · 시트 밑의 화면을 탭 키가 돌던 문제)
 function syncInert() { const a = $('.app'); if (a) a.inert = !$('#play').hidden || tourOpen() || !$('#sheet').hidden; }
@@ -1461,6 +1527,7 @@ function openTour() {
 function tourClosed() {
   syncInert();
   if (extPending) pullExt();
+  figRefresh(true);
   const back = tourFrom; tourFrom = null;
   setTimeout(() => { const el = (back && back.isConnected ? back : $('.card.tour')); if (el && !P && !tourOpen()) try { el.focus({ preventScroll: true }); } catch (e) {} }, 0);
 }
@@ -2568,6 +2635,12 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
+  if (t.id === 'settingsLink') {
+    const go = () => { const panel = $('#settingsPanel'); if (panel) { panel.focus({ preventScroll: true }); panel.scrollIntoView(); } };
+    if (location.hash === '#stats') go();
+    else { window.addEventListener('hashchange', go, { once: true }); location.hash = '#stats'; }
+    return;
+  }
   if (d.min) { S.min = +d.min; save(); keepFocus(t, route); return; }
   if (d.lv) { // 난이도 바꾸기: 홈은 다시 그리고, 시트 안에서는 보던 시트(운동 안내 또는 루틴, 보던 위치 그대로)를 다시 그림
     S.level = okLevel(d.lv); save(); announce(`${LEVELS[S.level].name} · ${lvDesc(S.level)}`);
@@ -2622,6 +2695,21 @@ document.addEventListener('click', async e => {
   if (d.checkBack === 'camQuick') { closeSheet(); return; }
   if (d.checkBack === 'camSheet') { routineSheet(true); $('#camSheetCheck')?.focus({ preventScroll: true }); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : ''); return; }
+  if (d.goal) { exerciseGoal = d.goal; pickRadio(t); refreshExercises(); return; }
+  if (t.id === 'savedOnly') { savedOnly = !savedOnly; t.setAttribute('aria-pressed', savedOnly); refreshExercises(); return; }
+  if (d.favorite && LIB.includes(d.favorite)) {
+    const ids = new Set(S.favorites), on = !ids.has(d.favorite);
+    if (on) ids.add(d.favorite); else ids.delete(d.favorite);
+    S.favorites = [...ids]; save();
+    if (savedOnly) {
+      const index = [...document.querySelectorAll('[data-favorite]')].indexOf(t);
+      refreshExercises();
+      const left = document.querySelectorAll('[data-favorite]');
+      (left[index] || left[index - 1] || $('#savedOnly')).focus({ preventScroll: true });
+    } else t.setAttribute('aria-pressed', on);
+    announce(EX[d.favorite].name + (on ? ' 즐겨찾기에 추가했어요' : ' 즐겨찾기에서 뺐어요'));
+    return;
+  }
   if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
