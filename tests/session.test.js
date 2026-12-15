@@ -489,14 +489,14 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   const used = [...new Set([...app.matchAll(/PoseArt\.(\w+)/g)].map(m => m[1]))];
   ok(used.length > 0 && used.every(k => ['has', 'aspect', 'paint', 'guide', 'free'].includes(k)) && ['has', 'aspect', 'paint', 'free'].every(k => used.includes(k)), 'PoseArt에서 쓰는 것: ' + used.join(' · '));
   // paint에 주는 spec의 키는 약속된 것만, 작은 그림과 큰 그림이 각각 필요한 키를 갖춤
-  const KEYS = ['id', 'lv', 'gender', 'kind', 'marks', 'ghost', 'step', 'bad', 'side', 'dark', 'still']; // still = 멈춘 그림 한 장(줄어든 움직임): 그림 쪽이 덧붙인 키
+  const KEYS = ['id', 'lv', 'gender', 'kind', 'marks', 'ghost', 'step', 'bad', 'side', 'dark', 'still', 'ms', 'compare', 'muscles'];
   const specs = [...app.matchAll(/PoseArt\.paint\(\s*\w+\s*,\s*\{([^}]*)\}/g)].map(m => m[1].split(',').map(x => x.split(':')[0].trim()).filter(Boolean));
   const thumb = specs.filter(k => !k.includes('side')), live = specs.filter(k => k.includes('side'));
   ok(specs.length >= 2 && specs.every(k => k.every(x => KEYS.includes(x)) && ['id', 'lv', 'gender', 'kind', 'dark'].every(x => k.includes(x))), 'paint의 spec 키: ' + specs.map(k => k.join(',')).join(' / '));
   ok(thumb.length >= 1 && live.length >= 1 && live.every(k => k.includes('marks')) && /kind: 'thumb'/.test(app) && /kind: 'live'/.test(app), "작은 그림은 kind 'thumb', 큰 그림은 kind 'live' + marks + side");
   // 그림 쪽이 정한 것에 맞춘 약속: 같은 장 건너뛰기는 그림 쪽에 맡기고(앱이 따로 기억해 건너뛰면 비워진 캔버스가 빈 채로 남는다), 줄어든 움직임의 한 장은 still로,
   // 단계별 보기의 번호 점 그림은 표시(marks)를 끄고 청한다. 앱은 캔버스에 직접 그리거나 지우지 않는다(크기 0으로 메모리를 돌려주는 것만)
-  ok(!/\._k\b/.test(app) && /still: one/.test(app) && /figLive\(el, t, [^;]*, quiet\)/.test(app) && /marks: step == null/.test(app), '큰 그림: 같은 장은 그림 쪽이 가려냄 · 줄어든 움직임은 멈춘 그림 한 장(still) · 번호 점 그림은 표시 없이');
+  ok(!/\._k\b/.test(app) && /still: one/.test(app) && /figLive\(el, t, [^;]*, quiet, still.matches \? 0 : ms\)/.test(app) && /marks: step == null/.test(app), '큰 그림: 같은 장은 그림 쪽이 가려냄 · 줄어든 움직임은 멈춘 그림 한 장(still) · 번호 점 그림은 표시 없이');
   ok(!/getContext\(['"]2d['"]\)/.test(app.split('/* ---------- 캐릭터 그림 ----------')[1].split('/* ---------- 수평계')[0]) && !/clearRect/.test(app) && /figRefresh\(true\)/.test(app), '캐릭터 그림 캔버스는 그림 쪽만 그림(앱은 지우지도 덧그리지도 않음) · 앱으로 돌아오면 다시 그림');
   // 자세 익히기(5.3): 큰 그림은 고른 단계(step)를, 작은 그림은 흔한 실수(bad)를 넘길 수 있고, 익히기 자료는 guide에서 받는다
   ok(live.every(k => k.includes('step')) && thumb.every(k => k.includes('bad')) && used.includes('guide'), '단계별 보기: 큰 그림에 step, 흔한 실수 그림에 bad, 자료는 PoseArt.guide');
@@ -559,7 +559,25 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/renderTop\(\); syncInert\(\); figScan\(\);/.test(fn('function route(')), '화면을 다시 그릴 때마다 syncInert (시트를 닫은 뒤 밑의 앱이 꺼진 채로 남지 않음)');
   ok(/\$\('#sheet'\)\.hidden = true; \$\('#sheetBody'\)\.innerHTML = '';/.test(fn('function startSession(')), '운동을 시작하면 열려 있던 시트(루틴 · 운동 안내)를 닫음');
   ok(/P\.phase = 'work'; P\.left = P\.total = h\.sec; P\.at = 0;/.test(fn('function advance(')), '세트가 시작될 때 그림의 시계를 0으로 (버티기의 들어가는 움직임 · 반복 수가 처음부터)');
-  ok(/figLive\(el, t, quiet \|\| flip \|\| stay \? 0 : Math\.floor\(ms \/ per\), side, null, quiet\)/.test(fn('function animate(')), '번갈아 하는 동작(고관절 와이퍼 · 데드버그 · 한 발 브릿지): 그림에 몇 바퀴째인지(k)를 넘겨 홀수 바퀴에 반대쪽');
+  ok(/figLive\(el, t, quiet \|\| flip \|\| stay \? 0 : Math\.floor\(ms \/ per\), side, null, quiet, still.matches \? 0 : ms\)/.test(fn('function animate(')), '번갈아 하는 동작(고관절 와이퍼 · 데드버그 · 한 발 브릿지): 그림에 몇 바퀴째인지(k)를 넘겨 홀수 바퀴에 반대쪽');
+  {
+    const draws = [], cv = { clientWidth: 192, clientHeight: 150, dataset: { ex: 'bridge', lv: 'normal' },
+      nextElementSibling: { classList: { contains: k => k === 'compare-pose' }, dataset: { bad: '1' } } };
+    const draw = appFn('function figLive(', { figGender: () => 'f', figDark: () => false, highlightMuscles: true,
+      window: { PoseArt: { paint: (c, spec, t, k) => draws.push({ spec, t, k }) } } });
+    draw(cv, 0.423, 7, 1, null, false, 1600);
+    ok(draws.length === 2 && draws[0].spec.muscles && draws[1].spec.compare && draws[1].spec.bad === 1 &&
+      draws.every(d => d.spec.id === 'bridge' && d.spec.side === 1 && d.t === 0.423 && d.k === 7 && d.spec.ms === 1600),
+      '자세 비교에서 바른 자세와 실수는 같은 위치·반복·방향·시계로 움직이고 근육은 바른 자세에서 강조');
+    const rest = appFn('function restBreath(', {}), P = { phase: 'rest', left: 13, total: 17, act: 60 };
+    let updates = 0;
+    const more = appFn('function extendRest(', { P, updTimer() { updates++; }, announce() {} });
+    more();
+    ok(P.left === 23 && P.total === 27 && rest(P.total - P.left) === '내쉬기 3' && rest(7) === '들이쉬기 3' &&
+      P.act === 60 && updates === 1, '휴식 10초 추가는 호흡 순서와 실제 진행 시간을 바꾸지 않는다');
+    P.phase = 'work'; more();
+    ok(P.left === 23 && P.total === 27 && updates === 1, '휴식이 끝난 뒤에는 10초 연장이 운동 시간을 바꾸지 않는다');
+  }
   ok(/artOn\(\) && !artBad\.has\(artKey\(id, lv\)\) && !!window\.PoseArt\.has\(/.test(fn('function artHas(')), '한 번 그리지 못한 운동은 다시 캐릭터 그림으로 청하지 않음 (artHas가 artBad를 봄)');
   ok(/rt = SC\.lvKey\(r\.level\) === lv \? restText\(r\) : ''/.test(code), '난이도 설명 줄: 지금 고른 난이도의 줄에는 추천된 루틴의 휴식을 넣음');
   ok(/const n = work && ex\.tp \? SC\.repsIn\(ex\.id, ex\.lv, cur\(\)\.sec\) : 0;/.test(fn('function animate(')), "몇 번째인지('1/6')는 줄어든 움직임에서도 셈 (템포 칩과 함께)");
@@ -1639,6 +1657,8 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     P.camState = 'on'; P.fbAt = 0; R.C.on = false; R.run(8000);
     ok(off.cs === 10 && off.left === 17 && P.cs === 10 && P.left === 17, `10초 인정 뒤 카메라를 8초 껐다 켜고 가만히 있은 사람: 인정 10초 · 남은 17초 그대로 (검토: 0초 · 35초로 되돌아갔다) → 인정 ${P.cs}초 · 남은 ${P.left}초`); }
   // --- 가로 화면: 빠져나갈 길을 말하며 내린 화면은 세트가 다시 가거나 단계가 바뀌면 되돌린다 ---
+  { const R = rig(), P = R.start(BR); R.els['#play'].scrollTop = 368; R.h.advance(true);
+    ok(P.phase === 'work' && R.els['#play'].scrollTop === 0, '작은 화면에서 바로 시작을 누르려고 아래로 내려도 카메라 세트가 열리면 내 모습이 다시 보인다'); }
   { const R = rig(), P = R.start(BR); R.go(); R.run(31500);
     const out = R.heard().some(t => /완료를 누르거나 카메라를 꺼 주세요/.test(t)), down = R.els['#play'].scrollTop, n = R.calls.filter(c => c === 'scroll:#next').length;
     R.who.moving = true; R.run(1000); R.credit(); R.run(1500);

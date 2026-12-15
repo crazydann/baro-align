@@ -245,7 +245,7 @@ function poseSVG(id, live, lv, bare) {
 //     그림 위에는 아무것도 얹지 않는다: '단계별 보기' 표시는 그림 밖(바로 아래 줄의 오른쪽)에 두고, 그것도 누르면 열린다
 //   익히기 화면('lrn'): 그림 + 템포 표시(보통·하드의 반복 운동만) + 지금 보는 단계의 설명 한 줄(.lnow: 작은 화면에서도 그림과 설명이 함께 보이게.
 //     아래 목록의 같은 줄을 한 번 더 보여 주는 것이라 화면 읽기 프로그램에는 숨긴다). 단계와 설명 목록은 그림 아래에 따로 있다(lrnView)
-const pwrap = (fig, ex, at, ar) => (at === 'lrn' ? `<div class="pwrap" style="--ar:${(+ar).toFixed(3)}">${fig}${ex.lv !== 'easy' && ex.tp ? pcap(ex) : ''}<p class="lnow" aria-hidden="true"></p></div>`
+const pwrap = (fig, ex, at, ar) => (at === 'lrn' ? `<div class="pwrap" style="--ar:${(+ar).toFixed(3)}"><div class="study-stage">${fig}</div>${ex.lv !== 'easy' && ex.tp ? pcap(ex) : ''}<p class="lnow" aria-hidden="true"></p></div>`
   : `<div class="pwrap" style="--ar:${(+ar).toFixed(3)}"><button class="figb" id="figBtn" aria-label="${ex.name} 동작 · 단계별로 보기 (운동은 멈춰요)">${fig}</button><div class="pmeta">${pcap(ex)}<button class="figh" id="figBtn2" tabindex="-1" aria-hidden="true">단계별 보기<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div><p class="pcue">${ex.cues[0]}</p></div>`);
 // 그림 아래 표시: 이지와 버티기 운동은 ① 시작 자세 ② 동작. 가만히 버티는 동작(SC.figStays)은 ② 유지: 운동 중에는 그림이 끝 자세에 머물고 이 칸이 켜져 있다
 // 보통·하드의 반복 운동은 템포를 '올리기 2초 · 멈춤 2초 · 내리기 4초'로 보여 주고 지금 구간을 밝힌다 (1초 미만 구간은 생략)
@@ -330,10 +330,19 @@ function figPaint(cv) {
 // step 단계별 보기에서 고른 단계(그림 쪽 단계 번호: 몸의 그 부위에 번호 점을 찍는다). 고르지 않았으면 null. 번호 점이 화살표·빛에 묻히지 않게 그 장에는 표시(marks)를 끈다
 // one 줄어든 움직임에서 보여 주는 멈춘 그림 한 장인가: 그림 쪽이 화살표를 진하게 두고 반대쪽 끝 자세를 윤곽으로 겹쳐, 한 장으로도 어디서 어디로 움직이는지 보인다
 // 멈춰 있는 구간처럼 같은 장을 되풀이해 청해도 된다(그림 쪽이 그리지 않고 넘긴다). t는 1/1000까지만: 눈에 보이지 않는 차이로 다시 그리지 않게
-function figLive(cv, t, k, side, step = null, one = false) {
+function figLive(cv, t, k, side, step = null, one = false, ms = 0) {
   if (!cv.clientWidth || !cv.clientHeight) return; // 자리가 없는 동안(닫히는 시트 등)에는 청하지 않는다: 그림 쪽이 false를 주어 막대 그림으로 바뀌는 일이 없게
   let ok = false;
-  try { ok = !!window.PoseArt.paint(cv, { id: cv.dataset.ex, lv: cv.dataset.lv, gender: figGender(), kind: 'live', marks: step == null, dark: figDark(cv), side, step, still: one }, Math.round(t * 1000) / 1000, k); } catch (e) {}
+  // 비교 그림도 같은 시계와 같은 좌우·변형을 쓴다. 두 번째 그림 때문에 시계를 두 번 돌리지 않는다.
+  const peer = cv.nextElementSibling, compare = !!peer && peer.classList.contains('compare-pose');
+  const id = cv.dataset.ex, lv = cv.dataset.lv, gender = figGender(), dark = figDark(cv), muscles = highlightMuscles;
+  const pos = Math.round(t * 1000) / 1000;
+  try {
+    ok = !!window.PoseArt.paint(cv, { id, lv, gender, kind: 'live', marks: step == null, dark, side, step, still: one, muscles, ms }, pos, k);
+    if (ok && compare && !window.PoseArt.paint(peer, { id, lv, gender, kind: 'live', marks: false, dark, side, step, bad: +peer.dataset.bad, compare, ms }, pos, k)) {
+      compareMode(cv.closest('.lrn'), false);
+    }
+  } catch (e) { if (compare) compareMode(cv.closest('.lrn'), false); }
   if (!ok) figFail(cv);
 }
 // 작은 그림을 언제 그릴지: 지금 화면에 보이는 것은 바로(한 박자 비어 보이지 않게), 곧 보일 것(가장자리에서 240px 안)은 다음 프레임부터 한 장씩, 나머지는 보이려 할 때.
@@ -450,7 +459,7 @@ function animate(ts) {
     // 새 동작의 준비 시간에는 그 준비의 시계(P.pat: 절반 속도, 시작 자세부터). 그 밖에는 화면의 시계 그대로
     const slow = L ? !!L.dataset.slow : prep; // 절반 속도로 움직이는 중인가
     // 운동 중의 반복 운동: 부르는 마지막 반복이 끝난 뒤의 자투리(P.cue.fin 뒤)에는 그림이 그 자리(시작 자세)에 머문다 — 소리가 "여기까지"라고 했는데 그림이 한 번 더 가기 시작하지 않게
-    const ms = work ? (P.camMode && SC.figStays(ex.id, ex.lv) ? Math.max(P.at, P.in || 0) : Math.min(P.at, P.cue ? P.cue.fin : Infinity)) : L ? (quiet ? 0 : (L._ms = (L._ms || 0) + dt * (slow ? 0.5 : 1))) : prep ? P.pat || 0 : ts;
+    const ms = work ? (P.camMode && SC.figStays(ex.id, ex.lv) ? Math.max(P.at, P.in || 0) : Math.min(P.at, P.cue ? P.cue.fin : Infinity)) : L ? (quiet ? 0 : (L._ms = (L._ms || 0) + (L.dataset.frozen ? 0 : dt * (slow ? 0.5 : 1)))) : prep ? P.pat || 0 : ts;
     if (once && ms >= per) { lrnSet(L, L.querySelector('.lsteps [data-t]')); continue; } // 한 바퀴를 다 보여 줬다: 첫 단계(시작 자세)에서 멈춘다
     // 가만히 버티는 동작의 운동 중(stay): 시작 → 끝으로 한 번만 가고(held = 끝 자세에 닿았다) 그 자세에 머문다
     const stay = work && SC.figStays(ex.id, ex.lv), held = stay && SC.holdAt(ms, tp);
@@ -479,7 +488,7 @@ function animate(ts) {
     }
     // 캐릭터 그림: 같은 위치 t로 한 장. k = 안내 그림이 몇 바퀴째인지 (번갈아 하는 동작은 그림 쪽이 홀수 바퀴에 반대쪽을 보여 준다)
     // 같은 장이면 다시 그리지 않는다(figLive가 가려낸다 · 막대 그림은 data-ft)
-    if (art) { figLive(el, t, quiet || flip || stay ? 0 : Math.floor(ms / per), side, null, quiet); continue; }
+    if (art) { figLive(el, t, quiet || flip || stay ? 0 : Math.floor(ms / per), side, null, quiet, still.matches ? 0 : ms); continue; }
     const ft = t.toFixed(3);
     if (el.dataset.ft !== ft) { el.dataset.ft = ft; figSvg(el, ex, t); }
   }
@@ -1129,15 +1138,43 @@ function guideOf(id, lv) {
   return { steps: o.steps, own: o.own, bad: o.bad.map(x => ({ i: x.i, text: esc(x.text), fix: esc(x.fix) })) };
 }
 let lrnSlow = false; // '천천히': 화면을 넘겨도 고른 그대로 (저장하지는 않는다). 새 동작을 익히러 들어올 때는 켜 둔다
+let highlightMuscles = false; // 익히기·운동 화면에 함께 적용하고 앱을 닫을 때 초기화
+function compareMode(L, on, which = 0) {
+  const stage = L.querySelector('.study-stage'), row = L.querySelector('.comparison');
+  const old = stage.querySelector('.compare-pose');
+  if (old) { old.width = old.height = 0; old.remove(); }
+  const b = guideOf(L.dataset.ex, L.dataset.lv).bad[which];
+  on = !!(on && b && stage.querySelector('canvas.live'));
+  L.querySelector('[data-compare]').setAttribute('aria-pressed', on);
+  for (const button of L.querySelectorAll('[data-example]')) button.setAttribute('aria-pressed', on && +button.dataset.example === which);
+  L.classList.toggle('comparing', on);
+  row.hidden = !on;
+  if (!on) return;
+  stage.insertAdjacentHTML('beforeend', `<canvas class="compare-pose" data-bad="${b.i}" role="img" aria-label="흔한 실수 · ${b.text}"></canvas>`);
+  row.querySelector('p').innerHTML = `<b>${b.text}</b> · ${b.fix}`;
+  animKick();
+}
 // side: 운동 중 좌우 운동의 두 번째 쪽에서 열었으면 1 (캐릭터 그림을 그쪽으로 뒤집어 보여 준다)
 // 줄어든 움직임(기기 설정)에서는 그림이 저절로 움직이지 않는다: 첫 단계(시작 자세)를 골라 둔 채로 열고, '한 번 움직여 보기'를 누르면 한 바퀴만 보여 준다
 function lrnView(id, lv, side) {
   const ex = SC.exAt(id, lv), g = guideOf(id, lv), calm = still.matches && g.steps.length > 0, s0 = g.steps[0];
   const chip = (x, i) => { const nm = SC.stepName(g.steps, i); return `<button ${rad(calm && !i)} data-lstep="${i}" data-t="${x.t}" data-cue="${x.cue}"${g.own ? ` data-dot="${x.i}"` : ''}${nm ? '' : ` aria-label="${i + 1}단계"`}><i>${i + 1}</i>${nm}</button>`; };
   return `<div class="lrn" data-ex="${id}" data-lv="${ex.lv}"${lrnSlow ? ' data-slow="1"' : ''}${side ? ' data-side="1"' : ''}${calm ? ` data-step="0" data-t="${s0.t}"${g.own ? ` data-dot="${s0.i}"` : ''}` : ''}>
-    <div class="pv">${poseFig(id, 'lrn', lv)}</div>
+    <div class="pv">
+      <div class="compare-labels"><b>바른 자세</b><b>흔한 실수</b></div>
+      ${poseFig(id, 'lrn', lv)}
+      ${g.bad.length ? `<div class="comparison" hidden>
+        ${g.bad.length > 1 ? g.bad.map((b, i) => `<button data-example="${i}" aria-pressed="false">실수 ${i + 1}</button>`).join('') : ''}
+        <p role="status"></p></div>` : ''}
+    </div>
     <div class="seg lsteps" style="--n:${g.steps.length}" role="radiogroup" aria-label="단계별 보기">${g.steps.map(chip).join('')}<button ${rad(!calm)} data-lstep="go">${still.matches ? '한 번 움직여 보기' : '움직여 보기'}</button></div>
     <button class="lslow" role="switch" data-lslow aria-checked="${lrnSlow}" aria-label="천천히 보기 (절반 속도)"><small>${still.matches ? '단계를 눌러 자세를 봐요' : '단계를 누르면 그 자세에서 멈춰요'}</small><span>천천히</span><i class="sw" aria-hidden="true"></i></button>
+    <div class="learn-tools">
+      <button data-freeze>${calm ? '재생' : '정지'}</button>
+      ${g.bad.length ? '<button data-compare aria-pressed="false">자세 비교</button>' : ''}
+      ${artHas(id, lv) ? `<button data-muscles aria-pressed="${highlightMuscles}">근육 강조</button>` : ''}
+    </div>
+    <p class="muscle-label"${highlightMuscles ? '' : ' hidden'}>자극 부위 · ${topRegions(ex.mus).join(' · ')}</p>
     <ol class="lcues">${ex.cues.map(x => (x === ex.cue ? `<li class="lvc"><span>${lvTag(ex.lv)}${x}</span></li>` : `<li>${x}</li>`)).join('')}</ol>
     ${g.bad.length ? `<div class="lbad"><h3>이러면 안 돼요</h3>${g.bad.map(b => `<div class="lbi"><canvas class="pose pfig" data-ex="${id}" data-lv="${ex.lv}" data-bad="${b.i}" width="200" height="130" role="img" aria-label="잘못된 자세: ${b.text}"></canvas><p><b>${b.text}</b><span>${b.fix}</span></p></div>`).join('')}</div>` : ''}
   </div>`;
@@ -1158,6 +1195,8 @@ function lrnMark(L, sg) {
 // 단계(b = 그 칩, 없으면 '움직여 보기')를 고른 상태로 바꾼다: 고른 칸 표시와 그림이 멈출 자리
 function lrnSet(L, b) {
   const on = b || L.querySelector('[data-lstep="go"]');
+  delete L.dataset.frozen;
+  L.querySelector('[data-freeze]').textContent = b ? '재생' : '정지';
   delete L.dataset.once;
   if (!b) { delete L.dataset.step; delete L.dataset.t; delete L.dataset.dot; L._ms = 0; if (still.matches) L.dataset.once = 1; } // 줄어든 움직임: 직접 누른 것이니 한 바퀴만 보여 준다
   else { L.dataset.step = b.dataset.lstep; L.dataset.t = b.dataset.t; if (b.dataset.dot != null) L.dataset.dot = b.dataset.dot; else delete L.dataset.dot; }
@@ -1905,6 +1944,8 @@ function advance(btn) {
     P.phase = 'work'; P.left = P.total = h.sec; P.at = 0; P.in = 0; P.seg = { vt: camTot().vt, reps: camTot().reps }; P.cs = P.cr = P.credSeen = 0; P.dry = 0; P.u0 = { at: 0, left: h.sec, cs: 0 }; P.ld = false;
     const g = gateNow(); P.gk = g.kind; P.hold = g.kind === 'time' && !g.go; P.holdAt = Date.now(); P.held = false; // 카메라가 이끄는 시간 세트: 인정이 시작될 때까지 세트 시계는 0에 서 있다
     beep(1040, 0.2); buzz([60, 40, 60]);
+    // 작은 화면에서는 '바로 시작'을 누르려고 아래로 내리기도 한다. 세트가 열리면 내 모습을 다시 보여 준다.
+    if (P.camMode && !P.paused) $('#play').scrollTop = 0;
     cueOpen(btn ? 0 : 4000);
   }
   else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
@@ -2118,7 +2159,10 @@ function buildPlay() {
         <div id="pPose"></div>
       </div>
       <div class="timer" id="pTimer"><div class="ring" id="ring"><svg viewBox="0 0 112 112"><circle class="bgc" cx="56" cy="56" r="48"/><circle class="fg" cx="56" cy="56" r="48" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="0"/></svg><b id="pLeft"></b></div><div class="bignum" id="pBig" hidden></div>
-        <div class="phase"><span class="chipv" id="pView"></span><div class="tempo" id="pTempo2" aria-hidden="true" hidden></div><b id="pPhase" aria-live="polite"></b><span id="pReps"></span></div></div>
+        <div class="phase"><span class="chipv" id="pView"></span><div class="tempo" id="pTempo2" aria-hidden="true" hidden></div><b id="pPhase" aria-live="polite"></b><span id="pReps"></span>
+          <span id="pSoon" hidden></span>
+          <div class="rest-guide" hidden><span id="restBreath"></span><button id="restMore" aria-label="휴식 10초 추가">+10초</button></div>
+        </div></div>
       <div class="ctrl"><button id="skip" aria-label="건너뛰기"><svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM16 5h3v14h-3z"/></svg><span class="lb">건너뛰기</span></button><button class="main" id="pause"></button><button id="next"></button></div>
       </div>
       <div class="nextup" id="pNext"></div>
@@ -2152,6 +2196,10 @@ function updPlay() {
   $('#pView').hidden = !P.camMode;
   if (P.camMode) $('#pView').innerHTML = `${camGuide(h.id)}<span><b>${VIEWS[ex.view]}</b><small>${camText(h.id)}</small></span>`;
   setTxt($('#pPhase'), phaseTxt());
+  const onBreak = P.phase === 'rest';
+  $('#pTimer').classList.toggle('resting', onBreak);
+  $('.rest-guide').hidden = onBreak === false;
+  $('#pReps').hidden = onBreak;
   $('#ring').classList.toggle('prep', P.phase !== 'work');
   $('#pStage').classList.toggle('inwork', P.phase === 'work' || P.phase === 'rest'); // 폰 배치 안내는 준비 때만
   // 원형 버튼: 아이콘 + 아래 글자
@@ -2163,12 +2211,24 @@ function updPlay() {
   if (P.cam) P.cam.setActive(P.phase === 'work' && !P.paused);
   updTimer(); updNext(); renderCam(); renderFb();
 }
+// 휴식 연장으로 들숨·날숨의 순서가 바뀌지 않도록 흘러간 시간으로 센다.
+function restBreath(elapsed) {
+  const at = elapsed % 7;
+  return at < 3 ? '들이쉬기 ' + (3 - at) : '내쉬기 ' + (7 - at);
+}
+function extendRest() {
+  if (!P || P.phase !== 'rest') return;
+  P.left += 10; P.total += 10;
+  updTimer(); announce(`휴식 10초 추가 · ${P.left}초 남았어요`);
+}
 // 남은 시간 원. 카메라가 이끄는 반복 세트는 시간이 아니라 인정된 횟수/목표를 보여 주고(큰 숫자와 같은 값), 원은 남은 횟수만큼 남는다
 function updTimer() {
   if (!P || !$('#ring')) return;
+  if (P.phase === 'rest') setTxt($('#restBreath'), P.paused ? '숨 고르기' : P.left <= 3 ? '곧 시작' : restBreath(P.total - P.left));
   const n = P.phase === 'work' && P.gk === 'reps' ? repGoal() : 0, r = Math.min(n, P.cr);
   setTxt($('#pLeft'), n ? `${r}/${n}` : String(P.left));
   $('#ring').classList.toggle('rp', !!n);
+  $('#ring').classList.toggle('long', !n && P.left >= 100);
   updBig();
   $('#ring .fg').style.strokeDashoffset = (RING * (1 - (n ? (n - r) / n : P.left / P.total))).toFixed(1);
 }
@@ -2178,7 +2238,10 @@ function updNext() {
   const el = $('#pNext'); if (!el || !P) return;
   const n = nextStep(), h = cur(), soon = P.hinted || P.phase === 'rest';
   el.classList.toggle('soon', soon);
-  if (P.phase === 'rest') { el.innerHTML = `<div><small>다음 세트 ${P.set}/${h.sets}</small><b>${xName(h.id, P.lv)}</b><span>숨 고르기</span></div>`; figScan(); return; }
+  const preview = $('#pSoon');
+  preview.hidden = !(P.hinted && n && P.phase === 'work');
+  if (!preview.hidden) preview.textContent = '다음 · ' + SC.stripName(n.id, P.lv);
+  if (P.phase === 'rest') { el.innerHTML = `${poseFig(h.id, false, P.lv)}<div><small>다음 세트 ${P.set}/${h.sets}</small><b>${xName(h.id, P.lv)}</b><span>${SC.repText(h.id, P.lv, h.sec)}</span></div>`; figScan(); return; }
   el.innerHTML = n ? `${poseFig(n.id, false, P.lv)}<div><small>${soon ? '곧 시작 · 미리 준비하세요' : '다음 운동'}${P.fresh[n.id] ? ' · 새 동작' : ''}</small><b>${xName(n.id, P.lv)}</b><span>${P.camMode ? VIEWS[EX[n.id].view] + ' · ' : ''}${nbsp(SC.qtyMain(n, P.lv))}</span></div>` : `<div><small>마지막 운동</small><b>끝나면 오늘 결과가 나와요</b></div>`;
   figScan();
 }
@@ -2561,6 +2624,27 @@ function rateAfter(t) {
   const adj = SC.adjustText(seenAdj().map(([id, a, b]) => [xName(id, e.lv), a, b]));
   $('#play .adj').textContent = adj.replace(/한 세트를/g, '한\u00a0세트를');
 }
+// 기록·보상 계산이 끝난 뒤 화면에 보이는 숫자만 움직인다. 읽어 주는 값은 처음부터 최종 값이다.
+function resultCount(n, clock = false) {
+  const label = clock ? mmss(n) : String(n);
+  return `<span class="sr">${label}</span><span aria-hidden="true" data-tally="${n}"${clock ? ' data-clock' : ''}>${label}</span>`;
+}
+function celebrateResult(view) {
+  const cv = view.querySelector('.result-avatar');
+  try { cv.hidden = !window.GolfArt.paintAvatar(cv, figGender(), true); } catch (e) { cv.hidden = true; }
+  if (still.matches) return;
+  const numbers = [...view.querySelectorAll('[data-tally]')], start = performance.now();
+  function display(ts) {
+    if (!view.isConnected) return;
+    const p = still.matches ? 1 : Math.min(1, Math.max(0, ts - start) / 650);
+    for (const el of numbers) {
+      const n = Math.round(+el.dataset.tally * (1 - (1 - p) ** 3));
+      setTxt(el, 'clock' in el.dataset ? mmss(n) : String(n));
+    }
+    if (p < 1) requestAnimationFrame(display);
+  }
+  display(start);
+}
 // v7.2: 첫 화면에 운동 시간 · 완료 · 연속(카메라 모드면 카메라 인정) · 바로 투어 두 줄 · 홈으로가 다 들어온다. 나머지는 그 아래 접힌 '오늘 운동 자세히'에.
 //   셋째 칸은 연속이 이틀부터일 때만 '5일 / 연속'이고, 그 아래면 '1/3일 / 이번 주'(v7.4, streakOr)
 //   투어 카드 두 줄: 받은 것 / 어느 목적의 운동이 어느 능력치가 됐는지(v6.1의 약속) + 라운드 하러 가기. 운동 점수와 난이도 배율은 투어 안에서 본다
@@ -2568,7 +2652,7 @@ function rateAfter(t) {
 function renderResult() {
   const { e, f, balls, coins, ups } = P.result;
   const done = e.holes.filter(h => h.d < 2).length, reps = sum(e.holes.map(h => h.reps || 0));
-  const got = [balls ? `공 ${balls}개` : '', coins ? `코인 ${coins}개` : ''].filter(Boolean).join(' · ');
+  const got = [balls ? `공 ${resultCount(balls)}개` : '', coins ? `코인 ${resultCount(coins)}개` : ''].filter(Boolean).join(' · ');
   const G = SC.goalSec(e), gt = sum(Object.values(G)) || 1, lv = SC.lvKey(e.lv);
   // 둘째 줄: 오른 능력치마다 '목적 → 능력치 +N'. 오른 것이 없거나 하나면 뒤에 '라운드 하러 가기'(오른 것이 없으면 그 앞에 지금 가진 공: 테스트 모드의 ∞는 적지 않는다)
   const upTxt = ups.map(u => `${GOALS[STAT_FROM[u.k]]} → ${STAT_NAME[u.k]} +${u.to - u.from}`);
@@ -2578,10 +2662,12 @@ function renderResult() {
   const form = [f != null ? `자세 점수 ${f}점` : '', reps ? `${e.cam ? '인정된 반복' : '자동으로 센 반복'} ${reps}회` : ''].filter(Boolean).join(' · ');
   const [sv, row] = streakOr();
   $('#play').innerHTML = `<div class="in res">
-    <h1 style="margin-top:20px">오늘 운동 끝</h1>
-    <p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[lv].name} · ${e.date.replace(/-/g, '.')}</p>
+    <div class="result-hero">
+      <div><h1>오늘 운동 끝</h1><p class="dim">${minLabel(e.min)} 루틴 · ${LEVELS[lv].name} · ${e.date.replace(/-/g, '.')}</p></div>
+      <div class="result-seal" aria-hidden="true"><canvas class="result-avatar" width="192" height="192"></canvas><i>✓</i></div>
+    </div>
     ${P.result.saved === false ? '<p class="savebad" role="alert">이 운동을 저장하지 못했어요 · 저장 공간을 확인하고, 기록 탭에서 백업을 내보내 주세요</p>' : ''}
-    <div class="tiles${e.cam ? ' t4' : ''}"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div><div><b>${sv}</b>${row ? '연속' : '이번 주'}</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}</div>
+    <div class="tiles${e.cam ? ' t4' : ''}"><div><b>${resultCount(e.dur, true)}</b>운동 시간</div><div><b>${resultCount(done)}/${e.holes.length}</b>완료</div><div><b>${sv}</b>${row ? '연속' : '이번 주'}</div>${e.cam ? `<div class="vr"><b>${resultCount(Math.round(e.vr * 100))}%</b>카메라 인정</div>` : ''}</div>
     ${got || ups.length ? `<button class="golfcta" data-golf><span><b><span class="sr">바로 투어 · </span>${got ? got + ' 받음' : '능력치가 올랐어요'}</b><em>${tour}</em></span><i aria-hidden="true">⛳</i></button>` : ''}
     <p class="dim adj">${adj.replace(/한 세트를/g, '한&nbsp;세트를')}</p>
     ${checkDue() ? `<div class="nextplan"><div><small>정렬 지수</small><b>이번 주 체크가 아직이에요</b></div><button class="btn" data-check>1분 체크</button></div>` : ''}
@@ -2594,6 +2680,8 @@ function renderResult() {
       <div class="bm dark">${bodyMap(e.load)}<div><p class="lead">${topRegions(e.load, 4).join(' · ') || '–'}</p>${form ? `<p class="dim">${form}</p>` : ''}</div></div>
       ${P.result.learned > 0 ? `<p class="dim lrnr">새 동작 ${P.result.fresh}개를 익히느라 준비가 ${SC.durText(P.result.learned)} 길었어요 · 운동 시간에 들어 있어요</p>` : ''}
     </details></div>`;
+  $('#play').scrollTop = 0;
+  celebrateResult($('#play .res'));
 }
 
 function postureCard(e) {
@@ -2655,7 +2743,32 @@ document.addEventListener('click', async e => {
     if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
     announce(`${MODES[S.mode].name} · ${MODES[S.mode].desc}`); return;
   }
+  // 작은 화면에서 조작 버튼을 누르느라 그림이 위로 밀렸다면 현재 자세도 함께 보이게 한다.
+  if (d.lstep || 'muscles' in d || 'freeze' in d || 'lslow' in d || 'example' in d) {
+    const pv = t.closest('.lrn')?.querySelector('.pv');
+    if (pv) pv.scrollIntoView({ block: 'nearest' });
+  }
   if (d.lstep) { lrnPick(t); return; }
+  if ('freeze' in d) {
+    const L = t.closest('.lrn');
+    if (L.dataset.step) lrnSet(L, null);
+    else if (L.dataset.frozen) { delete L.dataset.frozen; t.textContent = '정지'; }
+    else { L.dataset.frozen = '1'; t.textContent = '재생'; }
+    animKick(); return;
+  }
+  if ('compare' in d || 'example' in d) {
+    const L = t.closest('.lrn');
+    compareMode(L, 'example' in d || !L.classList.contains('comparing'), +d.example || 0);
+    // 비교를 켜면 그림 아래에 실수 설명이 생긴다. 작은 화면에서도 두 그림과 조작 버튼을 함께 볼 수 있게 한다.
+    if ('compare' in d) L.querySelector('.pv').scrollIntoView({ block: 'start' });
+    return;
+  }
+  if ('muscles' in d) {
+    highlightMuscles = !highlightMuscles;
+    t.setAttribute('aria-pressed', highlightMuscles);
+    t.closest('.lrn').querySelector('.muscle-label').hidden = !highlightMuscles;
+    animKick(); return;
+  }
   if ('lslow' in d) { // 천천히: 절반 속도. 다음에 여는 익히기 화면에도 그대로 (줄 어디를 눌러도 바뀐다)
     lrnSlow = !lrnSlow; t.setAttribute('aria-checked', lrnSlow);
     const L = t.closest('.lrn'); if (L) { if (lrnSlow) L.dataset.slow = 1; else delete L.dataset.slow; }
@@ -2757,6 +2870,7 @@ document.addEventListener('click', async e => {
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': togglePause(); break;
+    case 'restMore': extendRest(); break;
     case 'figBtn': case 'figBtn2': playLearn(); break;
     case 'skip': if (P.phase === 'work') P.vdone += setCred(); P.phase = 'rate'; P.cres = null; rate(2, true); break; // 하던 세트에서 인정된 것까지 더해 둔다 (rate가 건너뛴 운동의 기록에 남긴다)
     case 'next': case 'bigGo': tickPart(); P.left = 0; advance(true); retick(); break; // 누른 때부터 1초씩: 세트의 첫 1초가 짧아지지 않고, 세트 시계와 남은 시간이 나란히 간다

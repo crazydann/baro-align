@@ -392,7 +392,8 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 /* 운동 화면 */
 .play{background:#0b0c0f;--fig:#f1f2f4;--fig2:#5d6470}
 .play .in{padding:12px 20px 28px}
-.prog i{height:4px;border-radius:2px;background:#ffffff1c}.prog i.d{background:#ffffff80}.prog i.c{background:var(--vial)}
+.prog i{height:6px;border-radius:4px;background:#ffffff24}.prog i.d{background:#ffffffa3}.prog i.c{background:var(--vial);box-shadow:0 0 8px #c9f05544}
+#pCount{color:#f1f5ff;font-weight:800;font-variant-numeric:tabular-nums}
 .phead{text-align:center}
 .phead small{color:var(--vial);letter-spacing:.02em}
 .phead h1{font-size:26px;font-weight:800}
@@ -407,7 +408,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .ctrl button svg{width:22px;height:22px;fill:currentColor}
 .ctrl .main{width:84px;height:84px;background:var(--vial);color:#111318;font-size:13px}
 .ctrl .main svg{width:30px;height:30px}
-.ctrl .lb{position:absolute;top:calc(100% + 6px);white-space:nowrap;font-size:12px;color:#9aa1ad;font-weight:600}
+.ctrl .lb{position:absolute;top:calc(100% + 6px);white-space:nowrap;font-size:13px;color:#c3cbdb;font-weight:600}
 .nextup{background:#ffffff0d;border-radius:18px}
 .cues li{border-top:1px solid #ffffff12}
 .rgrid button{background:#ffffff0d;border-radius:20px}
@@ -530,7 +531,7 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
    (헤드리스 크롬에서 잰 값: .5em은 폭 390px에서 5px, .6em은 393px에서도 28px까지 · 375px 아래는 .46em부터 20px쯤) */
 @media (min-width:390px){#pBig b i{font-size:.48em}}
 #pBig.ok b{color:var(--vial)}
-#pBig.no b{color:#8f97a6}
+#pBig.no b{color:#c0c8d9}
 #pBig.rej{animation:rejshake .5s}
 @keyframes rejshake{0%{background:#ef5b3af2}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{background:#ffffff14}}
 @media (prefers-reduced-motion:reduce){#pBig.rej{animation:rejflash .5s}@keyframes rejflash{0%{background:#ef5b3af2}100%{background:#ffffff14}}}
@@ -650,6 +651,26 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .shd .mix{margin-top:4px}
 .shd>:last-child{margin-bottom:12px}
 /* 결과: 첫 화면에 타일 · 바로 투어 두 줄 · 홈으로. 나머지는 접힌 '오늘 운동 자세히' */
+.result-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 2px}
+.result-hero h1{font-size:clamp(25px,7.4vw,32px);letter-spacing:-.045em;line-height:1.2}
+.result-hero .dim{font-size:14px;line-height:1.45}
+.result-seal{position:relative;flex:none;width:80px;height:80px;border-radius:50%;background:radial-gradient(circle at 50% 34%,#f1ffb9,var(--vial));box-shadow:0 0 0 5px #cdf24a18,0 0 36px #cdf24a22}
+.result-avatar{width:100%;height:100%;border-radius:50%}
+.result-seal i{position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:28px;height:28px;border:3px solid #0b0c0f;border-radius:50%;color:#111318;background:var(--vial);font-style:normal;font-size:17px;font-weight:900}
+.result-avatar[hidden]+i{inset:0;width:100%;height:100%;font-size:36px}
+.res .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.res .tiles b{font-size:clamp(20px,5.8vw,26px);line-height:1.4;font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.res .tiles div{text-align:center;padding:10px 4px}
+.res .tiles.t4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.res .tiles.t4 b{font-size:clamp(17px,4.7vw,22px)}
+.res #home{width:100%;border-radius:18px;height:56px;min-height:56px;font-size:17px;font-weight:800}
+@media (max-width:349px){.result-seal{width:62px;height:62px}.res .tiles.t4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:no-preference){
+  .result-seal{animation:arrive .56s cubic-bezier(.2,.85,.28,1.32)}
+  .res .golfcta{animation:reward .8s ease-out}
+  @keyframes arrive{from{opacity:0;transform:translateY(12px) rotate(-10deg)}to{opacity:1;transform:translateY(0) rotate(0)}}
+  @keyframes reward{0%,100%{box-shadow:0 0 0 0 #cdf24a00}45%{box-shadow:0 0 0 6px #cdf24a33}}
+}
 .tiles.t4{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .tiles.t4 div{padding:10px 8px;font-size:12px}
 .tiles.t4 b{font-size:19px}
@@ -773,8 +794,23 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 /* 단계별 보기: 그림 → 단계 ①②③ · 움직여 보기 → 천천히 → 설명 줄 → 이러면 안 돼요 */
 .lrn{margin-top:12px;clear:both}
 .sheet .lrn .pv{margin:0 0 10px;padding:6px 10px}
+.compare-labels{display:none}
+.comparing .compare-labels,.comparing .study-stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.compare-labels b{justify-self:center;color:var(--ink);font-size:14px;line-height:2}
+.compare-labels b:first-child::before{content:"✓";margin-right:5px;color:var(--blue)}
+.compare-labels b:last-child::before{content:"✕";margin-right:5px;color:var(--hot)}
+.lrn.comparing .study-stage>canvas{display:block;width:100%;height:auto;aspect-ratio:1.08;border-radius:12px}
+.comparison p{width:100%;line-height:1.45;font-size:15px;word-break:keep-all;padding:6px 0 4px}
+.comparison p b{color:var(--ink)}
+.learn-tools,.comparison{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+.learn-tools button,.comparison button{flex:1;min-height:44px;background:var(--card);font-weight:700;font-size:14px;border-radius:12px;white-space:nowrap}
+.comparison button{background:var(--surface);margin-top:4px}
+.learn-tools button[aria-pressed=true],.comparison button[aria-pressed=true]{color:#111318;background:var(--vial)}
+.muscle-label{margin:6px 0 0;padding:8px;background:var(--surface);text-align:center;font-size:14px;line-height:1.4;border-radius:10px;font-weight:700}
+.lrn .lslow{margin-top:0}
 .seg.lsteps{grid-template-columns:repeat(var(--n,3),minmax(0,1fr)) minmax(0,1.5fr)}
 .seg.lsteps button{font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 2px;white-space:nowrap}
+@media (max-width:349px){.seg.lsteps [data-lstep=go]{font-size:13px;white-space:normal;word-break:keep-all}}
 .lsteps i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);color:var(--ink);font-style:normal;font-size:12px;font-weight:800;transition:background .2s,box-shadow .2s}
 .lsteps .on i{background:var(--vial);color:#1a2600}
 .lsteps .now i{box-shadow:0 0 0 2.5px var(--vial)} /* 움직이는 동안: 지금 지나는 단계 */
@@ -869,7 +905,26 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .ring b{font-size:calc(var(--ring)*.38)}
 .phase{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left}
 .phase b{line-height:1.3}
-.phase #pReps{font-size:14px;line-height:1.4}
+.phase #pReps{font-size:14px;line-height:1.4;color:#c8d2e5}
+.phase #pSoon{font-size:15px;line-height:1.35;font-weight:700;color:var(--vial)}
+.phase:has(#pSoon:not([hidden])) #pReps{display:none}
+.rest-guide{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+#restBreath{font-variant-numeric:tabular-nums;color:#96e4ec;font-weight:800;font-size:16px}
+#restMore{min-width:60px;min-height:44px;font-size:16px;color:#ddfcff;background:#71d6f41f;border:1px solid #71d6f46b;border-radius:14px;font-weight:800}
+.timer.resting .ring .fg{stroke:#96e4ec}
+.timer.resting #pBig b{color:#96e4ec}
+.play .nextup b{font-size:17px;line-height:1.35;margin:2px 0}
+.play .nextup .pose{width:clamp(74px,23vw,112px);border-radius:12px}
+.play .ring:not(.rp) b{font-size:calc(var(--ring)*.43)}
+.play .ring.long b{font-size:calc(var(--ring)*.33)}
+.play .phase #pPhase{font-size:clamp(18px,5vw,23px);letter-spacing:-.03em;word-break:keep-all}
+@media (min-height:732px) and (min-width:375px){
+  .fold:not(.oncam) .pcue{font-size:18px}
+  .fold:not(.oncam) .phase #pReps{font-size:16px}
+  .fold.oncam .fbz .fb{font-size:18px}
+  .fold .phead h1{font-size:clamp(24px,6.5vw,30px)}
+}
+@media (prefers-reduced-motion:reduce){#pBig b.wait{animation:none}}
 .phase .tempo{margin-bottom:4px}
 .phase .tempo b{color:inherit;line-height:1.1} /* 라임 칩 위의 글자는 칩의 짙은 색 그대로 (.phase b의 흰색을 물려받지 않게) */
 .tempo b:only-child,.phase .tempo b:only-child{line-height:1.4} /* 수 없이 글자만 있는 칩("여기까지"): 수가 있을 때와 같은 높이로 (칩이 바뀔 때 아래 줄이 들썩이지 않게) */
@@ -964,7 +1019,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .fold.cm{max-height:none}
   .fold.cm>.stage{flex:none}
   .fold.cm>.stage:not(.camon) .figb{flex:none;height:min(calc(var(--pw)/var(--ar,1.54)),56vh)}
-  /* 카메라가 인식하는 동안에는 이 높이에서도 가둔다(v7.1): 줄어드는 것이 내 모습이라 다 들어온다. 둥근 버튼이 테두리 바로 위에 오게(버튼 밑 글자는 화면 아래로 넘어간다: 지금까지와 같다) */
+  /* 버튼 글자까지 테두리 위에 들어오게 아이콘 아래, 버튼 안에 함께 둔다. */
   .fold.cm.oncam{--top:44px;max-height:calc(100vh - var(--top))}
   .fold.cm.oncam>.stage{flex:0 1 auto}
   @supports (height:1dvh){.fold.cm.oncam{max-height:calc(100dvh - var(--top))}}
@@ -977,6 +1032,16 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .fold.cm .stage.camon:not(.lrn) .figb canvas.pose.live{height:40px}.fold.cm .stage.camon:not(.lrn) .figb svg.pose.live{width:66px;max-height:40px}
   .fold.cm .stage.camon:not(.lrn)~.timer{margin-top:4px}
   .fold.cm.oncam .ctrl{margin-top:8px}.fold.cm.oncam .ctrl .main{width:64px;height:64px}
+  .fold.cm .ctrl .lb{position:static;color:inherit;line-height:1.2}
+  .fold.cm .ctrl .main svg{width:24px;height:24px}
+  .fold.cm .ctrl button{border-radius:20px}
+  .fold.cm.lcam>.stage.lrn{grid-template-rows:clamp(96px,19vh,112px) auto auto auto}
+  .fold.cm.lcam .ctrl{margin-top:6px}
+  .fold.cm.lcam .ctrl .main{width:64px;height:64px}
+  .fold.cm.lcam .timer{position:relative;margin-top:4px}
+  .fold.cm.lcam .chipv{position:absolute;bottom:calc(100% + 4px);left:0;right:98px;margin:0}
+  .fold.cm.lcam .chipv small{display:none}
+  .fold.cm.lcam .phase #pReps{display:none}
 }
 /* 아주 낮은 화면(가로로 돌린 폰 등)은 카메라가 인식하는 동안에도 가둘 수 없다: 차례로 쌓고, 내 모습은 버튼 줄이 지금까지보다 아래로 밀리지 않는 높이로 */
 @media (max-height:547px),(max-width:374px) and (max-height:559px){
