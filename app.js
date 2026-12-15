@@ -3,11 +3,12 @@ const SC = window.SC, Coach = window.Coach;
 const { EX, GOALS, MINUTES, VIEWS, REGIONS, T, LEVELS, MODES } = SC;
 const { fresh, planSec, makeEntry, okGender, okLevel, okMode } = SC; // 기록의 모양(만들기·옮기기·점검)은 session.js
 const $ = s => document.querySelector(s);
-const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
-const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v8.7): 기록 탭 맨 아래 맺음말에 '바로 v8.7 (33)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+let KEY = 'baro.v1';
+const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
+let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
+// 지금 어느 판인지(v8.8): 기록 탭 맨 아래 맺음말에 '바로 v8.8 (34)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.7', sw: 33 };
+const VER = { name: 'v8.8', sw: 34 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -71,7 +72,7 @@ const stash = raw => { try { localStorage.setItem(LOST_KEY, raw); } catch (e) {}
 const hasLost = () => { try { return localStorage.getItem(LOST_KEY) != null; } catch (e) { return false; } };
 function load() {
   try {
-    if (!localStorage.getItem(KEY) && localStorage.getItem(OLD_KEY)) { localStorage.setItem(KEY, localStorage.getItem(OLD_KEY)); localStorage.removeItem(OLD_KEY); }
+    if (KEY === 'baro.v1' && !localStorage.getItem(KEY) && localStorage.getItem(OLD_KEY)) { localStorage.setItem(KEY, localStorage.getItem(OLD_KEY)); localStorage.removeItem(OLD_KEY); }
   } catch (e) {}
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) {}
@@ -1616,6 +1617,7 @@ function statsView() {
   </section>
   </div></details>
   <section class="card" id="settingsPanel" tabindex="-1"><h2>설정</h2>
+  <div class="set"><span>바로 계정<small class="st" id="accountDetail">${localOwner ? '회원용 기기 기록 · 직접 저장할 때만 전송' : '비회원 기록은 이 기기에 보관해요'}</small></span><button id="accountOpen" class="btn ghost">${Account.label()}</button></div>
   <div class="set"><span>동작 구성<small class="st" id="modeD">${MODES[S.mode].desc}</small></span><div class="seg gen" role="radiogroup" aria-label="동작 구성" aria-describedby="modeD">${Object.keys(MODES).map(k => `<button ${rad(S.mode === k)} data-mode="${k}">${MODES[k].name}</button>`).join('')}</div></div>
   <div class="set"><span>출생 연도<small class="st">${S.mode === 'simple' && (S.profile.ch || []).some(c => c.until > today()) ? '다음 주 월요일부터 반영해요 · 이번 주 루틴은 그대로' : '나이에 맞춘 목표 비중'}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
@@ -1629,11 +1631,11 @@ function statsView() {
   <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
-  <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
+  <div class="set"><span>운동 기록 지우기<small class="st">이 기기의 운동·주간 체크 기록 · 바로 투어와 계정 기록은 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
   <div class="set"><span>바로 투어 처음부터<small class="st">옷장·코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
   </details>
   </section>
-  <p class="note">기록과 영상은 이 기기에만 남아요.<br>바로 ${VER.name} (${VER.sw})</p>
+  <p class="note">영상은 전송하지 않아요. 운동 기록은 동의한 경우에만 계정에 저장해요.<br>바로 ${VER.name} (${VER.sw})</p>
   ${libSection()}`;
 }
 let draftCheck = null;
@@ -1691,6 +1693,7 @@ function openSheet(html, top = 0) {
 //   그 전에 직접 일시정지해 둔 운동이면 멈춘 채로 두고, '계속' 버튼이 화면에 보이게 한다(작은 화면에서는 버튼 줄이 아래에 가려져 있을 수 있다)
 function closeSheet() {
   if (stopCheck) stopCheck();
+  if ($('#accountPanel')) Account.clear();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   if (!P) { // 화면을 다시 그리고(밑의 앱도 다시 켜진다), 초점을 시트를 연 버튼으로 돌려준다
     const k = sheetFrom; sheetFrom = ''; route();
@@ -1712,6 +1715,7 @@ const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했
   <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   <div class="set"><span>처음부터 시작<small class="st">이 기기의 기록과 설정을 모두 지워요</small></span><button class="btn ghost" id="wipeAll">지우기</button></div></section>`;
 function route() {
+  switchProfile();
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
   if (v.dataset.r === 'stats' && r !== 'stats' && !P && !Voice.idle()) releaseAudio();
@@ -2244,6 +2248,7 @@ function finish() {
   delete S.draft;
   addEntry(S.history, e); const saved = save(); dropPlay();
   if (saved) askPersist();
+  if (saved) Account.completed();
   const unanswered = e.holes.flatMap((h, i) => h.pending ? [i] : []);
   P.phase = 'done'; P.result = { e, f: formOf(e), before, changes, unanswered, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
@@ -2268,7 +2273,7 @@ function savePartial() {
   delete S.draft;
   addEntry(S.history, e); save();
 }
-// 기록이 이 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
+// 직접 저장하기 전까지 기록은 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
 function askPersist() {
   try {
     if (!navigator.storage || !navigator.storage.persist || localStorage.getItem('baro.persist')) return;
@@ -2895,7 +2900,7 @@ function keepFocus(t, redraw) {
 function pickRadio(t) { for (const b of t.parentElement.children) { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; } }
 // 한 번 더 묻고 지우는 버튼(운동 기록 지우기 · 바로 투어 처음부터 · 처음부터 시작 · 읽지 못한 기록 지우기): 두 번 톡톡 두드린 것으로는 지워지지 않게 한다(v7.4).
 //   첫 누름은 글만 바꾸고(ask) 그때를 data-sure에 적는다. 그때부터 1초가 지나서 누른 것만 받아들이고(true), 그 전의 누름은 아무 일도 하지 않는다(글도 그대로).
-//   5초 동안 받아들인 누름이 없으면 처음 글로 돌아가고, 그 뒤의 누름은 다시 첫 누름이다. 기록은 이 기기에만 있어 지우면 되돌릴 수 없다
+//   5초 동안 받아들인 누름이 없으면 처음 글로 돌아가고, 그 뒤의 누름은 다시 첫 누름이다. 기기에서 지운 기록은 백업이 없으면 되돌릴 수 없다
 const SURE = { MIN: 1000, MAX: 5000 };
 function sure(t, ask) {
   const now = Date.now(), at = +t.dataset.sure || 0;
@@ -2909,6 +2914,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
+  if (t.id === 'accountOpen') { Account.open(); return; }
   if (t.id === 'settingsLink') {
     const go = () => { const panel = $('#settingsPanel'); if (panel) { panel.focus({ preventScroll: true }); panel.scrollIntoView(); } };
     if (location.hash === '#stats') go();
@@ -3257,7 +3263,59 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => fillOffline()).catch(() => { offlineReady = 'unsupported'; });
 } else offlineReady = 'unsupported';
 checkOffline();
+// 비회원 원본은 baro.v1에 유지한다. 연결을 확인한 기기에서만 해당 회원의 별도 저장본을 연다.
+// Firebase가 UID를 확인하기 전에 마지막 사용자의 기록을 읽지 않는다.
+let localOwner = null, signedInUid = null;
+const accountKey = uid => uid ? 'baro.v1.account.' + uid : 'baro.v1';
+function switchProfile() {
+  if (P || tourOpen() || (!$('#sheet').hidden && !$('#accountPanel'))) return;
+  let owner = null;
+  try { if (signedInUid && localStorage.getItem(accountKey(signedInUid)) != null) owner = signedInUid; } catch {}
+  if (owner === localOwner) return;
+  localOwner = owner;
+  KEY = accountKey(owner);
+  LOST_KEY = owner ? 'baro.lost.account.' + owner : 'baro.lost';
+  lost = newer = saveBad = lostSeen = extPending = false;
+  notice = ''; myT0 = 0; recCache = null; draftCheck = null;
+  S = load(); markSynced();
+}
+function localSnapshot(uid) {
+  if (!uid || uid !== signedInUid || (localOwner && uid !== localOwner)) throw { code: 'records/identity' };
+  if (P || tourOpen() || S.draft) throw { code: 'records/busy' };
+  if (lost || newer || saveBad || dry) throw { code: 'records/local' };
+  if (localStorage.getItem(KEY) !== lastRaw || (!localOwner && localStorage.getItem(accountKey(uid)) != null)) throw { code: 'records/conflict' };
+  return { state: S, stamp: lastRaw };
+}
+const Account = BaroAccount.create({
+  open: openSheet,
+  linked: () => !!localOwner && localOwner === signedInUid,
+  select(uid) {
+    signedInUid = uid;
+    const before = localOwner;
+    switchProfile();
+    if (before !== localOwner) { route(); void recoverDraft(); }
+  },
+  snapshot: localSnapshot,
+  apply(uid, history, stamp) {
+    if (localSnapshot(uid).stamp !== stamp) throw { code: 'records/conflict' };
+    const next = S.demo ? Object.assign(fresh(), keepPrefs()) : { ...S };
+    if (history) {
+      const mine = new Set(next.history.map(entryKey));
+      const imported = history.filter(e => !mine.has(entryKey(e)));
+      // 가져온 과거 운동은 이 기기에서 공과 코인을 다시 지급하지 않는다.
+      const g = next.golf || Golf.blank([], null);
+      next.golf = { ...g, paid: [...new Set([...(g.paid || []), ...imported.map(entryKey)])] };
+      next.history = history;
+    }
+    const raw = JSON.stringify(next);
+    try { localStorage.setItem(accountKey(uid), raw); } catch { throw { code: 'records/local' }; }
+    switchProfile();
+    S = next; lastRaw = raw; recCache = null; markSynced();
+    route();
+  }
+});
 route();
+Account.start();
 setInterval(checkReminder, 30000);
 checkReminder();
 recoverDraft();

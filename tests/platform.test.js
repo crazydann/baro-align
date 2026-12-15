@@ -18,12 +18,18 @@ ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는
 // 거꾸로도 본다: 저장만 해 두고 싣지 않는 스크립트가 없어야 한다 (태그가 빠지면 오류 없이 그 기능만 사라진다: pose-art.js가 빠지면 조용히 막대 그림만 나온다)
 // 순서도 약속이다: app.js는 열리자마자 첫 화면을 그리므로 그 앞에 나머지가 모두 있어야 하고(뒤에 실린 그림 파일은 첫 화면에서 쓰이지 않는다), golf.js는 golf-art.js를 쓴다
 const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
-ok(shellJs.every(f => scripts.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f)).join(', '));
-const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'app.js'];
+const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js'];
+ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 SDK는 오프라인 저장 후 필요할 때만 불러옴');
+ok(shellJs.every(f => scripts.includes(f) || deferred.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f) && !deferred.includes(f)).join(', '));
+const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
-ok(/http-equiv="Content-Security-Policy"/.test(html) && /script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';/.test(html) && /connect-src 'self'/.test(html) && !/script-src[^;]*'unsafe-inline'/.test(html), 'CSP: 같은 출처 스크립트만, 바깥 연결 없음');
+const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split(';').map(s => s.trim()) || [];
+ok(policy.includes("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://apis.google.com") &&
+  policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com") &&
+  policy.includes("frame-src https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
+  'CSP는 Firebase 인증 및 기록 저장과 승인한 통계 목적지만 허용하고 영상은 로컬에서 재생');
 // 설치 정보(manifest)가 가리키는 아이콘도 실제로 있고 저장 목록에 있어야 한다(브라우저 확인에서는 아이콘을 받지 않아 걸리지 않는다).
 // 주소는 모두 상대 주소여야 한다: GitHub Pages는 사이트를 /<저장소 이름>/ 아래에 두므로 '/'로 시작하는 주소는 사이트 밖을 가리킨다
 const man = JSON.parse(read('manifest.webmanifest')), icons = (man.icons || []).map(i => i.src), rel = u => typeof u === 'string' && !/^(\/|[a-z][a-z0-9+.-]*:)/i.test(u);
@@ -39,6 +45,11 @@ const job = n => (yml.match(new RegExp('\\n  ' + n + ':\\n((?:(?:    .*)?\\n)*)'
 const needs = n => ((job(n).match(/^    needs: *(.+)$/m) || [])[1] || '').replace(/[\[\]\s]/g, '').split(',').filter(Boolean);
 ok(/^      - run: node tests\/e2e\/smoke\.js$/m.test(job('smoke')) && fs.existsSync(path.join(__dirname, 'e2e', 'smoke.js')) && /^    timeout-minutes: \d+$/m.test(job('smoke')), '배포 전에 브라우저 확인(tests/e2e/smoke.js)을 돌림 (제한 시간 있음)');
 ok(needs('smoke').includes('test') && needs('build').includes('smoke') && needs('deploy').includes('build'), `브라우저 확인이 실패하면 배포하지 않음: test → smoke → build → deploy (지금 smoke ← ${needs('smoke')}, build ← ${needs('build')}, deploy ← ${needs('deploy')})`);
+ok(needs('accounts').includes('test') && needs('build').includes('accounts') &&
+  /--project demo-golfer-maker --only auth,firestore .*tests\/e2e\/accounts\.js/.test(job('accounts')) &&
+  !job('accounts').includes('BARO_AUTH_ONLY') && needs('published').includes('deploy') &&
+  /^      - run: node tests\/e2e\/published\.js$/m.test(job('published')),
+  '회원 검사에는 두 에뮬레이터가 필요함 · 검사 후에만 배포 · 배포한 주소에서 다시 확인');
 // 그 순서를 무력하게 만드는 것도 없어야 한다: 실패해도 넘어가는 표시(continue-on-error)나 조건(if)이 붙으면 확인이 실패하거나 건너뛰어도 배포될 수 있다.
 // test 작업은 테스트 파일을 하나씩 그대로 돌린다('|| true' 같은 덧붙임이 있으면 실패해도 통과한다)
 const runsOf = n => [...job(n).matchAll(/^ +(?:- )?run: *(.*)$/gm)].map(m => m[1]);
@@ -63,7 +74,7 @@ ok(/MediaPipe Tasks Vision 0\.10\.21/.test(read('README.md')) === /baro-ai-0\.10
 // 판 이름표(app.js의 VER, v7.4): 기록 탭 맨 아래 맺음말의 '바로 v7.4 (NN)'. NN은 위의 V 앞부분(baro-vNN)과 같아야 한다 — 배포할 때 sw.js의 NN만 올리고 이름표를 잊으면 여기서 실패한다.
 // --fix는 지문(V · AIV의 끝 8글자)만 맞춘다. 이름표는 손으로 올린다(어느 판인지는 사람이 정한다)
 const appSrc = read('app.js'), ver = appSrc.match(/\nconst VER = \{ name: '(v\d+\.\d+)', sw: (\d+) \};\n/), nn = names.V ? +names.V[1].slice(6) : NaN;
-ok(!!ver && (appSrc.match(/\bconst VER\b/g) || []).length === 1 && +ver[2] === nn && /<p class="note">기록과 영상은 이 기기에만 남아요\.<br>바로 \$\{VER\.name\} \(\$\{VER\.sw\}\)<\/p>/.test(appSrc),
+ok(!!ver && (appSrc.match(/\bconst VER\b/g) || []).length === 1 && +ver[2] === nn && /<p class="note">영상은 전송하지 않아요\. 운동 기록은 동의한 경우에만 계정에 저장해요\.<br>바로 \$\{VER\.name\} \(\$\{VER\.sw\}\)<\/p>/.test(appSrc),
   `판 이름표(app.js의 VER)의 묶음 번호가 sw.js의 baro-vNN과 같고, 기록 탭 맺음말에 그 이름과 번호가 적힘 (지금 VER ${ver ? ver[1] + ' · ' + ver[2] : '없음'}, sw.js ${nn}) — 다르면 app.js의 VER을 손으로 올린다(--fix는 고치지 않는다)`);
 
 /* ---------- 3) 서비스 워커 동작 (가짜 캐시·네트워크로 실제 sw.js를 돌린다) ---------- */

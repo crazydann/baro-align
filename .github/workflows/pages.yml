@@ -29,6 +29,8 @@ jobs:
       - run: node tests/state.test.js
       - run: node tests/pose.test.js
       - run: node tests/voice.test.js
+      - run: node tests/portfolio.test.js
+      - run: node tests/records.test.js
       - run: node tests/platform.test.js
 
   # 배포 전 브라우저 확인: 배포할 파일 그대로를 러너에 깔린 크롬으로 열어 본다(첫 화면 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기).
@@ -51,8 +53,40 @@ jobs:
         working-directory: tests/e2e
       - run: node tests/e2e/smoke.js
 
+  accounts:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: crazydann/golfer_maker
+          ref: 049339ef6d35f8c2bbafeb4a266147b6f49c8115
+          persist-credentials: false
+          path: .shared-rules
+          sparse-checkout: |
+            firebase.json
+            firestore.rules
+          sparse-checkout-cone-mode: false
+      - name: Verify Firebase CLI and run both emulators
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          curl -fsSL --retry 3 https://github.com/firebase/firebase-tools/releases/download/v15.40.0/firebase-tools-linux -o "$RUNNER_TEMP/firebase"
+          echo "f9d7d30c7b715a203e2cf01833c02187f2c0e0409a2d4f7a9f725b13b8b4096d  $RUNNER_TEMP/firebase" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/firebase"
+          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore 'node "$GITHUB_WORKSPACE/tests/e2e/accounts.js"'
+
   build:
-    needs: [test, smoke]
+    needs: [test, smoke, accounts]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -79,3 +113,18 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  published:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - run: node tests/e2e/published.js

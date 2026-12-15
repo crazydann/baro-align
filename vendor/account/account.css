@@ -1,0 +1,27 @@
+/* 설정의 공통 계정 시트 */
+#accountPanel{padding-top:2px;overflow-wrap:anywhere}
+#accountPanel h2{font-size:23px;font-weight:800;margin:3px 58px 19px 0;letter-spacing:-.04em;line-height:1.47}
+#accountPanel .account-note,#accountNotice,#accountEmail{font-size:14px;line-height:1.58;margin:0 0 15px;color:var(--soft);word-break:keep-all}
+#accountEmail{font-weight:700;color:var(--ink);word-break:break-all}
+#accountNotice:not(:empty){background:var(--surface);border-left:4px solid var(--vial);border-radius:9px;padding:12px;color:var(--ink)}
+#accountNotice:empty{margin:0}
+#accountPanel .btn{width:100%;font-size:15px;min-height:47px;margin:0 0 10px;white-space:normal;line-height:1.4;padding:11px 14px}
+#accountPanel .btn.big{background:var(--pri);color:var(--pri-fg)}
+#accountPanel .btn.account-link{background:none;color:var(--ink);font-weight:600;min-height:44px;padding:8px 5px;font-size:14px}
+#accountPanel .btn:disabled{opacity:.52;cursor:default}
+#accountPanel #baroRemove,#accountPanel #baroConfirmRemove{color:#bc3726;background:var(--surface)}
+#baroForm label{display:block;font-size:14px;font-weight:650;margin-bottom:15px}
+#baroForm input{margin-top:6px;display:block;min-height:50px;width:100%;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;font:inherit;font-size:16px;font-weight:450;padding:12px}
+.account-divider{display:flex;align-items:center;gap:12px;margin:5px 0 14px;color:var(--soft);font-size:13px}
+.account-divider::before,.account-divider::after{content:"";height:1px;background:var(--line);flex:1}
+.account-counts,.account-box{border-radius:18px;padding:16px 12px;background:var(--surface);margin-bottom:14px}
+.account-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;color:var(--soft);font-size:13px}
+.account-counts>div+div{border-left:1px solid var(--line)}
+.account-counts b{display:block;font-size:21px;color:var(--ink);letter-spacing:-.04em}
+.account-counts small{font-size:13px;padding-left:2px}
+.account-consent{font-size:15px;line-height:1.5;min-height:44px;font-weight:650;display:flex;align-items:center;gap:10px;word-break:keep-all}
+.account-consent input{margin:0;flex:none;width:21px;height:21px;accent-color:var(--pri)}
+.account-actions{display:flex;align-items:center;justify-content:space-around;gap:8px}
+#accountOpen{flex:none}
+@media(prefers-color-scheme:dark){#accountPanel #baroRemove,#accountPanel #baroConfirmRemove{color:#ff9180}}
+@media(max-width:355px){#accountPanel .btn{padding-inline:8px}.account-counts b{font-size:18px}#accountOpen{padding-inline:11px}}
