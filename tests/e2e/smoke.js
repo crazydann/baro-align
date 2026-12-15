@@ -7,6 +7,7 @@
 //   E. 크롬의 가짜 카메라를 준 앱(실제 시간): '카메라 코치'를 켜고 시작 → 인식 표시가 뜰 때까지(자세 인식 파일을 읽어 영상 한 장을 분석한다) → '카메라 끄기' → 나가기
 //   F. 작은 화면에서 첫 체감 입력 전 탭을 닫고 한 시간 뒤 이어하기 → 결과와 중복 방지 → 퍼팅 마지막 샷과 캐디 추천
 //   G. 카메라 판정과 음성을 모의로 주고 반복 오류가 결과와 다음 같은 동작의 첫 안내로 이어지는지 본다
+//   H. 320px 야간 테마와 동작 줄이기에서 네 탭, 운동 도감, 비교 시범, 옷장, 새 코스와 성장 기록을 확인한다
 //   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다(E에서 자세 인식 묶음이 남긴 콘솔 오류만은 적기만 한다). 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
 //   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 음성(소리가 나는지 · 어떤 목소리인지 · 세는 말: 헤드리스 크롬에는 목소리가 없다. D의 가짜는 앱의 규칙이 도는지만 보여 준다), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
 // 환경 변수
@@ -191,6 +192,12 @@ const NOW = new Date('2026-12-16T10:00:00+09:00'); // A에서 쓰는 가짜 시�
 const SAT = new Date('2026-12-19T10:00:00+09:00'); // C에서 쓰는 가짜 시계의 지금: 토요일 오전 (주말 대회가 열리는 날, 견본의 마지막 운동 한 주 뒤)
 const stored = page => page.evaluate(k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, KEY); // 지금 저장돼 있는 기록
 
+const startInView = page => page.evaluate(() => {
+  const button = document.querySelector('#view [data-start]'), r = button.getBoundingClientRect();
+  return r.bottom <= document.querySelector('#tabs').getBoundingClientRect().top && r.top > 0 &&
+    document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button;
+});
+
 /* ---------- A. 서비스 워커 없이, 저장된 것 없이 처음 연 앱 ---------- */
 async function flowA(browser, base, dir) {
   const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, VIEW));
@@ -214,6 +221,7 @@ async function flowA(browser, base, dir) {
     await page.evaluate(() => document.fonts.ready.then(() => null));
     ok(await page.evaluate(() => document.querySelector('#view').dataset.r === 'home' && !!document.querySelector('#tabs a.on[data-r="home"]')), '처음 열기: 홈이 그려지고 시작 버튼이 있음');
     await styled(page, dir);
+    ok(await startInView(page), '390px 첫 화면에서 시작 버튼 전체가 탭 위로 보임');
     await fits(page, '홈');
     await clean(bad, '홈', page);
 
@@ -244,15 +252,29 @@ async function flowA(browser, base, dir) {
     await fits(page, '운동 화면', ['#play']);
     // 1초씩 넘긴다: 한 번에 타이머 한 박자(운동 화면의 1초)와 그림 한 장.
     // 첫 운동이 끝나고 '얼마나 힘들었나요?'가 뜨면 '쉬움'을 누른다. 그 뒤로는 누르지 않는다(8초 뒤 저절로 '적당'으로 넘어간다): 누르는 길과 저절로 넘어가는 길을 다 지난다
-    const MAX = min * 60 * 4, easy = '#play #pRate:not([hidden]) [data-rate="-1"]'; let sec = 0, done = false, rated = false;
+    const MAX = min * 60 * 4, easy = '#play #pRate:not([hidden]) [data-rate="-1"]'; let sec = 0, done = false, rated = false, extended = false;
     for (;;) {
-      const s = await page.evaluate(q => ({ done: !!document.querySelector('#play #home'), rate: !!document.querySelector(q) }), easy);
+      const s = await page.evaluate(q => ({ rest: !!document.querySelector('#pTimer.resting'), done: !!document.querySelector('#play #home'), rate: !!document.querySelector(q) }), easy);
       if ((done = s.done) || sec >= MAX) break;
+      if (s.rest && !extended) {
+        const left = async () => Number(await page.locator('#pLeft').textContent());
+        const before = await left();
+        await page.locator('#restMore').click();
+        extended = (await left()) === before + 10 && !!(await page.locator('#restBreath').textContent());
+        if (!extended) throw new Error('휴식 10초를 추가하지 못했어요');
+        await shot(page, '세트 사이 휴식');
+      }
       if (s.rate && !rated) { await page.locator(easy).click(); rated = true; continue; }
       await ctx.clock.fastForward(1000); sec++;
     }
     ok(done && rated && sec >= min * 60 * 0.9, `${min}분 운동을 끝까지: 첫 운동 뒤 '쉬움'을 누르고 결과 화면이 뜸 (시계로 ${Math.floor(sec / 60)}분 ${sec % 60}초${done ? '' : ' 동안 결과 화면이 안 뜸'}${rated ? '' : " · '얼마나 힘들었나요?'가 안 뜸"})`);
     if (!done) throw new Error('결과 화면이 뜨지 않았어요');
+    await run(800);
+    const settled = await page.locator('.result-hero, .res .tiles').evaluateAll(rows => {
+      const labels = rows.flatMap(r => [...r.querySelectorAll('[data-tally]')]);
+      return labels.length >= 2 && labels.every(b => b.textContent === b.previousElementSibling.textContent);
+    });
+    ok(extended && settled && drawn((await figs(page, '.result-avatar'))[0]), '세트 사이 휴식에 10초 추가 · 완료 화면에 캐릭터 표시');
     await fits(page, '결과 화면', ['#play']);
     step('결과에서 체감 남기기');
     const before = await stored(page), holes = before.history[0].holes;
@@ -855,6 +877,89 @@ async function flowG(browser, base) {
   } finally { await ctx.close(); }
 }
 
+/* ---------- H. 작은 화면에서 빠른 시작 · 도감 · 투어 · 성장 기록 ---------- */
+async function flowH(browser, base) {
+  const bad = [], ctx = await browser.newContext({ ...VIEW, viewport: { width: 320, height: 568 }, colorScheme: 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  let page;
+  const click = s => page.locator(s).click();
+  const run = async () => ctx.clock.runFor(750);
+  const golf = async sel => { await run(); await click('#golf ' + sel); };
+  const avatar = () => page.locator('#heroAvatar').evaluate(c => c.toDataURL());
+  try {
+    STEP = 'H · 홈';
+    await ctx.clock.install({ time: NOW }); await ctx.clock.pauseAt(NOW);
+    page = await ctx.newPage(); await page.goto(base);
+    await page.locator('#view [data-start]').waitFor();
+    ok(await page.locator('#tabs [data-r]').count() === 4 && await startInView(page) && drawn((await figs(page, '#heroAvatar'))[0]), '320px 홈은 첫 화면에 캐릭터와 시작 버튼, 네 탭이 보임');
+    const initial = await avatar();
+    await click('#view .strip #preview0');
+    ok(await page.locator('#sheetBody .lrn').isVisible(), '홈의 동작 그림을 누르면 바로 운동 안내가 열림');
+    await click('#sheetBody [data-close]');
+    STEP = 'H · 운동 도감';
+    await click('#tabs [data-r="exercises"]');
+    await page.locator('#exerciseQuery').waitFor();
+    ok(await page.locator('.exercise-tile').count() === 28 && await page.locator('#exercise-pallof').count() === 1, '도감에는 밴드 동작을 포함한 28가지 운동이 그대로 있음');
+    await fits(page, '운동 탭');
+    await page.fill('#exerciseQuery', '둔근');
+    await click('[data-goal="strength"]');
+    await click('[data-favorite="bridge"]');
+    await page.fill('#exerciseQuery', ''); await click('[data-goal="all"]'); await click('#savedOnly');
+    ok(await page.locator('.exercise-tile').count() === 1 && await page.locator('#exercise-bridge').isVisible(), '부위와 목적을 함께 검색한 뒤 즐겨찾기만 모아 봄');
+    await page.reload(); await click('#savedOnly');
+    ok((await stored(page)).favorites.join() === 'bridge' && await page.locator('.exercise-tile').count() === 1, '새로 열어도 즐겨찾기 유지');
+    STEP = 'H · 비교 시범';
+    await click('#exercise-bridge'); await click('#sheet [data-compare]'); await click('#sheet [data-muscles]'); await run();
+    const comparison = await figs(page, '#sheet .study-stage canvas');
+    const visible = await page.locator('#sheet .study-stage').evaluate(stage => {
+      const box = stage.closest('.sheet').getBoundingClientRect(), r = stage.getBoundingClientRect();
+      return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    });
+    ok(visible && comparison.length === 2 && comparison.every(drawn) && await page.locator('#sheet .muscle-label').isVisible(), '바른 자세와 흔한 실수 그림을 나란히 그리며 근육을 강조함');
+    await fits(page, '자세 비교', ['#sheetBody']);
+    await click('#sheet [data-lslow]'); await click('#sheet [data-freeze]'); await ctx.clock.runFor(100);
+    await click('#sheet [data-freeze]');
+    ok(await page.locator('#sheet [data-lslow][aria-checked="true"]').count() === 1 && await page.locator('#sheet [data-freeze]').textContent() === '재생', '동작 줄이기에서도 절반 속도로 직접 재생하고 정지할 수 있음');
+    await click('#sheet [data-close]');
+    STEP = 'H · 투어 옷장';
+    await click('#tabs [data-r="tour"]');
+    await golf('[data-g="gender"][data-v="m"]');
+    await golf('[data-g="closet"]');
+    await golf('[data-g="swatch"][data-k="shirt"][data-v="1"]');
+    await fits(page, '옷장 미리 보기', ['#golf']);
+    const coins = (await stored(page)).golf.coins;
+    await golf('[data-g="wear"]');
+    const applied = (await stored(page)).golf;
+    ok(applied.look.shirt === 1 && applied.coins === coins, '무료 상의를 적용하고 코인을 그대로 둠');
+    await golf('[data-g="home"]');
+    for (const k of ['mountain', 'night']) {
+      await golf('[data-g="course"][data-k="' + k + '"]');
+      ok((await stored(page)).golf.course === k && await page.locator('.course[data-course="' + k + '"]').count() === 1, k + ' 코스 선택을 저장하고 표지를 바꿈');
+    }
+    await fits(page, '야간 코스', ['#golf']);
+    await golf('[data-g="new"]'); await page.locator('#gStage').waitFor(); await run();
+    ok((await stored(page)).golf.round.course === 'night' && drawn((await figs(page, '#gStage'))[0]), '선택한 야간 코스로 18홀 라운드 시작');
+    await fits(page, '야간 홀', ['#golf']);
+    await golf('.gbar [data-g="home"]'); await golf('[data-g="close"]');
+    await click('#tabs [data-r="home"]'); await page.locator('#heroAvatar').waitFor();
+    ok(initial !== await avatar() && drawn((await figs(page, '#heroAvatar'))[0]), '투어에서 적용한 상의를 홈 캐릭터에 반영함');
+    STEP = 'H · 성장 기록';
+    await click('#settingsLink'); await page.locator('#settingsPanel').waitFor();
+    ok(await page.evaluate(() => document.activeElement.id === 'settingsPanel' && document.querySelector('#tabs [aria-current="page"]').dataset.r === 'stats'), '설정 바로가기가 기록 탭의 설정으로 초점을 이동함');
+    await click('[data-trend="minutes"]');
+    ok((await page.locator('#growthGraph h2').textContent()).includes('운동 시간'), '성장 그래프 항목을 전환함');
+    await click('[data-period="month"]'); await click('[data-muscle="abs"]');
+    ok(await page.locator('[data-period="month"][aria-pressed="true"]').count() === 1 && (await page.locator('#muscleDetail h3').textContent()).includes('복부'), '근육 지도에서 이번 달 복부 기록을 확인함');
+    await fits(page, '근육 지도');
+    const days = page.locator('[data-log-date]'), detail = page.locator('#dayDetail'), prev = await detail.textContent();
+    await page.locator('[data-log-date][aria-pressed="false"]').first().click();
+    ok(await days.count() === 28 && prev !== await detail.textContent(), '4주 달력에서 날짜를 선택하면 세부 기록이 바뀜');
+    await fits(page, '4주 달력'); await clean(bad, '운동 탭 · 코스 · 성장 기록', page);
+  } catch (e) {
+    ok(false, STEP + ' ' + first(e)); await clean(bad, STEP); await shot(page, '실패-' + STEP);
+  } finally { await ctx.close(); }
+}
+
 (async () => {
   let dir = null, web = null, browser = null;
   // 어디선가 멈춰도 끝은 난다 (CI의 제한 시간보다 먼저, 어디서 멈췄는지 적고)
@@ -873,6 +978,7 @@ async function flowG(browser, base) {
         await flowE(browser, web.base);
         await flowF(browser, web.base);
         await flowG(browser, web.base);
+        await flowH(browser, web.base);
         // 서버가 '없음'으로 답한 요청: 화면 쪽에서 놓쳤더라도(서비스 워커가 한 요청, 사이트 경로 밖으로 나간 요청 등) 여기서 걸린다
         STEP = '마무리';
         const nf = [...new Set(web.log.filter(x => x[0] >= 400).map(x => `${x[1]} (HTTP ${x[0]})`))];

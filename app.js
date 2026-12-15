@@ -5,9 +5,9 @@ const { fresh, planSec, makeEntry, okGender, okLevel, okMode } = SC; // 기록�
 const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v7.5): 기록 탭 맨 아래 맺음말에 '바로 v7.5 (31)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+// 지금 어느 판인지(v8.6): 기록 탭 맨 아래 맺음말에 '바로 v8.6 (32)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v7.5', sw: 31 };
+const VER = { name: 'v8.6', sw: 32 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
