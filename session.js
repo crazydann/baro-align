@@ -234,13 +234,25 @@
     return out;
   }
 
+  // 바로 투어에서 담은 동작은 이번 한 번만. 보상과 중간 종료가 루틴 길이로 구성을 구분하므로
+  // 칸 수는 유지하고 정렬·시간 배분 전에 교체한다. 단순 구성의 주간 묶음 자체는 바꾸지 않는다.
+  function withCaddie(ids, caddie, simpleMode) {
+    if (!caddie || ids.includes(caddie)) return ids;
+    // 단순에서는 가능하면 5·10·30분부터 꼭 넣는 동작을 남긴다. 5분은 두 칸이라 굴곡근 스트레치와 캐디 동작으로.
+    const keep = simpleMode ? SIMPLE_KEEP.filter(([n]) => n <= ids.length).map(([, choices]) => ids.find(id => choices.includes(id))) : [];
+    const free = ids.filter(id => !keep.includes(id)).reverse();
+    const out = free.find(id => EX[id].goal === EX[caddie].goal) || free[0];
+    return ids.map(id => id === out ? caddie : id);
+  }
+
   /* ---------- 추천 ----------
    * mode 동작 구성: 'simple' 단순(기본 동작 몇 가지를 한 주 동안 반복, 아래 '단순 모드') / 그 밖의 값·없음은 일반 = 단순 모드가 생기기 전과 같은 결과.
    * (설정의 기본값은 단순이다: 앱은 언제나 S.mode를 넘긴다. 여기서 mode 없이 부르면 일반인 것은 옛 호출·시험이 그대로 돌게 하려는 것)
    * born 출생 연도 정보(단순 모드만 쓴다): 저장 상태의 profile({ birth, ch }) 또는 출생 연도 숫자. 주면 target 대신 '그 주 월요일의 나이'로 목표 비중을 정한다(bornAt)
    *   → 해가 바뀌어 나이대가 넘어가는 주에도, 주중에 출생 연도를 고쳐도 월~일 같은 루틴. 없으면 target 그대로 */
-  function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '', target = TARGET, level, mode, born }) {
-    if (mode === 'simple') return simple({ history, checks, prog, minutes, today, tgAt: born == null ? () => target : w => targetFor(bornAt(born, w), +w.slice(0, 4)).t, lv: lvKey(level) });
+  function recommend({ history = [], checks = [], prog = {}, minutes = 30, today, seed = '', target = TARGET, level, mode, born, caddie }) {
+    if (!SC.CADDIE.includes(caddie) || !SC.canRecommend(caddie)) caddie = null;
+    if (mode === 'simple') return simple({ history, checks, prog, minutes, today, caddie, tgAt: born == null ? () => target : w => targetFor(bornAt(born, w), +w.slice(0, 4)).t, lv: lvKey(level) });
     const lv = lvKey(level), n = STEPS[minutes] || 9, r = rng(today + '|' + minutes + '|' + seed);
     const reasons = [];
     const goals = Object.keys(GOALS);
@@ -282,19 +294,21 @@
       if (h.form != null) lastForm[h.id] = h.form;
     }
     const prev = history.length ? new Set(history[history.length - 1].holes.map(h => h.id)) : new Set();
-    const used = [], ids = Object.keys(EX).filter(id => !EX[id].retired); // 교체된 운동은 기록에만 남김
+    const used = [], ids = Object.keys(EX).filter(id => !EX[id].retired);
     const pick = (cands, k, g) => {
       const out = [];
       for (let i = 0; i < k; i++) {
         const fresh = cands.filter(id => !used.includes(id)); // 고른 것은 모두 used에 들어 있다
+        // 동점용 난수를 뽑은 뒤 준비물로 거른다. 밴드가 없던 기존 루틴까지 순서가 달라지지 않게.
         const sc = fresh.map(id => {
           const ex = EX[id], seen = lastDone[id] ? days(lastDone[id], today) : 14;
           const gw = g ? (ex.goals[g] || 0) * (1 + (ex.goals[g] || 0) / Object.values(ex.goals).reduce((x, y) => x + y, 0)) : 1; // 그 목적 비중이 큰 운동 우선
           return [id, gw + Math.min(1, seen / 7) + (lastForm[id] != null && lastForm[id] < 70 ? 0.6 : 0) + (ex.ev ? EVB[ex.ev.lv] : 0) - (prev.has(id) ? 0.8 : 0) + r() * 0.01]; // 무작위로 섞지 않고 점수가 가장 높은 운동을 고름 (동점만 가름)
-        }).sort((a, b) => b[1] - a[1]);
+        }).filter(([id]) => SC.canRecommend(id)).sort((a, b) => b[1] - a[1]);
         if (!sc.length) { // 후보를 다 쓰면 같은 목적의 다른 운동, 그래도 없으면 반복
-          const more = ids.filter(id => (g ? EX[id].goals[g] : 1) && !used.includes(id));
-          const id = more.length ? more[Math.floor(r() * more.length)] : cands[Math.floor(r() * cands.length)];
+          const more = ids.filter(id => SC.canRecommend(id) && (g ? EX[id].goals[g] : 1) && !used.includes(id));
+          const pool = more.length ? more : cands.filter(SC.canRecommend);
+          const id = pool[Math.floor(r() * pool.length)];
           out.push(id); used.push(id); continue;
         }
         out.push(sc[0][0]); used.push(sc[0][0]);
@@ -305,6 +319,7 @@
     const cool = pick(ids.filter(id => (EX[id].role || []).includes('cool')), nc, null);
     let main = [];
     for (const g of order) main = main.concat(pick(ids.filter(id => (EX[id].goals[g] || 0) >= 2 && !warm.includes(id) && !cool.includes(id)), alloc[g] || 0, g));
+    if (caddie && !used.includes(caddie)) main = withCaddie(main, caddie, false);
     // 자세 전환이 적게: 누워서 → 옆으로 → 엎드려 → 네발 → 무릎 → 앉아서 → 서서
     main.sort((a, b) => POS.indexOf(EX[a].pos) - POS.indexOf(EX[b].pos));
     for (let i = 1; i < main.length; i++) if (main[i] === main[i - 1]) { const j = main.findIndex((x, k) => k > i && x !== main[i]); if (j > 0) [main[i], main[j]] = [main[j], main[i]]; }
@@ -506,9 +521,10 @@
   // 힘들다고 한 동작이 많으면(이 묶음의 체감 배율 평균이 0.85 이하) 몫을 서로 옮겨 봐야 줄어들지 않는다 → 세트 사이를 5~20초 더 쉬게 해 움직이는 시간을 줄인다
   const EASE_AT = 0.85;
   const easeOf = mean => (mean > EASE_AT + 1e-9 ? 0 : Math.max(5, Math.min(20, Math.round((1 - mean) * 10) * 5)));
-  function simple({ history, checks, prog, minutes, today, tgAt, lv }) {
+  function simple({ history, checks, prog, minutes, today, tgAt, lv, caddie }) {
     const n = SIMPLE_N[minutes] || SIMPLE_N[30], wk = weekPlan(history, checks, tgAt, today), need = wk.need, target = wk.target;
-    const ordered = arrange(wk.L.slice(0, n)), goal = minutes * 60;
+    const base = wk.L.filter(SC.canRecommend).slice(0, n);
+    const ordered = arrange(withCaddie(base, caddie, true)), goal = minutes * 60;
     // 세 난이도를 한꺼번에 짠다: 세트 상한이 난이도마다 달라져 밀도 순서(이지 < 보통 < 하드)가 어긋나는 일이 없게. pg = 체감 배율, ease = 세트 사이에 더 쉬는 시간
     const plan = (pg, ease) => {
       // 시간 가중치 = 목적 비중을 맞추는 가중치(weigh) × 체감 배율. 일반 모드는 체감 배율로 한 세트의 길이를 바꾸고 세트 수로 메우지만,
@@ -609,11 +625,12 @@
     const spent = goalSec({ holes: steps }), focus = GS.slice().sort((a, b) => spent[b] - spent[a])[0];
 
     const G = GOALS, top = order[0], w = wk.why[top], name = id => exAt(id, lv).name;
-    const reasons = [`단순 구성: ${lv === 'hard' ? '' : '쉬운 '}기본 동작 ${n}가지를 이번 주 내내 반복해요. 기록 탭 설정에서 '일반'으로 바꿀 수 있어요.`];
-    if (n === CUT[0]) reasons.push('5분은 엉덩이 힘 + 굴곡근 스트레치, 전방경사 교정의 기본 짝이에요. 두 가지뿐이라 유연성 비중은 목표보다 낮아요.');
+    const swap = caddie && !base.includes(caddie);
+    const reasons = [swap ? `단순 구성: 이번 한 번은 기본 동작 하나를 캐디가 추천한 ${name(caddie)} 동작으로 바꿨어요.` : `단순 구성: ${lv === 'hard' ? '' : '쉬운 '}기본 동작 ${n}가지를 이번 주 내내 반복해요. 기록 탭 설정에서 '일반'으로 바꿀 수 있어요.`];
+    if (n === CUT[0] && !swap) reasons.push('5분은 엉덩이 힘 + 굴곡근 스트레치, 전방경사 교정의 기본 짝이에요. 두 가지뿐이라 유연성 비중은 목표보다 낮아요.');
     if (wk.first) reasons.push('첫 주는 기본 묶음으로 시작해요. 익숙해지면 기록을 보고 한두 가지씩만 바꿔요.');
     else {
-      const was = wk.prev.slice(0, n), inn = ordered.filter(id => !was.includes(id)), out = was.filter(id => !ordered.includes(id));
+      const was = wk.prev.slice(0, n), inn = base.filter(id => !was.includes(id)), out = was.filter(id => !base.includes(id));
       if (inn.length && out.every(wk.did)) reasons.push(`이번 주에 바뀐 동작: ${inn.map(name).join(' · ')} (${out.map(name).join(' · ')} 대신).`); // 지난주에 실제로 한 동작이 바뀌었을 때만
       const k = reasons.length;
       if (w.score != null && w.score < 70) reasons.push(`지난 주간 체크에서 ${G[top]} 점수가 ${w.score}점이라 비중을 높였어요.`);
@@ -1291,7 +1308,7 @@
   // 내 첫 기록의 루틴과 같고, 단순 구성에서 다음 날에도 같은 주의 같은 동작이 이어진다
   function recInput(s, minutes, today) {
     const mine = s.demo ? { history: [], checks: [], prog: {} } : s;
-    return { history: mine.history, checks: mine.checks, prog: mine.prog, minutes, today, target: targetFor(s.profile.birth, +today.slice(0, 4)).t, level: s.level, mode: s.mode, born: s.profile };
+    return { history: mine.history, checks: mine.checks, prog: mine.prog, minutes, today, target: targetFor(s.profile.birth, +today.slice(0, 4)).t, level: s.level, mode: s.mode, born: s.profile, caddie: s.golf && s.golf.caddie };
   }
   // 두 탭이 같은 설정을 달리 갖고 있을 때: 이 탭에서 마지막으로 맞춘 뒤(base) 바꾼 값이면 이 탭 것(mine), 아니면 그쪽 것(theirs). 값이 없는 것(지운 알림)도 값이다
   const pick3 = (base, mine, theirs) => (mine !== base ? mine : theirs);

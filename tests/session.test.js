@@ -52,6 +52,7 @@ ok(SC.alignIndex({ wall: 2, rot: 3, core: 1 }) === 63, '정렬 지수 = ' + SC.a
   const seen = new Set();
   for (let k = 0; k < 40; k++) for (const m of [10, 30, 60]) SC.recommend({ minutes: m, today, seed: 's' + k }).steps.forEach(s => seen.add(s.id));
   ok(!seen.has('clamshell'), '클램쉘은 추천에서 빠짐');
+  ok(!seen.has('pallof') && !SC.canRecommend('pallof') && !SC.canRecommend('clamshell') && !SC.canRecommend('constructor') && !SC.canRecommend('gone') && SC.canRecommend('openBook'), '밴드 동작과 교체된 동작은 새 추천에서 제외');
   const fresh = ['sideAbd', 'wallSit', 'sldl', 'rockback', 'hipIR', 'tRot'].filter(id => !seen.has(id));
   ok(!fresh.length, '새 운동이 추천에 등장 (빠진 것: ' + fresh.join(',') + ')');
   ok(Object.values(EX).every(e => e.ev && 'ABC'.includes(e.ev.lv) && e.ev.t), '모든 운동에 근거 등급');
@@ -258,7 +259,19 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     ok(print({ mode: 'full' }) === was && print({ mode: 'x' }) === was, "mode: 'full'·모르는 값도 같은 결과");
     // 둘째 지문: v6.1의 session.js · data.js(git d06df9c)로 같은 480가지를 돌려 만든 값
     const was2 = 'a2007cdd22c5 43f86d12d474 b0a50c42cbab 6f9dd547b91d', distinct = new Set(cases2.map(c => JSON.stringify(c))).size;
-    ok(distinct === 480 && new Set(cases.map(c => JSON.stringify(c))).size < 100 && cases2.filter(c => c.history.length).length > 300 && print({}, cases2) === was2 && print({ mode: 'full' }, cases2) === was2, `일반 모드 = v6.1과 같은 결과, 서로 다른 입력 ${distinct}가지로도 (스트레칭 상한을 75초로 되돌렸을 때): ` + print({}, cases2));
+    // v7.5부터 밴드가 필요한 운동은 빠진다. 옛 지문은 그 제한도 원래대로 한 상태에서 검증한다.
+    const gear = EX.pallof.gear;
+    let before;
+    try {
+      delete EX.pallof.gear;
+      before = cases2.map(a => SC.recommend(a));
+      ok(distinct === 480 && new Set(cases.map(c => JSON.stringify(c))).size < 100 && cases2.filter(c => c.history.length).length > 300 && print({}, cases2) === was2 && print({ mode: 'full' }, cases2) === was2, `일반 모드 = v6.1과 같은 결과, 서로 다른 입력 ${distinct}가지로도 (스트레칭 75초, 밴드 허용): ` + print({}, cases2));
+    } finally { EX.pallof.gear = gear; }
+    const band = r => idsOf(r).includes('pallof');
+    ok(before.some(band) && cases2.every((a, i) => {
+      const r = SC.recommend(a);
+      return !band(r) && (band(before[i]) || JSON.stringify(r) === JSON.stringify(before[i]));
+    }), '밴드 운동이 들어 있던 조합만 바뀌고 나머지는 지문 그대로');
   } finally { SC.SEC_MAX.stretch = cap0; }
   // 그 480가지 가운데 60초 상한으로 달라지는 루틴. 대부분은 상한이 없을 때 60초를 넘는 정적 스트레칭이 있던 루틴이다
   //   (늘 그런 것은 아니다: 시간을 맞추는 ±10초 조정이 낮아진 기본 시간을 가운데로 삼아, 60초이던 스트레칭이 50~55초가 되는 루틴도 드물게 있다 — 이 480가지에는 없다)
@@ -271,6 +284,31 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const now = 'a59fa692b8d9 06542e065eae aee936d56b16 8a21b3f0d1dd';
   ok(SC.SEC_MAX.stretch === 60 && print({}) === now && print({ mode: 'full' }) === now && now.split(' ')[1] === was.split(' ')[1] && now.split(' ')[3] === was.split(' ')[3], '일반 모드, 스트레칭 60초 상한(v7.2): ' + print({}));
   ok(cases.every(a => SC.recommend(a).steps.every(h => h.sec <= SC.maxSec(h.id, a.level))), '그 480가지 어디에도 60초를 넘는 정적 스트레칭이 없음');
+}
+// 준비물과 바로 투어 캐디 동작(v7.5): 홈과 루틴 시트가 같은 목록을 쓴다.
+{
+  const gear = (...ids) => SC.gearFor(ids.map(id => ({ id }))).join();
+  ok(gear('wallSit', 'breath9090', 'hipFlexor', 'birdDog', 'address') === '매트,벽,쿠션,클럽 또는 막대' && gear('wallSit') === '벽' && gear('hinge') === '' && gear('pallof') === '밴드', '준비물은 동작에 맞춰 한 번씩. 지난 팔로프 프레스 정보도 남아 있음');
+  const s = Object.assign(SC.fresh(), { history: [entry('2026-12-05', ['pallof'])], prog: { pallof: 1.3 }, golf: {} });
+  const pick = m => SC.recommend(SC.recInput(s, m, today));
+  for (const mode of ['simple', 'full']) {
+    s.mode = mode;
+    const bad = [];
+    for (const level of LV) for (const m of SC.MINUTES) {
+      s.level = level;
+      const base = pick(m);
+      for (const id of ['openBook', 'wallSit', 'birdDog', 'pallof', 'gone']) {
+        s.golf.caddie = id;
+        const r = pick(m), ids = idsOf(r);
+        if (SC.CADDIE.includes(id) ? !ids.includes(id) : sig(r) !== sig(base)) bad.push(id);
+        if (ids.includes('pallof') || new Set(ids).size !== base.steps.length || Math.abs(r.est - m * 60) > m * 60 * 0.03) bad.push(m + level + id);
+        delete s.golf.caddie;
+      }
+      if (sig(base) !== sig(pick(m))) bad.push('취소');
+    }
+    ok(!bad.length, `${mode}: 모든 시간과 난이도에서 캐디 동작 1회 · 밴드 제외 · 가짓수와 ±3% 유지 · 취소하면 복귀 (${bad.join()})`);
+  }
+  ok(s.history[0].holes[0].id === 'pallof' && s.prog.pallof === 1.3, '추천 뒤에도 기존 밴드 운동 기록과 체감 배율 유지');
 }
 // 19) 기본 동작 묶음: 도감에 있고 교체되지 않은 운동 10가지 안팎, 세 목적을 모두 덮고, 준비·마무리로 쓸 동작이 있고, 보통·하드로 올라갈 길이 있다
 {
@@ -2673,10 +2711,15 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   }
   // (재검토) 운동 안내에서 키보드로 '루틴'으로 돌아오면 초점은 떠났던 그 줄에(app.js의 routineSheet를 그 글자 그대로 돌린다). 전에는 맨 위의 '닫기'로 갔다
   {
-    const r = simple({ minutes: 10 }), asked = [], focused = [];
+    const r = simple({ minutes: 10, caddie: 'birdDog' }), asked = [], focused = [];
     const env = { SC, MODES: SC.MODES, okMode: SC.okMode, shOpen: {}, routineTop: 321, opened: null, rec: () => r, planOf: () => ({ fresh: [], changed: [], extra: 0 }), minLabel: m => m + '분', learnBtn: () => '', newTag: () => '', chTag: () => '', poseFig: () => '', xName: id => id, nbsp: t => t, lvPick: () => '', camSwitch: () => '', mixBar: () => '', startBtn: () => '',
       openSheet: (html, top) => { env.opened = { html, top }; }, $: sel => ({ querySelector: q => { asked.push(sel + ' ' + q); return q.includes('"bridge"') ? { focus: o => focused.push(o) } : null; } }) };
+    env.gearNote = appFn('function gearNote(', env);
+    env.S = { golf: { caddie: 'birdDog' } };
+    env.caddieNote = appFn('function caddieNote(', env);
     const sheet = appFn('function routineSheet(', env);
+    sheet(false);
+    ok(/준비물 · 매트 · 쿠션/.test(env.opened.html) && /캐디 추천 · birdDog/.test(env.opened.html) && /data-uncaddie/.test(env.opened.html), '루틴 시트는 준비물과 캐디 추천 취소 버튼을 보여 준다');
     sheet(true, 'bridge'); const a = { top: env.opened.top, asked: asked.slice(), focused: focused.slice() };
     sheet(true, ''); sheet(false); sheet(true, 'nope');
     ok(a.top === 321 && a.asked.join() === '#sheetBody .sitem[data-ex="bridge"]' && a.focused.length === 1 && !!a.focused[0] && a.focused[0].preventScroll === true && focused.length === 1 && /data-ex="bridge" data-back="routine"/.test(env.opened.html), '운동 안내에서 돌아온 루틴 시트: 보던 위치 그대로, 초점은 떠났던 줄(.sitem[data-ex])에 스크롤 없이. 그 줄이 없거나 터치로 돌아오면 그대로');

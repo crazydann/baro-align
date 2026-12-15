@@ -246,8 +246,8 @@ window.SC = (() => {
   // pos: 자세 위치 (전환이 적게 순서를 정할 때 사용)  role: warm 준비 / cool 마무리에도 쓸 수 있음
   const META = {
     ppt: { goals: { pelvis: 3, strength: 1 }, pos: 'lie', role: ['warm'] },
-    breath9090: { goals: { pelvis: 3 }, pos: 'lie', role: ['warm', 'cool'] },
-    hipFlexor: { goals: { pelvis: 3, mobility: 2 }, pos: 'kneel', role: ['cool'] },
+    breath9090: { goals: { pelvis: 3 }, pos: 'lie', gear: '벽', role: ['warm', 'cool'] },
+    hipFlexor: { goals: { pelvis: 3, mobility: 2 }, pos: 'kneel', gear: '쿠션', role: ['cool'] },
     bridge: { goals: { strength: 3, pelvis: 2 }, pos: 'lie' },
     reverseCrunch: { goals: { pelvis: 2, strength: 2 }, pos: 'lie' },
     deadbug: { goals: { strength: 3, pelvis: 1 }, pos: 'lie' },
@@ -255,11 +255,11 @@ window.SC = (() => {
     bear: { goals: { strength: 3 }, pos: 'quad' },
     plank: { goals: { strength: 3, pelvis: 1 }, pos: 'prone' },
     sidePlank: { goals: { strength: 3 }, pos: 'side' },
-    pallof: { goals: { strength: 2, mobility: 1 }, pos: 'stand' },
+    pallof: { goals: { strength: 2, mobility: 1 }, pos: 'stand', gear: '밴드' },
     catCow: { goals: { mobility: 2, pelvis: 2 }, pos: 'quad', role: ['warm'] },
     clamshell: { goals: { strength: 2, pelvis: 1 }, pos: 'side', retired: true },
     sideAbd: { goals: { strength: 3, pelvis: 2 }, pos: 'side' },
-    wallSit: { goals: { strength: 3 }, pos: 'stand' },
+    wallSit: { goals: { strength: 3 }, pos: 'stand', gear: '벽' },
     sldl: { goals: { strength: 3, mobility: 1 }, pos: 'stand' },
     rockback: { goals: { mobility: 3, pelvis: 1 }, pos: 'quad', role: ['warm'] },
     hipIR: { goals: { mobility: 3 }, pos: 'lie' },
@@ -271,11 +271,21 @@ window.SC = (() => {
     hip9090: { goals: { mobility: 3 }, pos: 'sit' },
     wgs: { goals: { mobility: 3, pelvis: 1 }, pos: 'kneel' },
     hinge: { goals: { strength: 2, mobility: 1 }, pos: 'stand' },
-    address: { goals: { mobility: 3 }, pos: 'stand' },
+    address: { goals: { mobility: 3 }, pos: 'stand', gear: '클럽 또는 막대' },
     wrist: { goals: { mobility: 2 }, pos: 'stand', role: ['cool'] },
     child: { goals: { mobility: 1 }, pos: 'kneel', role: ['cool'] }
   };
   for (const id in META) Object.assign(EX[id], META[id], { goal: Object.entries(META[id].goals).sort((a, b) => b[1] - a[1])[0][0] });
+
+  // 도감과 지난 기록은 그대로 둔다. 새 루틴이나 중단한 루틴의 남은 부분에만 준비물 제한을 적용한다.
+  const canRecommend = id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(EX, id) && !EX[id].retired && EX[id].gear !== '밴드';
+  const CADDIE = ['openBook', 'wallSit', 'birdDog'];
+  function gearFor(steps) {
+    const moves = steps.map(h => EX[h.id]).filter(Boolean);
+    const items = new Set(moves.some(x => x.pos !== 'stand') ? ['매트'] : []);
+    for (const x of moves) if (x.gear) items.add(x.gear);
+    return Array.from(items);
+  }
 
   // ev: 근거 등급 (A 메타분석·RCT / B 연구 근거(EMG·관찰·소규모 시험) / C 전문가 합의·임상 관행) + 한 줄 요약
   // 출처 목록은 docs/PLAN.md '근거' 절 참고. 추천 엔진은 등급이 높은 운동을 조금 더 자주 고른다.
@@ -547,5 +557,5 @@ window.SC = (() => {
   const VIEWS = { side: '옆모습', front: '앞모습', back: '뒷모습' };
   const REGIONS = { abs: '복부', oblique: '옆구리', glute: '둔근', hipflex: '고관절 앞', ham: '햄스트링', quad: '허벅지 앞', tspine: '등·흉추', shoulder: '어깨', forearm: '전완·손목' };
 
-  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, MODES, SIMPLE, SIMPLE_N, SIMPLE_KEEP, SIMPLE_SETS, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText };
+  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, MODES, SIMPLE, SIMPLE_N, SIMPLE_KEEP, SIMPLE_SETS, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText, canRecommend, gearFor, CADDIE };
 })();

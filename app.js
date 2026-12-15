@@ -146,7 +146,7 @@ const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
 // 추천: 무엇을 넘기는지는 session.js(SC.recInput: 예시 기록이면 빈 기록으로, 동작 구성 · 난이도 · 나이에 맞춘 비중)
 function rec(min) {
   const m = min || S.min;
-  const k = [m, S.level, S.mode, S.demo, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), JSON.stringify(S.profile)].join('|');
+  const k = [m, S.level, S.mode, S.demo, S.history.length, S.checks.length, today(), JSON.stringify(S.prog), JSON.stringify(S.profile), S.golf && S.golf.caddie].join('|');
   if (!min && recCache && recCache.k === k) return recCache.r;
   const r = SC.recommend(SC.recInput(S, m, today()));
   if (!min) recCache = { k, r };
@@ -1021,6 +1021,14 @@ function levelRow() {
     <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
   return due ? `<button class="hero lvrow" data-check>${body}</button>` : `<a class="hero lvrow" href="#stats">${body}<span class="sr">기록 보기</span></a>`;
 }
+function gearNote(r) {
+  return `<span class="gear-note">준비물 · ${SC.gearFor(r.steps).join(' · ') || '없음'}</span>`;
+}
+function caddieNote(r) {
+  const id = S.golf && S.golf.caddie;
+  if (!id || !r.steps.some(h => h.id === id)) return '';
+  return `<div class="caddie-note"><span>캐디 추천 · ${xName(id, r.level)}</span><button data-uncaddie aria-label="캐디 추천 취소">담기 취소</button></div>`;
+}
 function homeView() {
   const r = rec(), pl = planOf(r), wk = regionLoad(ago(6), today());
   const now = new Date();
@@ -1033,7 +1041,8 @@ function homeView() {
     ${lvPick()}
     ${homeNote()}
     <div class="rec${pl.extra ? ' lrn' : ''}">
-      <div class="rh"><small>오늘 루틴</small><h3>${GOALS[r.focus]} 중심</h3>${recChip(r)}</div>
+      <div class="rh"><small>오늘 루틴${gearNote(r)}</small><h3>${GOALS[r.focus]} 중심</h3>${recChip(r)}</div>
+      ${caddieNote(r)}
       <div class="strip">${r.steps.map((h, i) => `<div>${poseFig(h.id, false, r.level)}<span>${i + 1}. ${SC.stripName(h.id, r.level)}</span></div>`).join('')}</div>
       ${learnBtn(pl, 'home')}
       ${camSwitch('camQuick', !!pl.extra)}
@@ -1065,6 +1074,7 @@ function routineSheet(restore, from) {
   const fold = (k, title, body) => `<details class="whyd shd" data-sh="${k}"${shOpen[k] ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
   openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
   <h2 class="rtitle">오늘 루틴 · ${minLabel(r.min)} · ${r.steps.length}가지 · ${MODES[okMode(r.mode)].name}</h2>
+  ${gearNote(r)}${caddieNote(r)}
   ${learnBtn(pl, 'routine')}
   <ol class="steplist">${r.steps.map((h, i) => { const tags = newTag(some && nw.includes(h.id)) + chTag(pl.changed.includes(h.id)); return `<li><button class="sitem" data-ex="${h.id}" data-back="routine"><span class="no">${i + 1}</span>${poseFig(h.id, false, lv)}<div><b>${xName(h.id, lv)}</b><span>${nbsp(SC.qtyMain(h, lv))}</span>${SC.qtyRest(h) ? `<span>${nbsp(SC.qtyRest(h))}</span>` : ''}${tags ? `<span>${tags}</span>` : ''}</div><span class="info" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></button></li>`; }).join('')}</ol>
   ${fold('opt', '난이도 · 카메라 코치', `${lvPick()}${camSwitch('camSheet')}`)}
@@ -2360,8 +2370,19 @@ document.addEventListener('click', async e => {
     if (had) { const b = $('#sheetBody .go2 .btn.big'); if (b) b.focus({ preventScroll: true }); }
     return;
   }
-  if ('start' in d) { const r = rec(); realStart(); startSession(r); return; } // 미리 본 루틴 그대로
-  if ('planstart' in d) { S.min = S.plan.min; const r = rec(); realStart(); startSession(r); return; }
+  if ('uncaddie' in d && S.golf) {
+    delete S.golf.caddie; save();
+    if ($('#sheet').hidden) route();
+    else { routineTop = 0; routineSheet(true); }
+    announce('캐디 추천을 취소했어요. 원래 루틴으로 돌아왔어요.'); return;
+  }
+  if ('start' in d || 'planstart' in d) {
+    if (P) return;
+    if ('planstart' in d) S.min = S.plan.min;
+    const r = rec(); // 미리 본 루틴 그대로. 미리 보기·이어하기에는 캐디 예약을 쓰지 않는다.
+    if (S.golf && S.golf.caddie && r.steps.some(h => h.id === S.golf.caddie)) { delete S.golf.caddie; save(); }
+    startSession(r); return;
+  }
   if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
   if ('routine' in d) { routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : ''); return; }
   if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
