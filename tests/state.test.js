@@ -407,6 +407,11 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
     entry('2027-01-01', [hole(62, 15), hole(70, 15, 'ppt'), hole(80, 15, 'hipFlexor')])
   ] });
   ok(ranked.comparable === 3 && same(ranked.improved.map(m => [m.id, m.gain]), [['hipFlexor', 20], ['ppt', 10]]), '가장 많이 개선된 두 동작만 오름폭이 큰 순서대로');
+  const oldBand = report({ ...SC.fresh(), history: [
+    entry('2026-12-01', [hole(40, 10, 'pallof')]),
+    entry('2027-01-01', [hole(50, 10, 'pallof'), hole(75, 30, 'bridge')])
+  ] });
+  ok(oldBand.improved[0].id === 'pallof' && oldBand.focus.move.id === 'bridge', '밴드 동작은 지난달과 비교하되 다음 집중 동작으로 권하지 않음');
   ok(report(SC.fresh(), '2024-03-31').previous.to === '2024-02-29' && report(SC.fresh(), '2025-03-31').previous.to === '2025-02-28' && report(SC.fresh(), '2026-05-01').previous.to === '2026-04-01', '지난달이 짧으면 말일까지 비교 · 윤년, 평년, 월초');
 }
 

@@ -1590,7 +1590,8 @@
     let lowest = null, comparable = 0;
     for (const [key, { id, lv, scores }] of now.moves) {
       const score = mean(scores);
-      if (!lowest || score < lowest.score) lowest = { id, lv, score };
+      // 과거의 팔로프 기록은 비교에 남기되 다음 집중 동작으로 권하지 않는다.
+      if (SC.canRecommend(id) && (!lowest || score < lowest.score)) lowest = { id, lv, score };
       if (!prev.moves.has(key)) continue;
       comparable++;
       const gain = score - mean(prev.moves.get(key).scores);
