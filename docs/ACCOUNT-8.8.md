@@ -34,6 +34,18 @@
 4. [공개 설정](../vendor/account/config.js)의 `firebase.appId`와 `firebase.apiKey`에 바로 웹 앱의 값을 넣는다. 관리자 키, OAuth 비밀 키, 인증 토큰은 절대 넣지 않는다. `node tests/platform.test.js --fix`로 캐시 지문을 갱신한 뒤 [통합 검사](CI.md)와 배포를 진행한다.
 5. Firebase SDK는 `tools/firebase-sdk`에서 `npm ci`와 `npm run build`로 재생성할 수 있다. 앱은 로컬에 묶은 Auth와 Firestore Lite를 쓰며 분석 SDK나 세션 리플레이를 포함하지 않는다.
 
+### Cloud Shell을 이용하는 경우
+
+콘솔에서 웹 앱을 추가하는 대신 [Google Cloud Shell](https://shell.cloud.google.com/?project=golfer-maker-mvp)에서 이 저장소의 [등록 도구](../tools/firebase-web-app.mjs)를 실행할 수 있다. 프로젝트 권한이 있는 본인 계정으로 실행한다. 기존에 같은 용도의 웹 앱을 다른 이름으로 등록했다면 콘솔에서 해당 앱을 먼저 확인한다.
+
+```sh
+node tools/firebase-web-app.mjs
+# 등록된 바로 전용 앱이 없을 때만 실행
+node tools/firebase-web-app.mjs --create
+```
+
+도구는 현재 로그인한 계정으로 웹 앱 목록을 확인한다. 생성 옵션이 있어도 이름이 `baro-align` 또는 `바로얼라인`인 앱이 이미 있으면 기존 앱을 사용한다. 결과로 나온 공개용 `appId`와 `apiKey`만 위 4단계에 사용한다. 이 도구는 로그인 제공업체나 보안 규칙, 호스팅, GitHub를 변경하지 않는다.
+
 ## Amplitude 준비
 
 같은 조직과 데이터 리전의 **바로 전용 프로젝트**에서 공개 수집 키와 리전(`US` 또는 `EU`)을 확인한다. 수집 목적·보관 기간·거부와 삭제 절차를 검토한 뒤 `amplitude.projectKey`와 `amplitude.region`을 설정한다. 두 값이 비어 있으면 동의 메뉴와 전송은 꺼져 있다. 공개 앱에서 인증된 바로 회원이 기기별로 동의한 이후의 이벤트만 해당 리전의 HTTP V2로 보낸다. 철회하거나 오프라인이면 전송하지 않으며 실패한 요청을 쌓아 두지 않는다.
