@@ -54,7 +54,6 @@ jobs:
       - run: node tests/e2e/smoke.js
 
   accounts:
-    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -86,8 +85,10 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
+          # The standalone CLI prepends its own Node without the inspector required by Playwright.
+          export QA_NODE="$(node -p 'process.execPath')"
           log="$RUNNER_TEMP/emulators.log"
-          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore 'node "$GITHUB_WORKSPACE/tests/e2e/accounts.js"' 2>&1 | tee "$log" || {
+          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore '"$QA_NODE" "$GITHUB_WORKSPACE/tests/e2e/accounts.js"' 2>&1 | tee "$log" || {
             # Only diagnostic lines from local demo services. Never echo the environment or test mail links.
             grep -E 'Error|^ *at .*accounts[.]js|^ *[+-] |^ok +|^ *[[:alpha:]]+Exception|^[[:space:]]+[-+]|⚠' "$log" |
               grep -Ev 'https?://|token|[Pp]assword|@example' | tail -16 | cut -c1-190 | sed 's/^/::error::/' || true

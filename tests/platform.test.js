@@ -45,7 +45,7 @@ const job = n => (yml.match(new RegExp('\\n  ' + n + ':\\n((?:(?:    .*)?\\n)*)'
 const needs = n => ((job(n).match(/^    needs: *(.+)$/m) || [])[1] || '').replace(/[\[\]\s]/g, '').split(',').filter(Boolean);
 ok(/^      - run: node tests\/e2e\/smoke\.js$/m.test(job('smoke')) && fs.existsSync(path.join(__dirname, 'e2e', 'smoke.js')) && /^    timeout-minutes: \d+$/m.test(job('smoke')), '배포 전에 브라우저 확인(tests/e2e/smoke.js)을 돌림 (제한 시간 있음)');
 ok(needs('smoke').includes('test') && needs('build').includes('smoke') && needs('deploy').includes('build'), `브라우저 확인이 실패하면 배포하지 않음: test → smoke → build → deploy (지금 smoke ← ${needs('smoke')}, build ← ${needs('build')}, deploy ← ${needs('deploy')})`);
-ok(needs('accounts').includes('test') && needs('build').includes('accounts') &&
+ok(needs('build').includes('test') && needs('build').includes('accounts') &&
   /--project demo-golfer-maker --only auth,firestore .*tests\/e2e\/accounts\.js/.test(job('accounts')) &&
   !job('accounts').includes('BARO_AUTH_ONLY') && needs('published').includes('deploy') &&
   /^      - run: node tests\/e2e\/published\.js$/m.test(job('published')),
