@@ -667,6 +667,19 @@
     return Math.round(Math.max(0.6, Math.min(1.6, p * m)) * 100) / 100;
   }
 
+  // 결과 화면을 연 동안만 미응답 번호를 기억한다. '못 끝냄'은 완료 여부를 바꾸므로 여기서는 받지 않는다.
+  // 같은 동작이 두 번 나오거나 답을 고쳐도 이 운동 직전의 배율부터 순서대로 한 번만 적용한다.
+  function lateRate(result, prog, index, d) {
+    const { e, before, unanswered } = result, h = e.holes[index];
+    if (!h || !unanswered.includes(index) || h.skip || h.d >= 2 || ![-1, 0, 1].includes(d)) return false;
+    h.d = d;
+    delete h.pending;
+    let p = before[h.id] || 1;
+    for (const step of e.holes) if (step.id === h.id) p = nextProg(p, step.d, step.skip);
+    prog[h.id] = p;
+    return true;
+  }
+
   /* ---------- 쉬워지면 한 번 알리기 (v7.2) ----------
    * 고르는 것은 시간과 난이도뿐이라, 고른 난이도가 쉬워졌을 때는 앱이 알려 줘야 한다. '쉬움'은 한 세트를 길게 하지만 체감 배율이 상한(×1.6)에 닿으면
    * 더는 달라지는 것이 없다(매일 10분이면 다섯 번 만에 닿고, 그 뒤로는 석 달째에도 같은 운동이다).
@@ -1674,7 +1687,7 @@
   const zoomHold = (work, cycle) => (work ? Math.max(ZOOM.HOLD, Math.round((cycle || 0) * 1250)) : 2000);
   Object.assign(SC, { ZOOM, zoomTrack, zoomWin, zoomCss, zoomHold });
 
-  Object.assign(SC, { T, TARGET, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, shift,
+  Object.assign(SC, { T, TARGET, targetFor, recommend, stepCost, prepSec, fit, holdSec, restOf, goalSec, checkScores, alignIndex, nextProg, lateRate, shift,
     NEW_N, moveKey, doneCount, doneAt, freshOf, isNew, isChanged, planned, durText, guideSteps, stepName, stepAt, figTp, figStays, holdAt, figSync, introText, isLearning, isWaiting,
     GATE, gateKind, gate, stallCue, gateStep, setCredit, setClock, creditDue, repHintAt, hintHead, nextSay,
     CUE, cntKo, sinoKo, ordKo, repWord, spoken, sayMs, cueOf, cueWords, cueFin, cuePh, cueOpenAt, cueText, cueCatch, cueSay, cueN, cueName, cueLeft, cueNow, cueTick, cueOn, chipCount, introWait, rateWait, repCue, introShort,

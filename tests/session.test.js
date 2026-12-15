@@ -2564,8 +2564,11 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     ok(JSON.stringify(z) === JSON.stringify(y.got), '저장된 난이도 · 구성이 그 사이 바뀌었어도 시작할 때의 난이도 · 구성으로 견준다');
     // 결과 화면은 그 목록을 이름으로 바꿔 SC.adjustText에 넘긴다
     ok(/const adj = SC\.adjustText\(seenAdj\(\)\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(appSrc), '결과 화면의 문장은 seenAdj가 고른 동작으로만 만든다');
-    // 운동을 끝낼 때(finish) 적어 두는 것: [동작, 운동 전 배율, 운동 후 배율] 이 순서로 — 뒤집히면 문장이 거꾸로 나온다(운동 화면 쪽이라 돌려 보지 않고 그 줄만 본다)
-    ok(/const before = \{ \.\.\.S\.prog \}, changes = \[\];\s+e\.holes\.forEach\(h => \{ S\.prog\[h\.id\] = SC\.nextProg\(S\.prog\[h\.id\], h\.d, h\.skip\); \}\);\s+for \(const id of new Set\(e\.holes\.map\(h => h\.id\)\)\) if \(\(before\[id\] \|\| 1\) !== S\.prog\[id\]\) changes\.push\(\[id, before\[id\] \|\| 1, S\.prog\[id\]\]\);/.test(appSrc), '운동을 끝낼 때 달라진 배율을 [동작, 전, 후]로 적어 둔다');
+    // 운동 직후와 체감을 고쳐 적은 뒤에 같은 함수로 운동 전과 후를 비교한다.
+    const diff = appFn('function progChanges(', { S: { prog: { bridge: 1.1, ppt: 1, plank: 0.99 } } });
+    const got = diff({ holes: ['bridge', 'ppt', 'plank', 'bridge'].map(id => ({ id })) }, { plank: 1.1 });
+    ok(/const before = \{ \.\.\.S\.prog \};\s+e\.holes\.forEach\(h => \{ S\.prog\[h\.id\] = SC\.nextProg\(S\.prog\[h\.id\], h\.d, h\.skip\); \}\);\s+const changes = progChanges\(e, before\);/.test(appSrc)
+      && JSON.stringify(got) === JSON.stringify([['bridge', 1, 1.1], ['plank', 1.1, 0.99]]), '운동을 끝낼 때 달라진 배율을 [동작, 전, 후]로 한 번씩 적어 둔다');
   }
 }
 // 48) 루틴 한 줄의 휴식은 따로(다음 줄), 좌우 동작은 '번', 홈 그림 줄의 짧은 이름

@@ -680,6 +680,13 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .resd .gw{margin-top:2px}
 .resd .bm{margin-top:12px}
 .resd .bm .dim{font-size:13px}
+.late-rate .dim{font-size:14px;line-height:1.5}
+.late-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:16px}
+.late-row b{grid-column:1/-1;font-size:15px}
+.late-row button{min-height:44px;border-radius:12px;background:#ffffff12;font-size:15px}
+.late-row button[aria-pressed=true]{color:#111318;background:var(--vial);font-weight:700}
+.late-rate [role=status]{color:var(--vial)}
+.res .adj:empty{display:none}
 @media (prefers-reduced-motion:reduce){.resd summary::after,.whyd summary::after{transition:none}}
 /* 기록 탭(v7.2): 펼쳐진 카드는 정렬 지수 추세 · 바로 투어 · 숫자 셋 · 최근 운동 · 최근 4주. 나머지는 접힌 '자세한 기록'과 설정의 접힌 '기록 관리'에 */
 /* 정렬 지수 카드: 가장 최근 체크의 세 가지 점수(홈의 큰 카드에 있던 것)와 다음 체크 날짜 */

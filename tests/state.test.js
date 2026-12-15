@@ -32,6 +32,20 @@ const resOk = rec.steps.map((h, i) => ({ d: i === 1 ? 1 : 0, form: 80, reps: nul
   ok(Gf.ballsFor(tap) === 0 && Gf.ballsFor({ ...tap, dur: 560 }) === 10, '운동 시간(dur)은 실제로 흘러간 시간: 20초면 공 0개, 9분 20초면 10개');
 }
 
+// 결과에서 체감을 바꾸더라도 방금 끝낸 운동의 시간, 인정률, 지급 내역은 같다.
+{
+  const e = SC.makeEntry(today, rec, resOk.map((r, i) => ({ ...r, pending: i === 0 })), 1800, 321, true);
+  const s = read({ ...SC.fresh(), history: [e] }).state, entry = s.history[0], id = entry.holes[0].id;
+  const result = { e: entry, before: { [id]: 1.2 }, unanswered: [0] };
+  const g = { balls: 0, paid: [], started: false }, paid = Gf.pay(g, s, today);
+  ok(entry.holes[0].pending && entry.holes.slice(1).every(h => !h.pending), '미응답과 직접 고른 적당은 저장 후에도 구별한다');
+  ok(!SC.lateRate(result, s.prog, 1, -1) && !SC.lateRate(result, s.prog, 0, 2) && entry.holes[1].d === 1, '직접 답한 동작과 완료 여부는 결과에서 바꾸지 않는다');
+  ok(SC.lateRate(result, s.prog, 0, -1) && s.prog[id] === 1.32 && !entry.holes[0].pending, '결과에서 쉬움을 고르면 다음 추천에 쓸 배율이 늘어난다');
+  ok(SC.lateRate(result, s.prog, 0, 1) && s.prog[id] === 1.08 && SC.lateRate(result, s.prog, 0, 1) && s.prog[id] === 1.08, '답을 고치거나 연달아 눌러도 운동 직전 배율 기준으로 한 번만 반영한다');
+  ok(entry.t === e.t && entry.dur === e.dur && entry.vr === e.vr && paid.balls === Gf.ballsFor(entry) && Gf.pay(g, s, today).balls === 0, '결과에서 다시 골라도 운동 시간 · 카메라 인정률 · 공과 지급 열쇠는 그대로');
+  ok(SC.lateRate(result, s.prog, 0, 0) && s.prog[id] === 1.2 && !read(s).state.history[0].holes[0].pending, '적당으로 바꾸면 시간은 원래대로, 답은 저장본에 남는다');
+}
+
 /* ---------- 2) 저장본·백업 점검 ---------- */
 {
   const fault = { code: 'sag', n: 2 }, step = { id: 'plank', sets: 2, sec: 20 }, r = { min: 5, level: 'normal', steps: [step] };

@@ -1927,6 +1927,11 @@ async function recoverDraft(action) {
   if (action && !$('#sheet').hidden) closeSheet();
   else if (!P && !tourOpen()) route();
 }
+function progChanges(e, before) {
+  const changes = [];
+  for (const id of new Set(e.holes.map(h => h.id))) if ((before[id] || 1) !== S.prog[id]) changes.push([id, before[id] || 1, S.prog[id]]);
+  return changes;
+}
 function alreadyFinished() {
   if (!lockFree) pullExt(); // Web Locks를 지원하지 않으면 마지막 순간에 다른 창의 기록을 확인
   if (!SC.recorded(S.history, P.t0)) return false;
@@ -1939,13 +1944,14 @@ function finish() {
   // 날짜는 시작한 날(자정을 넘겨 끝나도 연속 일수와 그 주의 운동 점수가 어긋나지 않게), 운동 시간은 실제로 흘러간 시간(일시정지 제외), t는 끝낸 시각
   const e = makeEntry(workoutDate(), P.r, P.res, P.act, Date.now(), P.camMode);
   e.started = P.t0;
-  const before = { ...S.prog }, changes = [];
+  const before = { ...S.prog };
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
-  for (const id of new Set(e.holes.map(h => h.id))) if ((before[id] || 1) !== S.prog[id]) changes.push([id, before[id] || 1, S.prog[id]]);
+  const changes = progChanges(e, before);
   delete S.draft;
   addEntry(S.history, e); const saved = save(); dropPlay();
   if (saved) askPersist();
-  P.phase = 'done'; P.result = { e, f: formOf(e), changes, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
+  const unanswered = e.holes.flatMap((h, i) => h.pending ? [i] : []);
+  P.phase = 'done'; P.result = { e, f: formOf(e), before, changes, unanswered, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
@@ -2455,6 +2461,39 @@ function seenAdj() {
   } catch (err) {}
   return R.seen;
 }
+function lateRateCard({ e, unanswered }) {
+  if (!unanswered.length) return '';
+  return `<details class="resd late-rate"><summary>체감 난이도 남기기 · 선택</summary>
+    <p class="dim">자동으로 넘어간 동작이에요. 고르면 바로 저장돼요. 비워 두면 적당으로 봐요.</p>
+    ${unanswered.map(i => {
+      const h = e.holes[i], label = `${i + 1}. ${xName(h.id, e.lv)}`;
+      return `<div class="late-row" role="group" aria-label="${label}"><b>${label}</b>
+        ${RATE.filter(x => x.d < 2).map(x => `<button data-late="${i}" data-value="${x.d}" aria-pressed="${!h.pending && h.d === x.d}">${x.name}</button>`).join('')}</div>`;
+    }).join('')}
+    <p class="dim" role="status" id="lateStatus"></p></details>`;
+}
+function rateAfter(t) {
+  if (!P || P.phase !== 'done') return;
+  const r = P.result, status = $('#lateStatus');
+  // 다른 탭에서 더 최근 운동을 끝냈거나 기록을 교체했다면 이 화면의 예전 배율로 덮지 않는다.
+  pullExt();
+  const e = S.history[S.history.length - 1];
+  if (!e || e.t !== r.e.t || e !== r.e && (JSON.stringify(e.holes) !== JSON.stringify(r.e.holes) ||
+      JSON.stringify(progChanges(e, r.before)) !== JSON.stringify(r.changes))) {
+    status.textContent = '다른 화면에서 기록이 바뀌어 체감을 저장하지 않았어요.';
+    return;
+  }
+  r.e = e;
+  const i = +t.dataset.late;
+  if (!SC.lateRate(r, S.prog, i, +t.dataset.value)) return;
+  r.changes = progChanges(e, r.before);
+  r.seen = recCache = null;
+  r.saved = save();
+  for (const b of t.parentElement.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === t));
+  status.textContent = r.saved ? `${xName(e.holes[i].id, e.lv)} · ${t.textContent} 저장했어요` : '저장 공간을 확인해 주세요. 체감을 저장하지 못했어요.';
+  const adj = SC.adjustText(seenAdj().map(([id, a, b]) => [xName(id, e.lv), a, b]));
+  $('#play .adj').textContent = adj.replace(/한 세트를/g, '한\u00a0세트를');
+}
 // v7.2: 첫 화면에 운동 시간 · 완료 · 연속(카메라 모드면 카메라 인정) · 바로 투어 두 줄 · 홈으로가 다 들어온다. 나머지는 그 아래 접힌 '오늘 운동 자세히'에.
 //   셋째 칸은 연속이 이틀부터일 때만 '5일 / 연속'이고, 그 아래면 '1/3일 / 이번 주'(v7.4, streakOr)
 //   투어 카드 두 줄: 받은 것 / 어느 목적의 운동이 어느 능력치가 됐는지(v6.1의 약속) + 라운드 하러 가기. 운동 점수와 난이도 배율은 투어 안에서 본다
@@ -2477,10 +2516,11 @@ function renderResult() {
     ${P.result.saved === false ? '<p class="savebad" role="alert">이 운동을 저장하지 못했어요 · 저장 공간을 확인하고, 기록 탭에서 백업을 내보내 주세요</p>' : ''}
     <div class="tiles${e.cam ? ' t4' : ''}"><div><b>${mmss(e.dur)}</b>운동 시간</div><div><b>${done}/${e.holes.length}</b>완료</div><div><b>${sv}</b>${row ? '연속' : '이번 주'}</div>${e.cam ? `<div class="vr"><b>${Math.round(e.vr * 100)}%</b>카메라 인정</div>` : ''}</div>
     ${got || ups.length ? `<button class="golfcta" data-golf><span><b><span class="sr">바로 투어 · </span>${got ? got + ' 받음' : '능력치가 올랐어요'}</b><em>${tour}</em></span><i aria-hidden="true">⛳</i></button>` : ''}
-    ${adj ? `<p class="dim adj">${adj.replace(/한 세트를/g, '한&nbsp;세트를')}</p>` : ''}
+    <p class="dim adj">${adj.replace(/한 세트를/g, '한&nbsp;세트를')}</p>
     ${checkDue() ? `<div class="nextplan"><div><small>정렬 지수</small><b>이번 주 체크가 아직이에요</b></div><button class="btn" data-check>1분 체크</button></div>` : ''}
     ${resultNote()}
     <div class="ctrl" style="grid-template-columns:1fr"><button class="main" id="home">홈으로</button></div>
+    ${lateRateCard(P.result)}
     ${postureCard(e)}
     <details class="resd"><summary>오늘 운동 자세히</summary>
       <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
@@ -2603,6 +2643,7 @@ document.addEventListener('click', async e => {
   }
   if ('close' in d) { closeSheet(); return; }
   if (d.rate !== undefined) { rate(+d.rate); return; }
+  if (d.late !== undefined) { rateAfter(t); return; }
   switch (t.id) {
     case 'demoClear': realStart(); save(); recCache = null; route(); break; // 운동을 시작할 때와 같은 목록을 이어 간다 (카메라·소리 설정, 투어)
     case 'warnOk': if (lost && !lostSeen) lostSeen = true; else notice = ''; renderTop(); break; // 보이는 줄만 닫는다: '읽지 못했어요'가 떠 있는 동안 백업을 불러왔으면 그것을 닫은 다음에 '백업을 불러왔어요'가 보인다 (전에는 함께 지워졌다)
