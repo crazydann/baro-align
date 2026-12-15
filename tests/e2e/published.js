@@ -6,7 +6,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { readFileSync, mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
@@ -37,12 +38,19 @@ function expected() {
   return { worker: sha(sw), entries };
 }
 
-async function launch() {
+async function launch(dir) {
   const { SMOKE_CHROME, CHROME_BIN } = process.env;
   const browsers = SMOKE_CHROME ? [SMOKE_CHROME] : [CHROME_BIN].filter(Boolean).concat('');
   for (const exe of browsers) {
     try {
-      return await chromium.launch({ headless: true, timeout: 30000, ...(exe ? { executablePath: exe } : { channel: 'chrome' }) });
+      const opts = { headless: true, timeout: 30000, ...(exe ? { executablePath: exe } : { channel: 'chrome' }) };
+      if (!dir) return await chromium.launch(opts);
+      return await chromium.launchPersistentContext(path.join(dir, 'profile'), {
+        ...opts, viewport: null, args: ['--no-first-run', '--no-default-browser-check'],
+        env: { ...process.env, HOME: dir, XDG_CONFIG_HOME: path.join(dir, 'config'),
+          XDG_DATA_HOME: path.join(dir, 'data'), XDG_CACHE_HOME: path.join(dir, 'cache'),
+          XDG_STATE_HOME: path.join(dir, 'state'), XDG_RUNTIME_DIR: dir }
+      });
     } catch (e) {
       if (SMOKE_CHROME || !exe) throw e;
       console.warn('CHROME_BIN 실행 실패, 설치된 Chrome으로 다시 시도합니다.', message(e));
@@ -61,6 +69,19 @@ async function probe(base, hash, end) {
   }
 }
 
+async function guestOnly(context, base, entries, errors) {
+  const allowed = new Set(entries.map(e => new URL(e.file, base).href).concat(base + 'sw.js'));
+  await context.route('**/*', route => {
+    const r = route.request();
+    if (r.method() === 'GET' && allowed.has(r.url()) && r.url().startsWith(base)) return route.continue();
+    errors.push('배포 목록 밖의 요청을 차단함 ' + r.method() + ' ' + new URL(r.url()).pathname);
+    return route.abort();
+  });
+  context.on('weberror', e => errors.push(message(e.error())));
+  context.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
+  context.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + new URL(r.url()).pathname); });
+}
+
 async function install(browser, base, entries, end) {
   const context = await browser.newContext({
     viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
@@ -69,16 +90,7 @@ async function install(browser, base, entries, end) {
   const errors = [];
   const timer = setTimeout(() => context.close({ reason: '배포 대기 3분 초과' }).catch(() => {}), end - Date.now());
   try {
-    const allowed = new Set(entries.map(e => new URL(e.file, base).href).concat(base + 'sw.js'));
-    await context.route('**/*', route => {
-      const r = route.request();
-      if (r.method() === 'GET' && allowed.has(r.url()) && r.url().startsWith(base)) return route.continue();
-      errors.push('배포 목록 밖의 요청을 차단함 ' + r.method() + ' ' + new URL(r.url()).pathname);
-      return route.abort();
-    });
-    context.on('weberror', e => errors.push(message(e.error())));
-    context.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
-    context.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + new URL(r.url()).pathname); });
+    await guestOnly(context, base, entries, errors);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const home = await page.goto(base, { timeout: 30000 });
@@ -192,6 +204,46 @@ async function offline({ context, page, errors }, base) {
   console.log('ok  320×568에서 바로 코치 오프라인 준비 완료 · 설정과 계정 화면에 가로 넘침 없음');
 }
 
+// Chrome의 PWA 설치는 일반 프로필이 필요하다. 앱과 바로가기 모두 이 실행 전용 임시 홈에 격리한다.
+async function standalone(base) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'baro-pwa-'));
+  const manifestId = base + 'index.html', errors = [];
+  let context;
+  try {
+    context = await launch(dir);
+    context.setDefaultTimeout(15000);
+    await guestOnly(context, base, expected().entries, errors);
+    const page = context.pages()[0];
+    await page.goto(base, { timeout: 30000 });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 45000 });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('PWA.install', { manifestId, installUrlOrBundleUrl: base });
+    try {
+      await cdp.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
+      await page.locator('#settingsLink').click();
+      await page.locator('#birthYear').fill('1994');
+      await page.locator('#birthYear').blur();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('baro.v1'))?.profile.birth === 1994);
+      await context.setOffline(true);
+      const [app] = await Promise.all([context.waitForEvent('page'), cdp.send('PWA.launch', { manifestId })]);
+      await app.locator('#view [data-start]').waitFor();
+      assert.equal(await app.evaluate(() => navigator.onLine), false);
+      assert(await app.evaluate(() => matchMedia('(display-mode: standalone)').matches), 'PWA가 독립 창으로 열리지 않았어요');
+      await app.setViewportSize({ width: 320, height: 568 });
+      await app.locator('#settingsLink').click();
+      assert.equal(await app.locator('#birthYear').inputValue(), '1994');
+      await app.locator('#accountOpen').click();
+      await app.locator('#accountPanel #accountTitle').waitFor();
+      await fits(app, '설치한 앱의 계정', ['#sheetBody', '#accountPanel']);
+      assert(!errors.length, errors.join(' / '));
+    } finally { await cdp.send('PWA.uninstall', { manifestId }); }
+  } finally {
+    try { await context?.close(); }
+    finally { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
+  }
+  console.log('ok  Chrome에 PWA 설치 · 오프라인 독립 창 실행 · 비회원 설정 유지 · 설치 제거');
+}
+
 (async () => {
   const base = target(process.argv.slice(2));
   console.log('배포 확인', base);
@@ -200,6 +252,7 @@ async function offline({ context, page, errors }, base) {
     const site = await waitForPublish(browser, base);
     await offline(site, base);
   } finally { await browser.close(); }
+  await standalone(base);
 })().catch(e => { console.error('FAIL', e); process.exitCode = 1; });
 
 setTimeout(() => { console.error('FAIL 배포 확인이 5분을 넘겼어요'); process.exit(1); }, 300000).unref();

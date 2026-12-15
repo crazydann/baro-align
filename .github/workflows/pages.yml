@@ -76,14 +76,23 @@ jobs:
             firebase.json
             firestore.rules
           sparse-checkout-cone-mode: false
-      - name: Verify Firebase CLI and run both emulators
+      - name: Verify Firebase CLI
         run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
           curl -fsSL --retry 3 https://github.com/firebase/firebase-tools/releases/download/v15.40.0/firebase-tools-linux -o "$RUNNER_TEMP/firebase"
           echo "f9d7d30c7b715a203e2cf01833c02187f2c0e0409a2d4f7a9f725b13b8b4096d  $RUNNER_TEMP/firebase" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/firebase"
-          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore 'node "$GITHUB_WORKSPACE/tests/e2e/accounts.js"'
+      - name: Run the account flow against shared rules
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          log="$RUNNER_TEMP/emulators.log"
+          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore 'node "$GITHUB_WORKSPACE/tests/e2e/accounts.js"' 2>&1 | tee "$log" || {
+            # Only diagnostic lines from local demo services. Never echo the environment or test mail links.
+            grep -E 'Error|^ *at .*accounts[.]js|^ *[+-] |^ok +|^ *[[:alpha:]]+Exception|^[[:space:]]+[-+]|⚠' "$log" |
+              grep -Ev 'https?://|token|[Pp]assword|@example' | tail -16 | cut -c1-190 | sed 's/^/::error::/' || true
+            exit 1
+          }
 
   build:
     needs: [test, smoke, accounts]
