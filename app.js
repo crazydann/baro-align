@@ -5,9 +5,9 @@ const { fresh, planSec, makeEntry, okGender, okLevel, okMode } = SC; // 기록�
 const $ = s => document.querySelector(s);
 const KEY = 'baro.v1', OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 const LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v8.6): 기록 탭 맨 아래 맺음말에 '바로 v8.6 (32)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+// 지금 어느 판인지(v8.7): 기록 탭 맨 아래 맺음말에 '바로 v8.7 (33)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.6', sw: 32 };
+const VER = { name: 'v8.7', sw: 33 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -594,11 +594,16 @@ let ac = null;
 function releaseAudio() { try { if (ac) { ac.close(); ac = null; } } catch (e) {} Voice.stop(); }
 // 전화·시리·화면 잠금·앱 전환 뒤에는 오디오가 멈춰 있다(iOS는 'interrupted', 그 밖에는 'suspended'). 소리를 내기 전, 운동 화면을 누를 때, 앱으로 돌아올 때 다시 켠다
 function wakeAudio() { try { if (ac && ac.state !== 'running' && ac.state !== 'closed') { const p = ac.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} }
+// 비프음을 꺼도 코치 음성은 독립적으로 재생한다. 누른 자리에서 오디오를 열어 둔다.
+function openAudio() {
+  if (!ac || ac.state === 'closed') { mixWithMusic(); ac = new (window.AudioContext || window.webkitAudioContext)(); }
+  wakeAudio();
+  return ac;
+}
 function beep(freq = 880, dur = 0.12) {
   if (!S.sound) return;
   try {
-    if (!ac) { mixWithMusic(); ac = new (window.AudioContext || window.webkitAudioContext)(); }
-    wakeAudio();
+    openAudio();
     const o = ac.createOscillator(), g = ac.createGain();
     o.frequency.value = freq; g.gain.value = 0.12;
     o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
@@ -651,7 +656,9 @@ const Voice = (() => {
   const keep = new Set(); // 말이 끝날 때까지 붙들어 둔다 (먼저 치워지면 끝났다는 신호가 안 오는 브라우저가 있다)
   const syn = () => { try { return window.speechSynthesis || null; } catch (e) { return null; } };
   const has = () => !!syn() && typeof window.SpeechSynthesisUtterance === 'function';
-  const can = () => !!S.voice && has();
+  let bank = null;
+  const coach = () => bank && (!S.vox || !has()) ? bank.status() : '';
+  const can = () => !!S.voice && (has() || !!coach());
   const now = () => performance.now();
   // 무엇으로 말할지 고른다(SC.voicePick). 다시 고르는 때: 목록이 바뀜(voiceschanged) · 저장된 선택이 달라짐 · 지난번에 목록이 비어 있었음
   function pick() {
@@ -701,9 +708,49 @@ const Voice = (() => {
     drain();
     tell();
   }
-  function done(me) { if (cur !== me) return; clearTimeout(me.t); keep.delete(me.u); cur = null; drain(); }
+  function clearCurrent() {
+    if (!cur) return;
+    clearTimeout(cur.t);
+    if (cur.clip) cur.clip.stop();
+    else keep.delete(cur.u);
+    cur = null;
+  }
+  function done(me) {
+    if (cur !== me) return;
+    clearCurrent();
+    drain();
+    // 미리 듣기나 결과 안내가 끝나면 다른 앱의 음악 볼륨이 바로 돌아오게 한다.
+    if (me.clip && !cur && !wait && !pend && (!P || P.phase === 'done')) {
+      clearTimeout(audioOff);
+      audioOff = setTimeout(releaseAudio, 300);
+    }
+  }
   // again = 안전장치가 목소리를 바꿀 때 다시 읽을 말인가: 보통 속도의 안내와 '들어 보기'
   function utter(text, guide, rate, again) {
+    // 기존 안내·박자 대기열을 공유한다. 디코딩 도중 멈춘 말은 재생하거나 다시 읽지 않는다.
+    if (coach() === 'loading' && guide && !ac) {
+      // 아직 내려받는 중이어도 운동 시작 탭에서 오디오를 열어 둔다. 비프음을 꺼 둔 iOS도 다음 말부터 재생할 수 있다.
+      try { if (P) openAudio(); } catch (e) {}
+    }
+    if (coach() === 'ready') {
+      try {
+        const me = { guide, long: guide && rate === 1 };
+        me.clip = bank.play(openAudio(), text, () => done(me), () => {
+          if (cur !== me) return;
+          cur = null;
+          if (!device(text, guide, rate, again)) drain();
+        });
+        if (me.clip) {
+          cur = me;
+          if (!P || P.phase === 'done') { clearTimeout(audioOff); audioOff = setTimeout(releaseAudio, 9000); }
+          return true;
+        }
+      } catch (e) {} // 오디오를 열 수 없으면 기기 목소리로
+    }
+    return device(text, guide, rate, again);
+  }
+  function device(text, guide, rate, again) {
+    if (!has()) return false;
     let me = null;
     try {
       const v = chosen().voice;
@@ -740,7 +787,7 @@ const Voice = (() => {
   function unpend() { const p = pend; pend = null; if (p && p.fate) p.fate(false); }
   // 말하던 것을 끊는다. 그 뒤 0.25초는 말하지 않는다
   function hush() {
-    if (cur) { clearTimeout(cur.t); keep.delete(cur.u); cur = null; }
+    clearCurrent();
     unwatch(); busy = null; // 끊은 말로는 '소리가 안 난다'고 결론짓지 않는다
     if (!used) return;
     gen++; // cancel 안에서 바로 오는 신호도 끊긴 말의 것으로 가려낸다
@@ -776,34 +823,55 @@ const Voice = (() => {
     guiding: () => !!wait || (!!cur && cur.guide),
     // 끝 신호를 기다리던 안내를 놓아준다: 준비가 그 안내를 기다릴 만큼 기다렸는데도(SC.CUE.INTRO초) 끝 신호가 한 번도 온 적이 없다 → 끝 신호를 주지 않는 기기로 보고(noEnd) 지금부터 세게 한다.
     // (그 화면의 첫 안내 = 첫 운동의 소개에서만 일어난다. 놓아주지 않으면 첫 운동은 '삼, 이, 일' 없이 시작하고 '시작'도 늦는다.) 끝 신호가 온 적이 있는 기기에서는 아무것도 하지 않는다: 정말 아직 말하는 중이다
-    free() { if (cur && cur.long && !ends) { noEnd = true; done(cur); } },
+    free() { if (cur && !cur.clip && cur.long && !ends) { noEnd = true; done(cur); } },
     // 설정의 '들어 보기': 음성 안내가 꺼져 있어도, 누른 그 자리에서 지금 고른 목소리로 말한다(말하던 것은 끊는다). 말하기 기능이 없으면 false
     // 자동인데 기본 목소리가 응답하지 않아 목록의 첫 목소리로 넘어가 있으면: 이 화면에서 처음 누를 때 한 번, 기본 목소리(언어만)로 다시 해 본다. 신호가 오면 그 뒤로 기본 목소리로 말하고(첫 말이 늦게 시작해 잘못 넘어간 기기가 돌아온다),
     // 이번에도 2초 동안 신호가 없으면 목록의 목소리로 다시 들려준다(그 뒤로는 누를 때마다 바로 그 목소리로)
     sample(text) {
-      if (!has() || !text) return false;
+      if ((!has() && !coach()) || !text) return false;
       unpend(); clearTimeout(graceT); hush();
       if (bare < 0 && !redo && chosen().forced) { redo = true; bare = 0; stale = true; }
       wait = { text, rate: SC.CUE.RATE, again: true }; drain(); return true;
     },
     // 설정 화면에 보여 줄 것: has 말하기 기능이 있는가, list 한국어 목소리 [{ key, label, robot }], key 지금 쓰이는 선택('' = 자동),
     // forced 자동인데 기기의 기본 목소리가 응답하지 않아 목록의 첫 목소리로 말하는 중인가
-    voices() { if (!has()) return { has: false, list: [], key: '', forced: false }; const s = pick(); return { has: true, list: s.list, key: s.key, forced: s.forced }; },
+    coach,
+    voices() {
+      if (!has() && !bank) return { has: false, list: [], key: '', forced: false };
+      const s = pick();
+      return { has: true, list: s.list, key: s.key || (bank && S.vox && has() ? 'baro:device' : ''), forced: s.forced, trainer: !!bank, device: has() };
+    },
     // fn = 목록이 바뀌었거나(voiceschanged) 안전장치가 목소리를 바꿨을 때 부를 것
-    init(fn) { try { onList = fn || null; const s = syn(); if (!s) return; pick(); if (s.addEventListener) s.addEventListener('voiceschanged', () => { stale = true; if (onList) try { onList(); } catch (e) {} }); } catch (e) {} }
+    init(fn) {
+      onList = fn || null;
+      if (window.BaroVoice) bank = window.BaroVoice.create(tell);
+      try {
+        const s = syn();
+        if (!s) return;
+        pick();
+        if (s.addEventListener) s.addEventListener('voiceschanged', () => { stale = true; tell(); });
+      } catch (e) {}
+    }
   };
 })();
 Voice.init(() => voxFill());
 const say = text => Voice.say(SC.spoken(text)); // 안내의 숫자 · 영문 · 기호는 한글로 옮겨 말한다 (화면의 글은 그대로)
 /* 설정의 '목소리' 줄 (v7.3). 무엇으로 말할지와 목록은 Voice.voices()(= session.js의 SC.voicePick). 말하기 기능이 없는 브라우저에서는 줄을 그리지 않는다.
- * 고르면 바로 저장하고(S.vox, '' = 자동), 다음 말부터 그 목소리다. '들어 보기'는 음성 안내가 꺼져 있어도 누른 그 자리에서 말한다 */
+ * 고르면 바로 저장한다. S.vox가 비어 있으면 바로 코치 우선, baro:device는 기기 자동 선택, 나머지는 사용자가 고른 기기 목소리다. '들어 보기'는 음성 안내가 꺼져 있어도 누른 그 자리에서 말한다 */
 let voxH = ''; // 지금 그려 둔 선택 칸의 안쪽 (목록이 그대로면 다시 그리지 않는다)
 let voxLate = false; // 고르는 중이라 새 목록을 넣지 못했다: 초점이 떠나면 채운다 (아래 voxFill · 초점이 떠날 때)
 function voxHelp(forced) {
+  const state = Voice.coach && Voice.coach();
+  if (state === 'ready') return '오프라인에서도 바로 코치가 안내해요. 음성이 없는 문구는 기기가 읽어요.';
+  if (state === 'loading') return '바로 코치 음성을 준비 중이에요. 잠시 기기 목소리로 안내해요.';
+  if (state === 'failed') return '바로 코치를 불러오지 못해 기기 목소리로 안내해요';
   return forced ? '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' : '자동은 기기의 기본 한국어 목소리예요 · 아이폰은 웹 앱에 목소리를 몇 가지만 내줘요';
 }
 function voxOpts(v) {
-  return '<option value="">자동 · 기기 기본 목소리</option>' + v.list.map(x => `<option value="${esc(x.key)}"${x.key === v.key ? ' selected' : ''}>${esc(x.label)}${x.robot ? ' · 기계음' : ''}</option>`).join('');
+  const trainer = v.trainer ? '<option value="">바로 코치 · AI 음성</option>' : '';
+  const auto = v.trainer ? 'baro:device' : '';
+  const device = v.device === false ? '' : `<option value="${auto}"${auto && auto === v.key ? ' selected' : ''}>자동 · 기기 기본 목소리</option>`;
+  return trainer + device + v.list.map(x => `<option value="${esc(x.key)}"${x.key === v.key ? ' selected' : ''}>${esc(x.label)}${x.robot ? ' · 기계음' : ''}</option>`).join('');
 }
 function voxRow() {
   const v = Voice.voices(); if (!v.has) return '';
@@ -1646,6 +1714,7 @@ const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했
 function route() {
   const r = ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
   const v = $('#view');
+  if (v.dataset.r === 'stats' && r !== 'stats' && !P && !Voice.idle()) releaseAudio();
   if (v.dataset.r !== r) libOpen = false; // 탭을 새로 열면 도감은 접힌 채로
   if (v.dataset.r !== r) stOpen = {};     // 기록 탭의 접힌 줄(자세한 기록 · 더 보기 · 기록 관리)도
   let html;
@@ -3072,7 +3141,10 @@ document.addEventListener('change', e => {
   // 그 줄은 자동일 때 무엇이 말하는지를 적는데, 고를 때 고치지 않으면 탭을 다시 열 때까지 옛 글이 남는다
   // (검토: 목록의 첫 목소리로 넘어가 있을 때 Flo를 골라도 '목록의 첫 목소리로 말해요'가 그대로였고, 탭을 다시 연 뒤 자동으로 되돌리면 Eddy가 말하는데 '자동은 기기의 기본 한국어 목소리예요'라고 했다)
   // 고치는 것은 그 줄뿐이다(voxFill을 부르지 않는다): 선택 칸은 이미 고른 것을 보여 주고 있고, 칸이 제 '바뀜'을 알리는 중에 그 칸의 목록을 갈아 끼우지 않는다 — 아이폰에서는 고르는 판이 아직 떠 있을 수 있는데, 거기서 어떻게 되는지 볼 수 없었다
-  if (e.target.id === 'voxSel') { S.vox = SC.okVox(e.target.value); save(); setTxt($('#voxD'), voxHelp(Voice.voices().forced)); }
+  if (e.target.id === 'voxSel') {
+    if (Voice.voices().trainer) Voice.stop();
+    S.vox = SC.okVox(e.target.value); save(); setTxt($('#voxD'), voxHelp(Voice.voices().forced));
+  }
   if (e.target.id === 'camFile' && e.target.files[0] && P && P.camMode) camStart(e.target.files[0]);
   if (e.target.id === 'backupIn' && e.target.files[0]) importBackup(e.target.files[0], e.target);
 });

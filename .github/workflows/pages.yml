@@ -28,6 +28,7 @@ jobs:
       - run: node tests/golf.test.js
       - run: node tests/state.test.js
       - run: node tests/pose.test.js
+      - run: node tests/voice.test.js
       - run: node tests/platform.test.js
 
   # 배포 전 브라우저 확인: 배포할 파일 그대로를 러너에 깔린 크롬으로 열어 본다(첫 화면 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기).

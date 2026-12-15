@@ -19,7 +19,7 @@ ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는
 // 순서도 약속이다: app.js는 열리자마자 첫 화면을 그리므로 그 앞에 나머지가 모두 있어야 하고(뒤에 실린 그림 파일은 첫 화면에서 쓰이지 않는다), golf.js는 golf-art.js를 쓴다
 const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
 ok(shellJs.every(f => scripts.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f)).join(', '));
-const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'app.js'];
+const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');

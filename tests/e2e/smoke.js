@@ -1,7 +1,7 @@
 // 배포 전 브라우저 확인: node tests/e2e/smoke.js   (처음 한 번: tests/e2e에서 pnpm install --frozen-lockfile)
 //   배포 묶음을 pages.yml의 복사 목록 그대로 임시 폴더에 만들고, GitHub Pages처럼 하위 경로(/baro/) 아래에 올려 실제 브라우저(헤드리스 크롬)로 열어 본다.
 //   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 기록 탭의 설정에 있는 '목소리' 줄 · 도감 전체 → 바로 투어의 장면과 스윙 한 번
-//   B. 서비스 워커를 켠 앱: 앱 파일과 자세 인식 파일이 저장되고, 인터넷을 끊고 다시 열어도 홈이 뜬다
+//   B. 서비스 워커를 켠 앱: 앱·자세 인식·음성 파일 저장 → 인터넷 없이 다시 열기 → 바로 코치 미리 듣기와 운동 소개, 일시정지
 //   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 기록 백업을 내보내고 그 파일을 다시 불러오기(불러왔다는 알림 줄을 '확인'으로 닫는다) → 투어(치던 라운드)
 //   D. 말하기 기능을 말없는 가짜로 바꿔 끼운 앱: 설정의 '들어 보기' → 기본 목소리가 신호를 주지 않으면 목록의 첫 목소리로 넘어가 다시 읽고 설명 줄이 바뀐다 → 목소리를 고르면 · 자동으로 되돌리면 그 줄과 저장된 선택
 //   E. 크롬의 가짜 카메라를 준 앱(실제 시간): '카메라 코치'를 켜고 시작 → 인식 표시가 뜰 때까지(자세 인식 파일을 읽어 영상 한 장을 분석한다) → '카메라 끄기' → 나가기
@@ -9,7 +9,7 @@
 //   G. 카메라 판정과 음성을 모의로 주고 반복 오류가 결과와 다음 같은 동작의 첫 안내로 이어지는지 본다
 //   H. 320px 야간 테마와 동작 줄이기에서 네 탭, 운동 도감, 비교 시범, 옷장, 새 코스와 성장 기록을 확인한다
 //   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다(E에서 자세 인식 묶음이 남긴 콘솔 오류만은 적기만 한다). 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
-//   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 음성(소리가 나는지 · 어떤 목소리인지 · 세는 말: 헤드리스 크롬에는 목소리가 없다. D의 가짜는 앱의 규칙이 도는지만 보여 준다), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
+//   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 스피커로 들리는 소리·발음·박자(B는 실제 음성 버퍼, D는 기기 음성의 안전장치 확인), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
 // 환경 변수
 //   SMOKE_SRC     확인할 소스 폴더 (기본: 이 저장소). 그 폴더는 읽기만 한다
 //   SMOKE_CHROME  쓸 브라우저 실행 파일(주면 그것만 쓴다). 없으면 CHROME_BIN, 그것이 안 열리면 설치된 크롬(channel: 'chrome'). 브라우저를 내려받지 않는다
@@ -44,7 +44,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.binarypb': 'application/octet-stream' };
 function serve(dir) {
-  const log = []; // 보낸 응답: [상태, 경로]
+  const log = []; // 보낸 응답 [상태, 경로, 서비스 워커 설치·갱신용 요청인가]
   const srv = http.createServer((req, res) => {
     let p = '/';
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) {}
@@ -52,7 +52,7 @@ function serve(dir) {
     const file = path.join(dir, q.endsWith('/') ? q + 'index.html' : q);
     const st = (get || hd) && q && file.startsWith(dir + path.sep) && fs.existsSync(file) ? fs.statSync(file) : null;
     const code = !get && !hd ? 405 : st && st.isFile() ? 200 : 404;
-    log.push([code, p]);
+    log.push([code, p, req.headers['service-worker'] === 'script']);
     if (code !== 200) { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(hd ? undefined : '없음'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'max-age=600' });
     if (hd) res.end(); else fs.createReadStream(file).pipe(res);
@@ -188,9 +188,18 @@ const VIEW = { viewport: { width: 390, height: 763 }, locale: 'ko-KR', timezoneI
 const WAIT = 15000; // 한 걸음을 기다리는 가장 긴 시간(ms). 평소에는 바로 지나간다
 const CAM_WAIT = 30000; // E에서 카메라가 켜져 인식 표시가 뜨기를 기다리는 가장 긴 시간(ms). 자세 인식 파일(약 15MB)을 읽고 첫 장을 분석하는 데 개발 환경(GPU 없음)에서 6~9초 걸렸다
 const KEY = 'baro.v1';
+const DEVICE = 'baro:device', COACH_LABEL = '바로 코치 · AI 음성', DEVICE_LABEL = '자동 · 기기 기본 목소리';
 const NOW = new Date('2026-12-16T10:00:00+09:00'); // A에서 쓰는 가짜 시계의 지금: 수요일 오전 (주말 대회가 열리지 않는 날)
 const SAT = new Date('2026-12-19T10:00:00+09:00'); // C에서 쓰는 가짜 시계의 지금: 토요일 오전 (주말 대회가 열리는 날, 견본의 마지막 운동 한 주 뒤)
 const stored = page => page.evaluate(k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, KEY); // 지금 저장돼 있는 기록
+
+// Web Audio의 시계는 Playwright의 가짜 시계와 별개다. 시간을 빨리 넘기는 운동은 기기 음성으로, 실제 음성 파일은 B에서 확인한다.
+async function selectDevice(page) {
+  await page.locator('#tabs [data-r="stats"]').click();
+  await page.locator('#voxSel').selectOption(DEVICE);
+  await page.locator('#tabs [data-r="home"]').click();
+  await page.locator('#view [data-start]').waitFor();
+}
 
 const startInView = page => page.evaluate(() => {
   const button = document.querySelector('#view [data-start]'), r = button.getBoundingClientRect();
@@ -238,6 +247,7 @@ async function flowA(browser, base, dir) {
     ok(await page.locator('#view [data-start]').isVisible(), '루틴 시트를 닫으면 홈으로 돌아옴');
 
     step('운동');
+    await selectDevice(page);
     const min = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#view [data-min]')].map(b => +b.dataset.min)));
     await page.locator(`#view [data-min="${min}"]`).click();
     await page.locator(`#view [data-min="${min}"][aria-checked="true"]`).waitFor();
@@ -307,17 +317,17 @@ async function flowA(browser, base, dir) {
     const metric = key => page.locator(`#monthlyReport [data-metric="${key}"] b`).textContent();
     ok(await metric('days') === '1일' && await metric('minutes') === Math.round(e.dur / 60) + '분' &&
       await metric('alignment') === '–' && await metric('camera') === '–', '월간 리포트는 내 운동 하루만 반영하고 미측정 지수와 카메라 인정률은 비워 둠');
-    // 설정의 '목소리' 줄 (v7.3): 말하기 기능이 있는 브라우저에서만 그린다. 소리는 보지 않는다: 줄의 모양과 이름, 그리고 '들어 보기'가 음성 안내를 꺼 둔 채로도 누른 그 자리에서 말하기를 부르는지만 본다
+    // 운동 전에 고른 기기 음성이 예시에서 내 기록으로 넘어온 뒤에도 유지되고, 음성 안내를 꺼도 미리 들을 수 있다.
     step('목소리 줄');
     const vox = await page.evaluate(() => {
       const speech = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function', row = document.querySelector('#view .set.vox'); if (!row) return { speech, row: false };
       const q = s => row.querySelector(s), sel = q('#voxSel'), btn = q('#voxTry'), lab = q('label'), help = sel && document.getElementById(sel.getAttribute('aria-describedby') || ''), sw = document.querySelector('#swVoice');
       const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; }, R = box(row), inRow = el => { const b = box(el); return b.h >= 44 && b.l >= R.l - 0.5 && b.r <= R.r + 0.5; };
-      return { speech, row: true, after: !!sw && sw.closest('.set').nextElementSibling === row, lab: !!lab && lab.htmlFor === 'voxSel' && lab.textContent.trim() === '목소리', first: sel ? sel.options[0].textContent : '', auto: !!sel && sel.value === '' && sel.selectedIndex === 0,
+      return { speech, row: true, after: !!sw && sw.closest('.set').nextElementSibling === row, lab: !!lab && lab.htmlFor === 'voxSel' && lab.textContent.trim() === '목소리', first: sel?.options[0]?.textContent, second: sel?.options[1]?.textContent, device: sel?.value,
         help: help ? help.textContent.trim() : '', btn: btn ? btn.textContent.trim() + '|' + (btn.getAttribute('aria-label') || '') : '', fit: !!sel && !!btn && inRow(sel) && inRow(btn) && R.r <= innerWidth };
     });
-    ok(vox.speech ? vox.row && vox.after && vox.lab && vox.first === '자동 · 기기 기본 목소리' && vox.auto && /아이폰/.test(vox.help) && vox.btn === '들어 보기|목소리 들어 보기' && vox.fit : !vox.row,
-      vox.speech ? `설정의 '목소리' 줄: '음성 안내' 바로 아래, 이름표가 선택 칸에 이어져 있고 첫 칸 '${vox.first}'가 골라져 있음, 설명 줄과 '들어 보기' 버튼이 있고 줄 안에 들어감` : "말하기 기능이 없는 브라우저: '목소리' 줄을 그리지 않음");
+    ok(vox.speech && vox.row && vox.after && vox.lab && vox.first === COACH_LABEL && vox.second === DEVICE_LABEL && vox.device === DEVICE && /아이폰/.test(vox.help) && vox.btn === '들어 보기|목소리 들어 보기' && vox.fit,
+      "설정에서 바로 코치 다음에 기기 기본 목소리가 있고 운동 전에 고른 기기 음성을 유지함. 이름표·설명·들어 보기 버튼이 줄 안에 들어감");
     if (vox.speech && vox.row) {
       // 음성 안내를 끄고 누른다. 말하기를 부르는 것을 지켜본다(부른 그대로 넘긴다). 앞의 운동에서 이미 말한 화면이라 앱은 하던 말을 끊고 0.25초 뒤에 말한다: 시계를 0.3초 돌린다
       await page.locator('#view #swVoice[aria-checked="true"]').click();
@@ -326,9 +336,9 @@ async function flowA(browser, base, dir) {
       await page.locator('#view #voxTry').click();
       await run(300);
       const said = await page.evaluate(() => window.__said), off = await stored(page);
-      ok(said.length === 1 && said[0].text === '올리기 삼, 이, 일. 여기까지' && said[0].lang === 'ko-KR' && !!off && off.voice === false && off.vox === '',
-        `'들어 보기': 음성 안내를 꺼 둔 채로도 누르면 말하기를 한 번 부름 ("${said[0] ? said[0].text : ''}" · ${said[0] ? said[0].lang : '?'}${said[0] && said[0].voice ? ' · ' + said[0].voice : ' · 목소리는 정하지 않음'}). 저장된 선택은 자동('')`);
-    } else ok(!vox.row, "말하기 기능이 없는 브라우저: '들어 보기'도 없음");
+      ok(said.length === 1 && said[0].text === '올리기 삼, 이, 일. 여기까지' && said[0].lang === 'ko-KR' && !!off && off.voice === false && off.vox === DEVICE,
+        `음성 안내를 꺼도 기기 음성으로 미리 듣기를 한 번 호출함 (${said[0]?.text || '없음'})`);
+    }
     step('기록 탭');
     await page.locator('#libD > summary').click();
     const tile = '#libBody button[data-ex]';
@@ -383,6 +393,26 @@ async function flowA(browser, base, dir) {
 }
 
 /* ---------- B. 서비스 워커를 켠 앱: 저장 → 인터넷 없이 다시 열기 ---------- */
+// 브라우저의 실제 MP3 디코딩과 Web Audio 재생을 그대로 두고, 음성 신호가 있는 버퍼의 시작·종료·중단만 기록한다.
+// 휴대폰 오디오 잠금을 푸는 무음 버퍼나 비프음(oscillator)은 음성으로 세지 않는다.
+function observeAudio() {
+  const nodes = new WeakMap(), clips = window.__clips = [];
+  const proto = AudioBufferSourceNode.prototype, start = proto.start, stop = proto.stop;
+  proto.start = function (...args) {
+    const result = start.apply(this, args), buffer = this.buffer;
+    if (buffer && buffer.duration > 0.05 && buffer.getChannelData(0).some(v => Math.abs(v) > 0.005)) {
+      const clip = { ended: false, stopped: false };
+      nodes.set(this, clip); clips.push(clip);
+      this.addEventListener('ended', () => { clip.ended = true; }, { once: true });
+    }
+    return result;
+  };
+  proto.stop = function (...args) {
+    const result = stop.apply(this, args), clip = nodes.get(this);
+    if (clip && !clip.ended && (!args[0] || args[0] <= this.context.currentTime + 0.1)) clip.stopped = true;
+    return result;
+  };
+}
 async function flowB(browser, base, dir, log) {
   const sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8');
   const list = name => { const m = sw.match(new RegExp('const ' + name + ' = (\\[[^\\]]*\\]);')); return m ? new Function('return ' + m[1])() : null; };
@@ -422,21 +452,62 @@ async function flowB(browser, base, dir, log) {
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     const miss = await missing(V, SHELL, 0);
     ok(!miss.length, `서비스 워커가 켜지고 저장본 ${V}에 앱 파일 ${SHELL.length}개가 모두 있음${miss.length ? ': 빠진 것 ' + miss.join(', ') : ''}`);
+    const voiceFiles = ['player.js', 'ko.json', 'ko.bin'].map(f => 'vendor/voice/' + f);
+    ok(voiceFiles.every(f => SHELL.includes(f)) && !(await missing(V, voiceFiles, 0)).length, '바로 코치 재생기와 한국어 음성 파일이 앱과 함께 저장됨');
     step('자세 인식 파일 저장');
     const left = await missing(AIV, AI, WAIT);
     ok(!left.length, `화면이 열린 뒤 자세 인식 파일 ${AI.length}개가 저장본 ${AIV}에 채워짐 (앱이 스스로 받는다)${left.length ? ': 빠진 것 ' + left.join(', ') : ''}`);
     await clean(bad, '서비스 워커 설치');
 
     step('오프라인으로 다시 열기');
+    // 기기 음성은 호출 여부만 살피고, 바로 코치는 실제 시계로 재생한다.
+    await ctx.addInitScript(fakeSpeech, VOICES);
+    await ctx.addInitScript(observeAudio);
     const before = log.length;
+    // Playwright에서 페이지가 오프라인이어도 Chromium 자체의 워커 갱신 확인은 서버에 닿는다.
+    // 브라우저가 붙인 전용 헤더와 sw.js 경로가 모두 맞는 경우만 제외한다.
+    const appRequests = () => log.slice(before).filter(([, path, worker]) => !(worker && path === ROOT + 'sw.js'));
     await ctx.setOffline(true);
     await page.reload();
     await page.locator('#view [data-start]').waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => null));
     const ctl = await page.evaluate(() => !!navigator.serviceWorker.controller);
-    ok(ctl && log.length === before, `인터넷을 끊고 다시 열어도 홈이 뜸 (서비스 워커가 저장본으로 응답 · 서버에 온 요청 ${log.length - before}건)`);
+    ok(ctl && !appRequests().length, `인터넷을 끊고 다시 열어도 홈이 뜸 (서비스 워커가 저장본으로 응답 · 앱 요청 ${appRequests().length}건)`);
     await fits(page, '오프라인 홈');
     await clean(bad, '오프라인');
+
+    step('인터넷 없이 바로 코치 들어 보기');
+    const openVoice = async () => {
+      await page.locator('#tabs [data-r="stats"]').click();
+      await page.locator('#voxD').filter({ hasText: /오프라인/, hasNotText: /준비 중/ }).waitFor();
+      return page.locator('#voxSel').inputValue();
+    };
+    const choice = await openVoice();
+    await page.locator('#swSound[aria-checked="true"]').click();
+    await page.locator('#swVoice[aria-checked="true"]').click();
+    const disabled = await stored(page);
+    ok(choice === '' && disabled.vox === '' && !disabled.sound && !disabled.voice, '오프라인에서 기본 바로 코치를 유지한 채 비프음과 음성 안내를 끔');
+    await page.locator('#voxTry').click();
+    await page.waitForFunction(() => window.__clips.length && window.__clips.every(c => c.ended && !c.stopped));
+    ok(await page.evaluate(() => !window.__said.length && !navigator.onLine), '두 소리 설정을 꺼도 들어 보기에서 기기 합성 없이 저장된 바로 코치 음성을 재생함');
+
+    step('인터넷 없이 첫 운동 안내와 일시정지');
+    await page.locator('#swVoice[aria-checked="false"]').click();
+    await page.reload();
+    const restored = await openVoice(), prefs = await stored(page);
+    ok(restored === '' && prefs.vox === '' && !prefs.sound && prefs.voice, '다시 열어도 바로 코치와 음성 켬·비프음 끔 설정을 유지함');
+    await page.locator('#tabs [data-r="home"]').click();
+    await page.locator('#view [data-min="5"]').click();
+    await page.locator('#view [data-start]').click();
+    await page.waitForFunction(() => window.__clips.some(c => !c.ended && !c.stopped));
+    await page.locator('#play #pause').click();
+    await page.waitForFunction(() => window.__clips.some(c => c.stopped && c.ended));
+    const stopped = await page.evaluate(() => ({
+      paused: document.querySelector('#pause').textContent.includes('계속'),
+      offline: !navigator.onLine, calls: window.__said.length, pending: window.__clips.filter(c => !c.ended && !c.stopped).length
+    }));
+    ok(stopped.paused && stopped.offline && !stopped.calls && !stopped.pending && !appRequests().length, '첫 운동 소개를 바로 코치로 재생하고 일시정지하면 재생이 멈춤. 기기 합성과 앱의 서버 요청 없음');
+    await clean(bad, '오프라인 바로 코치', page);
   } catch (e) {
     ok(false, `${at}: ${first(e)}`);
     await clean(bad, at);
@@ -579,7 +650,7 @@ async function flowD(browser, base) {
   let page = null, at = '';
   const step = s => { at = s; STEP = 'D · ' + s; };
   const AUTO = /^자동은 기기의 기본 한국어 목소리예요/, FORCED = '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요';
-  const view = () => page.evaluate(() => { const sel = document.querySelector('#voxSel'); return { help: document.querySelector('#voxD').textContent.trim(), vals: [...sel.options].map(o => o.value), names: [...sel.options].slice(1).map(o => o.textContent.trim()), val: sel.value, said: window.__said.slice() }; });
+  const view = () => page.evaluate(() => { const sel = document.querySelector('#voxSel'); return { help: document.querySelector('#voxD').textContent.trim(), vals: [...sel.options].map(o => o.value), names: [...sel.options].map(o => o.textContent.trim()), val: sel.value, said: window.__said.slice() }; });
   const told = l => l.map(x => `"${x.text}" · ${x.lang || '언어 없음'} · ${x.voice || '목소리는 정하지 않음'}`).join(' → ') || '없음';
   try {
     step('가짜 말하기로 열기');
@@ -591,9 +662,14 @@ async function flowD(browser, base) {
     await page.locator('#view [data-start]').waitFor();
     await page.locator('#tabs a[data-r="stats"]').click();
     await page.locator('#view #voxSel').waitFor();
+    const initial = await view();
+    ok(initial.vals.join('|') === ['', DEVICE, ...VOICES.map(vkey)].join('|') && initial.val === '' && initial.names[0] === COACH_LABEL &&
+      initial.names[1] === DEVICE_LABEL && /준비 중|오프라인/.test(initial.help) && !initial.said.length,
+      `첫 선택은 바로 코치, 다음은 기기 기본과 한국어 목소리 두 가지 (${initial.names.join(', ')})`);
+    await page.locator('#voxSel').selectOption(DEVICE);
     const v0 = await view();
-    ok(v0.vals.join('|') === ['', ...VOICES.map(vkey)].join('|') && v0.val === '' && AUTO.test(v0.help) && !v0.said.length,
-      `가짜 말하기로 연 설정의 '목소리' 줄: 자동이 골라져 있고 목록에 한국어 목소리 ${v0.names.length}가지(${v0.names.join(', ')}), 설명 줄은 '${v0.help.split(' · ')[0]} …'`);
+    ok(v0.val === DEVICE && AUTO.test(v0.help) && !v0.said.length && (await stored(page)).vox === DEVICE,
+      '기기 기본 목소리를 선택하면 설명이 바뀌고 선택이 저장됨');
 
     // 그 화면에서 처음 하는 말이라 누른 그 자리에서 말한다. 자동이고 목록에는 기계음뿐이다 → 목소리를 정하지 않고 언어만 준다
     step('들어 보기');
@@ -614,12 +690,32 @@ async function flowD(browser, base) {
     await run(100);
     const v3 = await view(), s3 = await stored(page);
     ok(v3.val === vkey(VOICES[1]) && AUTO.test(v3.help) && !!s3 && s3.vox === vkey(VOICES[1]), `목소리(${VOICES[1]})를 고르면 설명 줄이 보통 설명으로 돌아오고 고른 것이 저장됨 (저장된 선택 '${s3 ? s3.vox : '?'}'${AUTO.test(v3.help) ? '' : ` ✗ 설명 줄 '${v3.help}'`})`);
-    await page.locator('#view #voxSel').selectOption('');
+    await page.locator('#view #voxSel').selectOption(DEVICE);
     await run(100);
     const v4 = await view(), s4 = await stored(page);
-    ok(v4.val === '' && v4.help === FORCED && !!s4 && s4.vox === '', `자동으로 되돌리면 설명 줄이 다시 넘어간 설명으로, 저장된 선택은 자동('${s4 ? s4.vox : '?'}')${v4.help === FORCED ? '' : ` ✗ 설명 줄 '${v4.help}'`}`);
+    ok(v4.val === DEVICE && v4.help === FORCED && !!s4 && s4.vox === DEVICE, `기기 기본으로 되돌리면 대체 목소리 설명이 다시 표시됨 (${v4.help})`);
+    await page.locator('#voxSel').selectOption('');
+    const coach = await view();
+    ok(coach.val === '' && /준비 중|오프라인/.test(coach.help) && (await stored(page)).vox === '', '바로 코치로 되돌리면 설명과 저장된 선택도 복원됨');
     await fits(page, '목소리 줄');
     await clean(bad, '목소리 안전장치', page);
+
+    // 같은 설정으로 다시 열되 음성 색인만 깨진 경우. 서버 오류와 구별되도록 정상 응답에 읽을 수 없는 JSON을 담는다.
+    step('바로 코치 파일 손상 시 기기 음성으로 전환');
+    let broken = false;
+    await page.route('**/vendor/voice/ko.json*', route => {
+      broken = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{' });
+    });
+    await page.reload();
+    await run(2000); // 서비스 워커를 막은 환경에서 음성 파일을 직접 불러오기까지의 대기 시간
+    await page.locator('#voxD').filter({ hasText: /불러오지 못해 기기/ }).waitFor();
+    await page.locator('#voxTry').click();
+    await run(300);
+    const fallback = await view();
+    ok(broken && fallback.val === '' && (await stored(page)).vox === '' && fallback.said.length === 1 && fallback.said[0].lang === 'ko-KR' && fallback.said[0].text === '올리기 삼, 이, 일. 여기까지',
+      '음성 색인을 읽지 못하면 기기 음성으로 미리 듣기를 제공하고 저장된 바로 코치 선택은 바꾸지 않음');
+    await clean(bad, '음성 파일 오류 시 대체 안내', page);
   } catch (e) {
     ok(false, `${at}: ${first(e)}`);
     await clean(bad, at);
@@ -756,6 +852,7 @@ async function flowF(browser, base) {
     await ctx.clock.pauseAt(NOW);
     page = await ctx.newPage();
     await page.goto(base);
+    await selectDevice(page);
     await click('#view [data-min="5"]');
     await click('#view [data-start]');
     await until('#pRate [data-rate="0"]');
@@ -837,6 +934,7 @@ async function flowG(browser, base) {
     await ctx.addInitScript(fakeSpeech, VOICES);
     page = await ctx.newPage();
     await page.goto(base);
+    await selectDevice(page);
     // 실제 카메라의 시작과 해제는 E에서 본다. 여기서는 브릿지의 두 번의 실수를 정해진 순서대로 보낸다.
     await page.evaluate(() => {
       window.Coach.open = ({ onState, onFrame }) => {
@@ -868,7 +966,7 @@ async function flowG(browser, base) {
     await page.locator('#play #pName').waitFor();
     await ctx.clock.runFor(500);
     const lines = await page.evaluate(() => window.__said.map(s => s.text));
-    ok(lines.join(' ').split('갈비뼈를 내려요').length === 2, '다시 열어 카메라 없이 같은 동작을 시작해도 첫 소개에 짧은 교정을 한 번만 붙임');
+    ok((await stored(page)).vox === DEVICE && lines.join(' ').split('갈비뼈를 내려요').length === 2, '다시 열어도 기기 음성 선택을 유지하고 같은 동작의 첫 소개에 짧은 교정을 한 번만 붙임');
     await clean(bad, '개인 맞춤 교정', page);
   } catch (e) {
     ok(false, `${STEP}: ${first(e)}`);
