@@ -1540,6 +1540,59 @@
     } catch (e) { return null; }
   }
 
+  /* 월간 운동 리포트. 시작일 기준으로 오늘까지와 지난달 같은 날짜까지(짧은 달은 말일까지)를 견준다.
+   * 운동한 날의 기준은 기록 탭에서 넘긴다. 예전 기록의 dur 0은 시간을 모르므로 계획 시간으로 채우지 않는다.
+   * 카메라를 중간에 끈 뒤 시간대로 끝내도 cam은 켜진 채로 v 0이 남는다. 자세 점수도 인정 시간도 없으면 미측정이다. */
+  function monthlyReport(s, today, did = e => e.holes.some(done)) {
+    if (s.demo) return null;
+    const first = today.slice(0, 8) + '01', last = shift(first, -1);
+    const prevEnd = last.slice(0, 8) + (today.slice(8) < last.slice(8) ? today.slice(8) : last.slice(8));
+    const mean = values => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+    function period(to) {
+      const from = to.slice(0, 8) + '01';
+      const within = e => !e.demo && e.date >= from && e.date <= to;
+      const dates = new Set(), camera = [], moves = new Map(), completed = [];
+      let seconds = 0;
+      for (const e of s.history) {
+        if (!within(e) || !did(e)) continue;
+        dates.add(e.date);
+        if (e.dur > 0) seconds += e.dur;
+        for (const h of e.holes) {
+          if (!done(h)) continue;
+          completed.push(h);
+          const scored = isNum(h.form, 0, 100);
+          if (e.cam && isNum(h.v, 0, 36000) && (h.v > 0 || scored)) camera.push(h);
+          if (!scored || EX[h.id].retired) continue;
+          const key = moveKey(h.id, e.lv);
+          if (!moves.has(key)) moves.set(key, { id: h.id, lv: lvKey(e.lv), scores: [] });
+          moves.get(key).scores.push(h.form);
+        }
+      }
+      const indices = s.checks.filter(within).map(alignIndex).filter(Number.isFinite);
+      const metrics = { from, to, days: dates.size, minutes: seconds ? Math.round(seconds / 60) : null,
+        alignment: mean(indices), camera: camera.length ? Math.round(camRate(camera) * 100) : null };
+      return { metrics, moves, completed };
+    }
+    const now = period(today), prev = period(prevEnd), improved = [];
+    let lowest = null, comparable = 0;
+    for (const [key, { id, lv, scores }] of now.moves) {
+      const score = mean(scores);
+      if (!lowest || score < lowest.score) lowest = { id, lv, score };
+      if (!prev.moves.has(key)) continue;
+      comparable++;
+      const gain = score - mean(prev.moves.get(key).scores);
+      if (gain > 0) improved.push({ id, lv, gain });
+    }
+    improved.sort((a, b) => b.gain - a.gain);
+    // 자세 점수의 초록 구간(85점)에 아직 못 미친 동작의 주된 부위. 없으면 단련한 부위 중 시간이 가장 짧은 곳.
+    const weak = lowest && lowest.score < 85 ? lowest : null;
+    const weights = weak ? EX[weak.id].mus : loadOf(now.completed);
+    const region = Object.keys(weights).sort((a, b) => weak ? weights[b] - weights[a] : weights[a] - weights[b])[0];
+    return { current: now.metrics, previous: prev.metrics, comparable, improved: improved.slice(0, 2),
+      focus: region ? { region, move: weak } : null };
+  }
+  Object.assign(SC, { monthlyReport });
+
   /* ---------- 백업 알림 (v7.2) ----------
    * 기록은 이 기기에만 있다. 마지막으로 백업을 내보낸 때(S.bk)를 적어 두고, 오래됐으면 결과 화면에 조용한 한 줄로 알린다(어디에 보여 줄지는 app.js):
    *   내보낸 지 30일이 지났거나, 그 뒤로 운동을 20번 했거나, 한 번도 내보내지 않았는데 운동이 20번이 됐을 때. 예시 기록에는 알리지 않는다.

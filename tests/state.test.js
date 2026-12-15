@@ -354,5 +354,47 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
     ok(SC.pick3('', '', eddy) === eddy && SC.pick3('', yuna, eddy) === yuna && SC.pick3(eddy, '', eddy) === '' && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(app), '두 탭의 고른 목소리: 바꾼 쪽의 값 (건드리지 않은 탭이 다른 탭에서 고른 목소리를 자동으로 되돌리지 않는다)'); }
 }
 
+/* 월간 운동 리포트 */
+{
+  const hole = (form, v, id = 'bridge', sec = 40) => ({ id, sets: 1, sec, form, v, d: 0 });
+  const entry = (date, holes, extra) => ({ date, holes, min: 5, cam: true, dur: 120, lv: 'normal', ...extra });
+  const report = (s, date = '2027-01-12') => SC.monthlyReport(s, date, e => Gf.ballsFor(e) > 0);
+  const state = { ...SC.fresh(), history: [
+    entry('2026-12-01', [hole(60, 15), hole(70, 15, 'ppt')], { lv: 'easy' }),
+    entry('2026-12-12', [hole(70, 30)]),
+    entry('2026-12-13', [hole(97, 40)]),
+    entry('2027-01-01', [hole(80, 40), hole(null, 0), { ...hole(99, 40, 'ppt'), d: 2 }]),
+    entry('2027-01-01', [hole(90, 0, 'hipFlexor', 60)]),
+    entry('2027-01-03', [hole(null, null)], { cam: false, dur: 68 }),
+    entry('2027-01-04', [hole(10, 5)], { dur: 5 }),
+    entry('2027-01-05', [{ ...hole(10, 5), skip: true }]),
+    entry('2027-01-06', [hole(100, 40)], { demo: true }),
+    entry('2027-01-12', [hole(70, 20)]),
+    entry('2027-01-13', [hole(100, 40)])
+  ], checks: [
+    { date: '2026-12-12', wall: 3 }, { date: '2026-12-13', wall: 1 },
+    { date: '2027-01-01', wall: 1 }, { date: '2027-01-02' }, { date: '2027-01-08', wall: 1, demo: true },
+    { date: '2027-01-12', rot: 2 }, { date: '2027-01-13', rot: 3 }
+  ] };
+  const before = JSON.stringify(state), r = report(state);
+  ok(r.previous.from === '2026-12-01' && r.previous.to === '2026-12-12' && r.previous.days === 2 && r.previous.minutes === 4 && r.previous.alignment === 35 && r.previous.camera === 50, '월간 리포트 · 1월은 전년 12월 같은 날짜까지만 비교');
+  ok(r.current.days === 3 && r.current.minutes === 7, '같은 날은 하루, 시간은 합계에서 반올림. 예시·전부 건너뜀·몇 초 만에 넘김·내일은 제외');
+  ok(r.current.alignment === 78 && r.current.camera === 30, '측정된 정렬 지수만 평균. 카메라는 인정 60초 ÷ 계획 200초, 좌우·실제 0초 포함, 미측정·못 끝냄 제외');
+  ok(r.comparable === 1 && same(r.improved, [{ id: 'bridge', lv: 'normal', gain: 10 }]) && r.focus.region === 'glute' && r.focus.move.score === 75, '같은 동작의 자세 평균 65 → 75점, 다음 집중 부위는 브릿지의 둔근');
+  ok(report({ ...state, demo: true }) === null && before === JSON.stringify(state), '예시 상태는 리포트 없음, 계산 전후 저장 원본 그대로');
+  const none = report(SC.fresh());
+  ok(none.current.days === 0 && none.current.minutes === null && none.current.alignment === null && none.current.camera === null && !none.improved.length && !none.focus, '기록이 없으면 측정값·개선 동작·집중 부위도 없음');
+  const old = report({ ...SC.fresh(), history: [entry('2027-01-01', [hole(null, 0)], { dur: 0 })] });
+  ok(old.current.days === 1 && old.current.minutes === null && old.current.camera === null && old.focus.region === 'abs' && !old.focus.move, '시간을 모르는 옛 기록과 카메라 미측정은 수치에서 제외, 자세 점수가 없으면 단련 시간이 짧은 부위 안내');
+  const hard = report({ ...state, history: [state.history[0], entry('2027-01-12', [hole(95, 0)], { lv: 'hard' })] });
+  ok(hard.current.camera === 0 && !hard.comparable && !hard.improved.length, '측정된 인정률 0%는 보존. 한 발 브릿지와 기본 브릿지는 비교하지 않음');
+  const ranked = report({ ...SC.fresh(), history: [
+    entry('2026-12-01', [hole(60, 10), hole(60, 10, 'ppt'), hole(60, 10, 'hipFlexor')]),
+    entry('2027-01-01', [hole(62, 15), hole(70, 15, 'ppt'), hole(80, 15, 'hipFlexor')])
+  ] });
+  ok(ranked.comparable === 3 && same(ranked.improved.map(m => [m.id, m.gain]), [['hipFlexor', 20], ['ppt', 10]]), '가장 많이 개선된 두 동작만 오름폭이 큰 순서대로');
+  ok(report(SC.fresh(), '2024-03-31').previous.to === '2024-02-29' && report(SC.fresh(), '2025-03-31').previous.to === '2025-02-28' && report(SC.fresh(), '2026-05-01').previous.to === '2026-04-01', '지난달이 짧으면 말일까지 비교 · 윤년, 평년, 월초');
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\n모두 통과');
 process.exit(fail ? 1 : 0);

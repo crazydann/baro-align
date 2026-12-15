@@ -684,6 +684,23 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .ckrow span{font-size:13px;color:var(--soft)}
 .how{margin-top:4px}
 .how summary{min-height:0;padding:12px 0} /* 누르는 자리 44px */
+/* 월간 운동 리포트 */
+#monthlyReport .note{margin-top:0}
+#monthlyReport table{table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
+#monthlyReport :is(th,td){padding:9px 1px;white-space:normal}
+#monthlyReport th:first-child{width:32%;font-weight:650}
+#monthlyReport :is(th+th,td){text-align:right}
+#monthlyReport :is(th,td):nth-child(2){padding-right:6px}
+#monthlyReport td:nth-child(3){background:var(--card);padding-right:6px}
+#monthlyReport th:nth-child(3){padding-right:6px;color:var(--ink);font-weight:750}
+#monthlyReport td:last-child{font-size:13px}
+#monthlyReport h3{font-size:15px;margin:16px 0 5px}
+#monthlyReport p{font-size:14px;color:var(--soft)}
+#monthlyReport p b{white-space:nowrap;color:var(--blue)}
+#monthlyReport .how{margin-bottom:-10px}
+#monthlyReport .how[open]{margin-bottom:0}
+#monthlyReport p+p{margin-top:8px}
+@media (max-width:359px){#monthlyReport table{font-size:13px}}
 /* 카드 안의 접힌 줄: 최근 운동의 '더 보기' · 설정의 '기록 관리 · 백업 · 지우기' */
 .fold2{border-top:1px solid var(--line)}
 .fold2 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-size:15px;font-weight:700}

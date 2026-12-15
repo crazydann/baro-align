@@ -1225,7 +1225,39 @@ function tourCard() {
   const rs = Golf.resumeOf(t.round); // 투어 홈의 '이어하기 · N번 홀'과 같은 값 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
   return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${rs ? (rs.done ? '라운드 결과 보기' : `${rs.hole}번 홀 이어하기`) : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
 }
-// 기록 탭 (v7.2): 펼쳐진 채로 보이는 것은 '어떻게 하고 있나' — 정렬 지수 추세(세 가지 점수 · 다음 체크) · 바로 투어 · 숫자 셋 · 최근 운동(세 줄, 그다음은 '더 보기') · 최근 4주.
+function monthlyCard() {
+  const report = SC.monthlyReport(S, today(), didWork);
+  const start = '<section class="card" id="monthlyReport"><h2>월간 운동 리포트</h2>';
+  if (!report) return start + '<p class="note">내 기록으로 시작하면 지난달과 비교할 수 있어요. 예시 기록은 제외해요.</p></section>';
+  const { current, previous, improved, comparable, focus } = report;
+  const empty = p => !p.days && p.alignment == null;
+  if (empty(current) && empty(previous)) return start + '<p class="note">운동이나 주간 체크를 기록하면 이번 달 변화가 여기에 보여요.</p></section>';
+  const period = p => `${Number(p.to.slice(5, 7))}월 ${p.from === p.to ? '1' : '1~' + Number(p.to.slice(8))}일`;
+  const row = (key, name, unit) => {
+    const a = current[key], b = previous[key], change = a == null || b == null ? null : a - b;
+    const value = n => n == null ? '–' : n + unit;
+    const diff = change == null ? '–' : !change ? '같음' : (change > 0 ? '+' : '') + change + (key === 'camera' ? '%p' : unit);
+    return `<tr data-metric="${key}"><th scope="row">${name}</th><td>${value(b)}</td><td><b>${value(a)}</b></td><td>${diff}</td></tr>`;
+  };
+  const gain = improved.length ? improved.map(m => `${xName(m.id, m.lv)} <b>+${m.gain}점</b>`).join(' · ')
+    : comparable ? '지난달보다 평균 자세 점수가 오른 동작은 아직 없어요.' : '두 달 모두 자세 점수가 있는 동작이 필요해요.';
+  const move = focus && focus.move;
+  return `${start}
+    <p class="note">${period(current)} · ${period(previous)}과 비교</p>
+    <table aria-label="전월 동일 기간 비교">
+      <thead><tr><th scope="col">항목</th><th scope="col">지난달</th><th scope="col">이번 달</th><th scope="col">변화</th></tr></thead>
+      <tbody>${row('days', '운동 일수', '일')}${row('minutes', '운동 시간', '분')}${row('alignment', '정렬 지수', '점')}${row('camera', '카메라 인정률', '%')}</tbody>
+    </table>
+    <h3>개선된 동작</h3><p>${gain}</p>
+    <h3>다음 집중 부위</h3><p>${focus ? `<b>${REGIONS[focus.region]}</b> · ${move ? `${xName(move.id, move.lv)}의 평균 자세 점수가 ${move.score}점이에요.` : '이번 달 단련한 부위 중 운동 시간이 가장 짧아요.'}` : '이번 달 운동을 마치면 알려 드려요.'}</p>
+    <details class="how" ${stFold('month')}><summary>어떻게 비교하나요?</summary>
+      <p>두 달 모두 1일부터 같은 날짜까지 비교해요. 지난달이 더 짧으면 말일까지 봐요. 하루에 여러 번 운동해도 하루로 세고, 시간은 실제로 기록된 만큼 더해요.</p>
+      <p>정렬 지수는 주간 체크 평균이에요. 카메라 인정률은 측정한 동작 중 끝낸 동작의 인정 시간을 계획 시간으로 나눈 값이에요. 측정값이 없으면 –로 표시해요.</p>
+      <p>평균 자세 점수가 가장 많이 오른 동작을 두 개까지 보여 드려요. 점수가 가장 낮은 동작이 85점 미만이면 그 동작에서 주로 쓰는 부위에 집중해 보세요.</p>
+    </details>
+  </section>`;
+}
+// 기록 탭: 정렬 지수 추세(세 가지 점수 · 다음 체크) · 바로 투어 · 숫자 셋 · 월간 운동 리포트 · 최근 운동(세 줄, 그다음은 '더 보기') · 최근 4주.
 //   그 아래 접힌 한 줄 '자세한 기록'에 목적별 비중 · 단련 부위(0분인 부위는 뺀다) · 자세 점수 추세 · 동작별 기록.
 //   설정에는 자주 바꾸는 것만 두고, 기록을 내보내고 지우는 줄은 접힌 '기록 관리 · 백업 · 지우기'에. 차례는 그대로 설정 → 맺음말 → 도감(맨 끝, 접힌 채)
 // 접힌 줄을 펼쳤는지(stOpen)는 탭을 새로 열 때 잊는다(route). 같은 탭 안에서 다시 그릴 때(시트를 닫음 · 출생 연도)는 펼친 그대로
@@ -1272,6 +1304,7 @@ function statsView() {
     <div><b>${S.history.filter(didWork).length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
+  ${monthlyCard()}
   <section class="card"><h2>최근 운동</h2>
   <div class="rounds">${rounds.slice(0, 3).map(round).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
   ${rounds.length > 3 ? `<details class="fold2" ${stFold('more')}><summary><span class="c">더 보기</span><span class="o">접기</span></summary><div class="rounds">${rounds.slice(3).map(round).join('')}</div></details>` : ''}
