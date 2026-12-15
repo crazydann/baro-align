@@ -659,6 +659,10 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .adj{font-size:14px;line-height:1.45;margin-top:12px}
 .res .nextplan{margin-top:14px}
 .res .ctrl{margin-top:18px}
+.posture{margin-top:16px;padding:16px 18px;border-radius:18px;background:#ffffff0d}
+.posture h2{margin:0;font-size:16px}
+.posture p{margin:12px 0 0;font-size:15px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+.posture b{color:var(--vial)}
 .resd{margin-top:22px;background:#ffffff0d;border-radius:18px}
 .resd summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:0 18px;border-radius:18px;font-size:16px;font-weight:700}
 .resd summary::-webkit-details-marker{display:none}

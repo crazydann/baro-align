@@ -33,6 +33,19 @@ const resOk = rec.steps.map((h, i) => ({ d: i === 1 ? 1 : 0, form: 80, reps: nul
 }
 
 /* ---------- 2) 저장본·백업 점검 ---------- */
+{
+  const fault = { code: 'sag', n: 2 }, step = { id: 'plank', sets: 2, sec: 20 }, r = { min: 5, level: 'normal', steps: [step] };
+  const res = [{ d: 0, form: 71, reps: 0, v: 34, fault }], e = SC.makeEntry(today, r, res, 80, 1234, true);
+  const state = { ...SC.fresh(), history: [e], draft: { date: today, t0: 1500, r, res, dur: 80, cam: true } };
+  const clean = read(JSON.parse(JSON.stringify(state))).state;
+  ok(same(clean.history[0].holes[0].fault, fault) && same(clean.draft.res[0].fault, fault), '자세 교정: 완료 기록·임시 기록 모두 코드와 횟수만 보존');
+  const cue = history => SC.postureCue(history, 'plank', 'normal');
+  ok(cue(clean.history) === '골반을 말아요' && !SC.postureCue(clean.history, 'plank', 'hard') && !SC.postureCue(clean.history, 'bridge', 'normal'), '자세 교정: 다음에 같은 동작일 때만 안내하고 다른 변형과 구별');
+  const better = SC.makeEntry(today, r, [{ d: 0, v: 40 }], 80, 4567, true);
+  ok(!cue([e, better]) && !cue([{ ...e, cam: false }]), '자세 교정: 이후 교정 없이 끝냈거나 카메라 기록이 아니면 안내하지 않음');
+  const invalid = [{ code: '<img>', n: 2 }, { code: 'constructor', n: 2 }, { code: 'arch', n: 2 }, { code: 'sag', n: 1 }, { code: 'sag', n: '2' }];
+  ok(invalid.every(f => !read({ ...SC.fresh(), history: [{ ...e, holes: [{ ...e.holes[0], fault: f }] }] }).state.history[0].holes[0].fault), '자세 교정: 불러온 오류가 동작과 맞지 않거나 횟수가 잘못됐으면 버림');
+}
 const hist = n => Array.from({ length: n }, (_, i) => SC.makeEntry(SC.shift(today, i - n), SC.recommend({ minutes: 30, today: SC.shift(today, i - n), level: 'normal' }), resOk.map(r => ({ d: r.d, form: r.form, reps: r.reps })), 1800, Date.parse(SC.shift(today, i - n) + 'T08:00:00'), false));
 const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10, history: hist(3), checks: [{ date: SC.shift(today, -2), wall: 2, rot: 1, core: 3 }], prog: { plank: 1.21, ppt: 0.9 }, profile: { birth: 1976, gender: 'f' } });
 {

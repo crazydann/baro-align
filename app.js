@@ -1428,7 +1428,14 @@ const curX = () => SC.exAt(cur().id, P.lv);
 // 운동 소개 음성: 보통·하드는 변형 이름과 그 난이도의 반복·템포를 함께 읽어 준다
 // (새 동작은 반복·템포 대신 설명의 앞 두 줄을 읽어 준다: 문구는 session.js의 SC.introText)
 // 카메라 모드일 때만 어느 쪽을 보고 설지 읽어 주고, 아는 동작인데 이 난이도에서 하는 법이 달라졌으면 그 요령을 읽어 준다
-const introSay = () => SC.introText(cur().id, P.lv, cur().sec, isFresh(), P.camMode, P.changed.has(cur().id));
+function introSay() {
+  const { id, sec } = cur();
+  const text = SC.introText(id, P.lv, sec, isFresh(), P.camMode, P.changed.has(id));
+  // 이전의 교정 한 가지는 운동 소개에 한 번만 붙인다. 세트·좌우 전환이나 멈췄다 이어가는 소개에서는 반복하지 않는다.
+  if (!S.voice || P.r.steps.slice(0, P.i).some(h => h.id === id)) return text;
+  const cue = SC.postureCue(S.history, id, P.lv);
+  return cue && !text.includes(cue) ? text + ' ' + cue + '.' : text;
+}
 // 지금 운동이 새 동작인가 (운동을 시작할 때의 기록 기준: 같은 운동 안에서는 바뀌지 않는다). P.fresh = { id: 2 처음 하는 동작 · 1 한 번 해 본 동작 }
 const isFresh = () => !!P && !!P.fresh && !!P.fresh[cur().id];
 // 이 운동의 준비 시간(초): 새 동작은 길게 (처음이면 30초, 한 번 해 봤으면 15초)
@@ -1769,6 +1776,8 @@ function advance(btn) {
   // 세트가 끝났다(시간이 다 됨 · 목표를 채움 · '완료'): 그 세트에서 인정된 시간을 이 운동의 인정 시간에 더한다
   if (P.phase === 'work') { P.vdone += setCred(); P.cs = P.cr = P.credSeen = 0; }
   if (P.phase === 'prep' || P.phase === 'switch' || P.phase === 'rest') {
+    if (P.phase === 'prep') P.faults = P.camMode ? SC.faultWatch(h.id) : null;
+    else if (P.faults) P.faults.nextSet();
     P.phase = 'work'; P.left = P.total = h.sec; P.at = 0; P.in = 0; P.seg = { vt: camTot().vt, reps: camTot().reps }; P.cs = P.cr = P.credSeen = 0; P.dry = 0; P.u0 = { at: 0, left: h.sec, cs: 0 }; P.ld = false;
     const g = gateNow(); P.gk = g.kind; P.hold = g.kind === 'time' && !g.go; P.holdAt = Date.now(); P.held = false; // 카메라가 이끄는 시간 세트: 인정이 시작될 때까지 세트 시계는 0에 서 있다
     beep(1040, 0.2); buzz([60, 40, 60]);
@@ -1785,7 +1794,8 @@ function advance(btn) {
 const liveVt = v => (P.camFile ? 0 : v || 0);
 function camRes() {
   const r = P.cam ? P.cam.result() : { form: null, reps: null, vt: 0 }, c = P.carry;
-  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps, vt: Math.min(planSec(cur()), P.vdone) }; // 인정 시간은 세트마다 셈해 둔 것(advance)
+  return { form: r.form, reps: r.reps == null && !c.reps ? null : (r.reps || 0) + c.reps,
+    fault: P.faults && P.faults.result(), vt: Math.min(planSec(cur()), P.vdone) }; // 인정 시간은 세트마다 셈해 둔 것(advance)
 }
 // 화면 표시용 누적값 (매 프레임 들어오는 값 기준)
 const camTot = () => { const f = P.fb || {}, c = P.carry; return { vt: liveVt(f.vt) + c.vt, reps: (f.reps || 0) + c.reps, rej: (f.rej || 0) + c.rej }; };
@@ -1796,7 +1806,7 @@ function rate(d, skip) {
   // v 인정 시간(초): 카메라 모드로 시작한 운동에만 남긴다. 건너뛴 운동도 그때까지 카메라가 인정한 시간 · 반복은 남긴다(keep. 체감에서 '못 끝냄'을 고른 운동은 지금처럼 0).
   // 인정 비율(SC.camRate)과 공 · 코인(golf.js)의 셈은 건너뛴 운동을 지금처럼 뺀다
   const keep = !!skip && P.camMode;
-  P.res.push({ d, form: d >= 2 ? null : r.form, reps: d >= 2 && !keep ? null : r.reps, ...(P.camMode ? { v: d >= 2 && !keep ? 0 : Math.round(r.vt || 0) } : {}), ...(skip ? { skip: true } : {}) });
+  P.res.push({ d, form: d >= 2 ? null : r.form, reps: d >= 2 && !keep ? null : r.reps, ...(P.camMode ? { v: d >= 2 && !keep ? 0 : Math.round(r.vt || 0) } : {}), ...(skip ? { skip: true } : {}), ...(d < 2 && r.fault ? { fault: r.fault } : {}) });
   P.cres = null; clearAuto();
   if (P.i + 1 >= P.r.steps.length) return finish();
   saveDraft();
@@ -2024,6 +2034,12 @@ function camNote(msg, ms = 6000) {
   clearTimeout(camNoteT); camNoteT = setTimeout(() => { if (P && P.fb === fb) { P.fb = null; renderFb(); } }, ms);
   renderFb();
 }
+// 연습 영상, 준비·휴식·일시정지, 아직 버티는 자세에 들어가는 첫머리는 제외한다.
+function watchFaults(fb) {
+  if (!P.faults || P.phase !== 'work') return;
+  const entering = P.gk === 'time' && P.cs === 0 && P.stall < SC.GATE.FIRST.time;
+  P.faults.feed(P.camFile || P.paused || entering ? null : fb, performance.now());
+}
 function camStart(file) {
   if (!P || !P.camMode) return; // 카메라 없이 시작한 운동은 중간에 켤 수 없다
   camStop();
@@ -2032,7 +2048,7 @@ function camStart(file) {
   me = P.cam = Coach.open({
     video: $('#cv'), canvas: $('#cc'), file,
     onState: st => { if (!P || P.cam !== me) return; const was = P.camState; P.camState = st; P.frameAt = Date.now(); if (st === 'on') { if (was === 'stalled') { P.fb = null; resetSeen(); } updPlay(); } else camDown(st, was); },
-    onFrame: (fb, v) => { if (!P || P.cam !== me) return; P.fb = fb; P.frameAt = P.fbAt = Date.now(); camZoom(fb, v); renderFb(); }
+    onFrame: (fb, v) => { if (!P || P.cam !== me) return; P.fb = fb; P.frameAt = P.fbAt = Date.now(); watchFaults(fb); camZoom(fb, v); renderFb(); }
   });
   resetSeen(); P.ready = false; P.waitSec = 0; P.fbAt = 0; zoomOff();
   camSet(P.phase === 'work' && !P.paused);
@@ -2303,11 +2319,18 @@ function renderResult() {
     ${checkDue() ? `<div class="nextplan"><div><small>정렬 지수</small><b>이번 주 체크가 아직이에요</b></div><button class="btn" data-check>1분 체크</button></div>` : ''}
     ${resultNote()}
     <div class="ctrl" style="grid-template-columns:1fr"><button class="main" id="home">홈으로</button></div>
+    ${postureCard(e)}
     <details class="resd"><summary>오늘 운동 자세히</summary>
       <div class="gw dark">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${G[g] / gt * 100}%"></em></i><b>${mmss(G[g])}</b></div>`).join('')}</div>
       <div class="bm dark">${bodyMap(e.load)}<div><p class="lead">${topRegions(e.load, 4).join(' · ') || '–'}</p>${form ? `<p class="dim">${form}</p>` : ''}</div></div>
       ${P.result.learned > 0 ? `<p class="dim lrnr">새 동작 ${P.result.fresh}개를 익히느라 준비가 ${SC.durText(P.result.learned)} 길었어요 · 운동 시간에 들어 있어요</p>` : ''}
     </details></div>`;
+}
+
+function postureCard(e) {
+  const rows = e.holes.filter(h => h.fault);
+  return rows.length ? `<section class="posture"><h2>카메라에 여러 번 잡힌 자세</h2>
+    ${rows.map(h => `<p><b>${xName(h.id, e.lv)} · ${h.fault.n}번</b><br>${Coach.E[h.fault.code]}</p>`).join('')}</section>` : '';
 }
 
 /* ---------- 이벤트 ---------- */

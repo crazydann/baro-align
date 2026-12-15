@@ -18,6 +18,23 @@ ok(C.view(P) === 'side', 'plank seen as side view: ' + C.view(P));
 let o = run('plank', EX.plank.A); ok(o.ok && o.errs.length === 0, 'good plank → no error (' + o.msg + ')');
 o = run('plank', { ...EX.plank.B, P: [86, 116] }); ok(o.errs.includes(C.E.sag), 'sagging plank → ' + o.msg);
 o = run('plank', { ...EX.plank.B, P: [86, 80] }); ok(o.errs.includes(C.E.pike), 'piked plank → ' + o.msg);
+// 같은 자세의 영상 여러 장과, 돌아왔다가 다시 흐트러진 자세를 구별한다.
+{
+  const watch = window.SC.faultWatch('plank'), t = C.tracker('plank', 'side');
+  const sag = { ...EX.plank.B, P: [86, 116] };
+  let now = 0;
+  const show = (pose, n) => { for (let i = 0; i < n; i++) watch.feed(t.step(pose && lm(pose), asp, now += 100), now); };
+  show(sag, 40); show(null, 15); show(sag, 20);
+  ok(!watch.result(), '자세 교정: 한 번 처진 채 가려졌다 다시 보인 자세는 기록하지 않음');
+  show(EX.plank.B, 20); show(sag, 20);
+  ok(watch.result()?.code === 'sag' && watch.result().n === 2, '자세 교정: 회복한 뒤 다시 처졌을 때만 두 번째로 셈');
+  watch.nextSet(); show(sag, 18);
+  ok(watch.result()?.n === 3, '자세 교정: 다음 세트에서도 반복한 실수를 이어서 셈');
+  const w = window.SC.faultWatch('bridge');
+  const burst = (faults, n, sig = 3) => { for (let i = 0; i < n; i++) w.feed({ ok: true, sig, faults }, now += 100); };
+  for (let i = 0; i < 3; i++) { burst(['arch'], 5); burst([], 10); burst(['arch'], 10, 1); burst(['sag'], 10); }
+  ok(!w.result(), '자세 교정: 0.6초보다 짧은 오류·신호 부족·다른 운동의 오류는 제외');
+}
 o = run('hipFlexor', EX.hipFlexor.B); ok(o.errs.length === 0, 'upright half-kneel → ' + o.msg);
 o = run('hipFlexor', { ...EX.hipFlexor.B, N: [120, 60], H: [130, 52] }); ok(o.errs.includes(C.E.upright), 'leaning half-kneel → ' + o.msg);
 // 반복: 브릿지 A↔B 왕복 3번 (v6: 시작 자세로 돌아와야 1회. 올라간 채 끝나면 그 반복은 세지 않음)

@@ -1044,6 +1044,58 @@
   // 운동 하나를 마쳤을 때의 말. name 다음 운동의 이름(없으면 마지막 운동이었다), view 카메라 모드일 때만: 다음 운동에서 어느 쪽을 보일지('옆모습')
   const nextSay = (name, view) => `수고했어요. ${name ? `다음은 ${name}${view ? `, ${view}이에요` : ''}` : '마지막 운동이었어요'}. 힘들었으면 화면에서 골라 주세요`;
 
+  /* 카메라가 같은 실수를 여러 번 봤을 때의 짧은 안내. 운동별로 가능한 오류만 받는다.
+   * 기록에는 영상이나 안내 문구 대신 운동 하나에서 가장 자주 반복한 오류의 코드와 횟수만 둔다. */
+  const upright = { upright: '상체를 세워요' }, straight = { round: '등을 곧게 펴요' };
+  const FIXES = {
+    hipFlexor: upright, splitSquat: upright, hip9090: upright,
+    bridge: { arch: '갈비뼈를 내려요' }, plank: { sag: '골반을 말아요', pike: '엉덩이를 조금 낮춰요' },
+    bear: { flat: '등을 평평하게 유지해요', hover: '무릎을 살짝 띄워요' }, sidePlank: { hipUp: '골반을 더 들어요' },
+    birdDog: { legHigh: '다리는 골반 높이까지만', armHigh: '팔은 어깨 높이까지만' },
+    hinge: { squat: '엉덩이를 뒤로 빼요', ...straight }, sldl: straight,
+    address: { sway: '골반을 가운데 둬요', head: '머리를 고정해요' },
+    pallof: { level: '어깨를 수평으로 맞춰요', rotate: '몸통은 정면을 봐요' },
+    singleLeg: { drop: '골반을 수평으로 맞춰요', lean: '상체를 세워요' },
+    wgs: { backKnee: '뒷무릎을 펴요' }, wallSit: { sitLower: '무릎을 조금 더 굽혀요' }, wrist: { elbow: '팔꿈치를 펴요' }
+  };
+  const faultCodes = id => known(id) ? Object.keys(FIXES[id] || {}) : [];
+  const validFault = (id, f) => f && Number.isInteger(f.n) && f.n >= 2 && f.n <= 9999 && faultCodes(id).includes(f.code);
+  // 운동 중인 실제 카메라 프레임만 넣는다. 0.6초 이상 이어진 오류를 한 번으로 센 뒤,
+  // 바르게 돌아온 것도 같은 시간 확인하거나 다음 세트/반대쪽이 돼야 다시 센다.
+  function faultWatch(id) {
+    const rows = faultCodes(id).map(code => ({ code, n: 0, on: false, from: null }));
+    let last = null;
+    return {
+      nextSet() { for (const r of rows) { r.on = false; r.from = null; } },
+      feed(fb, now) {
+        const valid = fb && fb.ok && fb.sig >= 2 && !fb.idle && fb.faults;
+        for (const r of rows) {
+          if (now - last > 1000) r.from = null;
+          if (!valid || valid.includes(r.code) === r.on) { r.from = null; continue; }
+          if (r.from == null) r.from = now;
+          if (now - r.from < 600) continue;
+          r.on = !r.on; r.from = null;
+          if (r.on) r.n++;
+        }
+        last = now;
+      },
+      result() {
+        const top = rows.reduce((best, r) => (!best || r.n > best.n) ? r : best, null);
+        return top && top.n >= 2 ? { code: top.code, n: top.n } : null;
+      }
+    };
+  }
+  // 같은 동작(변형이면 같은 변형)을 끝낸 마지막 한 번만 본다. 교정 없이 끝내면 그 전 실수는 다시 읽지 않는다.
+  function postureCue(history, id, lv) {
+    const key = moveKey(id, lv);
+    for (let i = history.length - 1; i >= 0; i--) {
+      const e = history[i], h = e.holes.find(h => h.id === id && done(h));
+      if (h && moveKey(id, e.lv) === key) return e.cam && validFault(id, h.fault) ? FIXES[id][h.fault.code] : '';
+    }
+    return '';
+  }
+  Object.assign(SC, { faultWatch, postureCue });
+
   /* ---------- 소리로 세기 (v7.1 · 거꾸로 세기는 v7.3) ----------
    * 화면을 보지 않고도 따라 할 수 있게, 세트 동안 말할 것을 시간표로 만든다. 시간표는 세트 시계(ms) 위에 놓인다: 안내 그림 · 템포 칩과 같은 시계(app.js의 P.at → cycle)라
    * 소리 · 칩 · 그림이 어긋나지 않고, 시계가 서면(일시정지 · 단계별 보기 · 카메라가 인정하지 않는 동안) 세기도 서 있다가 그 자리에서 이어진다. 말하기(우선순위 · 버리기)는 app.js의 Voice.
@@ -1401,16 +1453,17 @@
   const isMode = m => m === 'simple' || m === 'full';
   const okMode = m => (isMode(m) ? m : 'simple'); // 설정의 동작 구성: 없거나 모르는 값은 단순(기본)
   // 운동 하나의 결과: d 체감(-1 쉬움 · 0 적당 · 1 힘듦 · 2 못 끝냄) / form 자세 점수 / reps 반복 수 / v 카메라 인정 초 / skip 건너뜀
-  function okRes(r) {
+  function okRes(r, id) {
     if (!isObj(r)) return null;
     const o = { d: [-1, 0, 1, 2].includes(r.d) ? r.d : 0, form: isNum(r.form, 0, 100) ? r.form : null, reps: isNum(r.reps, 0, 9999) ? r.reps : null };
     if (r.v != null) o.v = isNum(r.v, 0, 36000) ? r.v : 0;
     if (r.skip) o.skip = true;
+    if (!o.skip && o.d < 2 && validFault(id, r.fault)) o.fault = { code: r.fault.code, n: r.fault.n };
     return o;
   }
   function okHole(h) {
     if (!isObj(h) || typeof h.id !== 'string' || !ID_RE.test(h.id) || !isNum(h.sets, 1, 20) || !isNum(h.sec, 1, 900)) return null;
-    return { id: h.id, sets: Math.round(h.sets), sec: Math.round(h.sec), ...okRes(h) };
+    return { id: h.id, sets: Math.round(h.sets), sec: Math.round(h.sec), ...okRes(h, h.id) };
   }
   function okEntry(e) {
     if (!isObj(e) || !okDate(e.date) || !isNum(e.min, 1, 60) || !Array.isArray(e.holes)) return null;
@@ -1441,7 +1494,7 @@
   // 끊긴 운동의 임시 기록(S.draft): 운동 하나를 끝낼 때마다 적어 두었다가, 앱이 닫혀 버렸으면 다음에 열 때 '중간 종료' 기록으로 되살린다
   function okDraft(d) {
     if (!isObj(d) || !okDate(d.date) || !isNum(d.t0, 1, 1e14) || !isObj(d.r) || !MINUTES.includes(d.r.min) || !Array.isArray(d.r.steps) || !Array.isArray(d.res)) return null;
-    const steps = d.r.steps.map(h => { const x = okHole(h); return x && EX[x.id] ? { id: x.id, sets: x.sets, sec: x.sec } : null; }), res = d.res.map(okRes);
+    const steps = d.r.steps.map(h => { const x = okHole(h); return x && EX[x.id] ? { id: x.id, sets: x.sets, sec: x.sec } : null; }), res = d.res.map((r, i) => okRes(r, steps[i]?.id));
     if (!steps.length || steps.some(x => !x) || !res.length || res.length > steps.length || res.some(x => !x)) return null;
     return { t0: d.t0, date: d.date, cam: !!d.cam, dur: isNum(d.dur, 0, 86400) ? Math.round(d.dur) : 0, r: { min: d.r.min, level: lvKey(d.r.level), steps }, res };
   }

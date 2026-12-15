@@ -1554,6 +1554,11 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const credit = () => { const P = h.P(); who.reps++; P.gk = 'reps'; P.cr++; h.cueRep(P.cr); };
     return { h, V: h.Voice, env, who, C, M, run, until, start, go, credit, said, calls, els, now: () => now, heard: () => said.filter(e => !e.cancel && e.start != null).map(e => e.text), cancels: () => said.filter(e => e.cancel).length };
   }
+  // 같은 실수가 있었던 동작을 다시 할 때만 시작 안내에 한 번 붙인다. 일시정지 뒤의 소개·다음 세트에는 붙이지 않는다.
+  { const R = rig({ cam: false }), e = R.env.S.history.at(-1);
+    e.cam = true; e.holes.find(h => h.id === 'plank').fault = { code: 'sag', n: 2 };
+    R.start([{ id: 'plank', sets: 2, sec: 20 }]); R.run(300); R.h.togglePause(); R.h.togglePause(); R.go(); R.h.advance(true); R.run(6000);
+    ok(R.heard()[0].includes('골반을 말아요') && R.heard().join(' ').split('골반을 말아요').length === 2, '자세 교정: 소개가 끊기거나 세트가 바뀌어도 다음 운동 소개에서 한 번만 읽음'); }
   // --- '동작을 시작해요'를 말하는 때 (app.js의 renderFb를 그 글자 그대로 돌린다): 카메라가 이끄는 세트에서는 뜨는 순간에 말하지 않고(2~3초째의 알림에 맡긴다), 카메라가 이끌지 않으면(영상 파일 연습) 지금처럼 바로 말한다.
   //     방향이 틀렸거나 그 운동의 자세가 아닐 때의 말은 카메라가 이끌어도 바로 한다 (v7.1 마무리: 바르게 움직이는 사람이 일렁이는 화면에서 인정이 잠깐 끊길 때마다 꾸중을 들었다) ---
   { const fbOf = (idle, msg, ok = true) => ({ ok, good: false, idle, errs: [], msg, view: ok ? 'side' : 'front', vt: 0, reps: 0, rej: 0, score: null, hint: '' });

@@ -542,7 +542,7 @@ window.Coach = (() => {
       if (r.st !== null) t.st = r.st;
       const msg = off ? pz.msg || START_MSG : errs.length ? E[errs[0]] : t.on && !posed ? pz.fix || pz.msg : idle ? (idle === 'pose' ? pz.msg || START_MSG : IDLE_MSG[idle]) : sg.hint ? HINT[sg.hint] : '좋아요! 그대로';
       // fix: 시작 자세가 아닐 때 무엇을 고칠지 한 줄 (준비 단계에서 화면이 msg 대신 보여 줌. 휴식 중에는 쓰지 않음)
-      return out({ view: v, ok, msg, errs: errs.map(k => E[k]), ...x, start, fix: start === false ? pz.msg || START_MSG : null, idle, ...(rep && t.on ? { good: !idle } : {}) }, sg.sig >= 2 && !all.length && posed && moved && !off);
+      return out({ view: v, ok, msg, errs: errs.map(k => E[k]), faults: errs, ...x, start, fix: start === false ? pz.msg || START_MSG : null, idle, ...(rep && t.on ? { good: !idle } : {}) }, sg.sig >= 2 && !all.length && posed && moved && !off);
     };
     t.score = () => t.valid > 10 ? Math.round(t.good / t.valid * 100) : null;
     t.vsec = () => t.vt + pend(t.now); // 지금까지의 인정 시간 (진행 중인 반복 몫 포함)
