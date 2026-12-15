@@ -716,6 +716,39 @@ const frames = (id, lv, g, n, swap) => { const M = _.moveOf(id, lv, g), v = new 
 // 9-1) 그림이 인자를 제대로 따르는가: 성별, 번갈아 하는 동작의 홀짝(k), 겹치는 순서, 벽과 머리, spec을 고치지 않음
 {
   const shot = (spec, t = 1, k = 0) => { const cv = fakeCanvas(330, 220), r = PA.paint(cv, spec, t, k); return { r, sig: cv.ctx.__sig, calls: cv.ctx.__calls, fs: cv.ctx.__log.fs, alpha: cv.ctx.__log.alpha }; };
+  { // 같은 타임라인에서 비교할 때 실수 끝점의 반대쪽은 올바른 자세와 같아야 한다.
+    const bad = [], same = (a, b) => a.every((v, j) => Object.is(v, b[j]) || Math.abs(v - b[j]) < 1e-9);
+    let checked = 0;
+    for (const [id, lv] of COMBOS) for (const gender of GS) PA.guide(id, lv).bad.forEach((b, index) => {
+      const M = _.moveOf(id, lv, gender, index), end = M.bad.from === 0 ? 0 : 1;
+      const at = t => _.compareAt(M, t, new Array(_.NV));
+      const mid = shot({ id, lv, gender, kind: 'live', bad: index, compare: true, ms: 2280 }, 0.5);
+      if (!same(at(1 - end), _.vecAt(M.base.keys, 1 - end, [])) || !same(at(end), M.keys[0].v) ||
+        !mid.r || mid.calls.__nan || !same(M.keys[0].v, M.keys[1].v)) bad.push([id, lv, gender, index]);
+      checked++;
+    });
+    ok(checked >= IDS.length && !bad.length, '동기 비교는 양 끝의 바른 자세와 실수 자세를 보존하고 중간 장면도 정상적으로 그림 ' + checked + '개 ' + bad.slice(0, 4).join());
+    const sp = { id: 'bridge', kind: 'live', bad: 0, gender: 'm' };
+    ok(shot(sp, 0).sig === shot(sp, 1).sig && shot({ ...sp, compare: true }, 0).sig !== shot({ ...sp, compare: true }, 1).sig, '기존 실수 그림은 고정, 비교 모드에서만 움직임');
+  }
+  {
+    const sp = { id: 'wallSit', kind: 'live', gender: 'f', marks: false };
+    const neutral = shot(sp), inhale = shot({ ...sp, ms: 2100 }), blink = shot({ ...sp, ms: 2840 });
+    const thumb = { ...sp, kind: 'thumb' };
+    ok(neutral.calls.createLinearGradient >= 10 && neutral.sig !== inhale.sig && inhale.sig !== blink.sig &&
+      shot(thumb, 0.5).sig === shot({ ...thumb, ms: 2840 }, 0.5).sig, '동작에 머물 때도 입체 채색, 호흡과 눈 깜박임이 적용되고 썸네일은 고정');
+    ok(!neutral.calls.createRadialGradient && shot({ ...sp, muscles: true }).calls.createRadialGradient > 0 &&
+      !shot({ ...sp, marks: true, muscles: false }).calls.createRadialGradient, '근육 강조를 동작 화살표와 별개로 켜고 끌 수 있음');
+    const cv = fakeCanvas(330, 220), K = _.RIG.f.K, base = JSON.stringify(K);
+    PA.paint(cv, sp, 1);
+    const hits = cv.ctx.__calls.fill;
+    SC.look = { skin: 2, hair: 2, shirt: 1, pants: 2, shoes: 1, cap: 1 };
+    PA.paint(cv, sp, 1);
+    const colors = ['skin', 'hair', 'shirt', 'pants', 'shoes', 'cap'].map(k => SC.lookPalette(k, SC.look[k]));
+    ok(cv.ctx.__calls.fill > hits && colors.every(c => cv.ctx.__log.fs.includes(c)) && JSON.stringify(K) === base,
+      '옷장 변경은 같은 캔버스에서 즉시 반영되고 원래 인물의 색은 유지됨');
+    delete SC.look;
+  }
   let same = []; for (const [id, lv] of COMBOS) for (const kind of ['live', 'thumb']) { const m = shot({ id, lv, kind, gender: 'm' }, 0.5), f = shot({ id, lv, kind, gender: 'f' }, 0.5), x = shot({ id, lv, kind, gender: 'zz' }, 0.5); if (m.sig === f.sig || JSON.stringify(m.calls) === JSON.stringify(f.calls) || x.sig !== m.sig) same.push(id + '/' + lv + '/' + kind); }
   ok(!same.length, '같은 운동이라도 남·여는 다른 그림(다른 몸·머리·옷), 이상한 성별 값은 남' + (same.length ? ' ✗ ' + same.slice(0, 6).join() : ''));
   // 번갈아 하는 옆모습 동작: 홀수 번(k)에는 반대쪽 팔다리를 그린다(그림이 달라진다). 짝수 번끼리·홀수 번끼리는 같은 그림. 번갈지 않는 동작은 k와 무관

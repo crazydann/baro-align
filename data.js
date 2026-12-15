@@ -280,6 +280,14 @@ window.SC = (() => {
   // 도감과 지난 기록은 그대로 둔다. 새 루틴이나 중단한 루틴의 남은 부분에만 준비물 제한을 적용한다.
   const canRecommend = id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(EX, id) && !EX[id].retired && EX[id].gear !== '밴드';
   const CADDIE = ['openBook', 'wallSit', 'birdDog'];
+  // 운동과 투어에서 같은 조합을 입는다. 0은 각 그림의 기본색(성별·조명에 따라 다르다).
+  const LOOK_COLORS = {
+    skin: ['#CB855A', '#80482F'], hair: ['#8B5137', '#BCC6D1'],
+    shirt: ['#E64948', '#2EBF96'], pants: ['#233A59', '#975CC8'],
+    shoes: ['#4CA3DD', '#FFAB3A'], cap: ['#324CAA', '#E65C34'],
+    ball: ['#FFD340', '#FF7074'], club: ['#27B4D6', '#EBC05F']
+  };
+  const lookPalette = (key, index) => (index === 1 || index === 2) && Object.prototype.hasOwnProperty.call(LOOK_COLORS, key) ? LOOK_COLORS[key][index - 1] : null;
   function gearFor(steps) {
     const moves = steps.map(h => EX[h.id]).filter(Boolean);
     const items = new Set(moves.some(x => x.pos !== 'stand') ? ['매트'] : []);
@@ -557,5 +565,7 @@ window.SC = (() => {
   const VIEWS = { side: '옆모습', front: '앞모습', back: '뒷모습' };
   const REGIONS = { abs: '복부', oblique: '옆구리', glute: '둔근', hipflex: '고관절 앞', ham: '햄스트링', quad: '허벅지 앞', tspine: '등·흉추', shoulder: '어깨', forearm: '전완·손목' };
 
-  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, MODES, SIMPLE, SIMPLE_N, SIMPLE_KEEP, SIMPLE_SETS, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText, canRecommend, gearFor, CADDIE };
+  return { EX, EV_LV, GOALS, POS, MINUTES, STEPS, MODES, SIMPLE, SIMPLE_N, SIMPLE_KEEP, SIMPLE_SETS, VIEWS, REGIONS, LEVELS, LEVEL_KEYS, TP0, lvKey, exAt, repsIn, repText, canRecommend, gearFor, CADDIE, lookPalette,
+    // 그림을 그릴 때만 쓰는 옷장 미리 보기와 투어 배경. 사용자 기록에는 저장하지 않는다.
+    previewLook: null, scene: null };
 })();

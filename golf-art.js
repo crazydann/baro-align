@@ -255,7 +255,7 @@ window.GolfArt = (() => {
      남: 짧은 머리·캡·폴로·바지 / 여: 포니테일·바이저·폴로·스커트. 얼굴은 눈·눈썹·입으로 표정을 짓는다
      선은 '먹색으로 조금 크게 칠하고 그 위에 색을 덮는' 방식이라, 겹친 마디도 한 덩어리로 깔끔하게 둘러진다
      ================================================================ */
-  const INK = '#4a2d22', INK2 = '#2c1a15', LIME = '#cdf24a';
+  const INK = '#352638', INK2 = '#2c1a23', LIME = '#cdf24a';
   // 색: [기본, 그늘, 하이라이트]
   const LOOK = {
     m: { skin: ['#ffe1c6', '#efb08f', '#fff3e2'], hair: ['#51352a', '#33211b', '#80573f'], top: ['#cdf24a', '#9cc62c', '#f1ffae'], trim: ['#ffffff', '#d6dbee'], bot: ['#3d4d80', '#29355f', '#6072ac'], hat: ['#37477f', '#242f5b', '#6072b4'], iris: ['#4b2f1f', '#94623a'], white: ['#ffffff', '#d3d9ee'], sole: ['#3b4058'] },
@@ -268,12 +268,35 @@ window.GolfArt = (() => {
   };
   // 늦은 오후·노을 홀에서는 골퍼도 그 빛을 받는다 (M = 그 홀의 분위기): 바탕색은 햇빛 색 쪽으로(흰 옷일수록 많이),
   // 그늘은 장면의 푸른 보랏빛 쪽으로, 하이라이트는 해의 색으로. rim = 오른쪽 가장자리에 얹는 따뜻한 테두리 빛
-  const lookCache = {};
+  // 옷장·홈·샷·결과가 같은 원색을 사용한다. 색 번호 0은 원래 남·여 캐릭터의 색.
+  const sceneName = () => window.SC?.scene || 'links';
+  const lookKey = () => JSON.stringify(window.SC?.look || {});
+  function wardrobe(base) {
+    const sc = window.SC, look = sc?.look || {}, custom = { ...base };
+    const tone = (id, dark = '#182446', light = '#ffffff', a = 0.3, b = 0.36) => {
+      const color = sc?.lookPalette?.(id, look[id] || 0);
+      return color ? [color, mixc(color, dark, a), mixc(color, light, b)] : null;
+    };
+    custom.skin = tone('skin', '#532637', '#ffffff', 0.25, 0.42) || base.skin;
+    custom.hair = tone('hair', '#130f24', '#ffdaac', 0.30, 0.33) || base.hair;
+    custom.top = tone('shirt') || base.top;
+    custom.bot = tone('pants') || base.bot;
+    custom.hat = tone('cap') || base.hat;
+    custom.shoe = tone('shoes') || base.white;
+    custom.club = tone('club');
+    custom.ball = tone('ball') || ['#ffffff', '#c6cde6', '#ffffff'];
+    return custom;
+  }
+  let lookCache = {}, oldLook;
+
   function lookFor(g, M) {
-    const base = LOOK[g === 'f' ? 'f' : 'm']; if (!M || !M.wm) return base;
-    const key = (g === 'f' ? 'f' : 'm') + M.warm + M.wm; if (lookCache[key]) return lookCache[key];
+    const current = lookKey();
+    if (current !== oldLook) { oldLook = current; lookCache = {}; }
+    const id = g === 'f' ? 'f' : 'm', base = lookCache[id] || (lookCache[id] = wardrobe(LOOK[id]));
+    if (!M || !M.wm) return base;
+    const key = id + M.warm + M.wm; if (lookCache[key]) return lookCache[key];
     const o = {}, wm = M.wm, shc = mixc('#3a3d8c', M.haze, 0.3);
-    for (const k in base) o[k] = base[k].map((v, i) => { const A = hx(v), white = (A[0] * 0.3 + A[1] * 0.59 + A[2] * 0.11) / 255 > 0.86, t = white ? Math.min(0.44, wm * 1.7) : wm * 1.05; return i === 1 ? mixc(mixc(v, M.warm, t * 0.45), shc, 0.08 + wm * 0.8) : i === 2 ? mixc(mixc(v, M.warm, t * 0.5), M.sunC, 0.45) : mixc(v, M.warm, t); });
+    for (const k in base) o[k] = base[k]?.map((v, i) => { const A = hx(v), white = (A[0] * 0.3 + A[1] * 0.59 + A[2] * 0.11) / 255 > 0.86, t = white ? Math.min(0.44, wm * 1.7) : wm * 1.05; return i === 1 ? mixc(mixc(v, M.warm, t * 0.45), shc, 0.08 + wm * 0.8) : i === 2 ? mixc(mixc(v, M.warm, t * 0.5), M.sunC, 0.45) : mixc(v, M.warm, t); });
     if (wm > 0.15) o.rim = rgba(mixc(M.sunC, '#ffffff', 0.15), 0.75);
     return (lookCache[key] = o);
   }
@@ -325,33 +348,33 @@ window.GolfArt = (() => {
   function drawShoe(c, A, dir, lift, K, lw, lod) {
     c.save(); c.translate(A[0] + dir * 2.4, A[1] + 1.6); c.rotate(-dir * clamp(lift * 0.09, 0, 0.9)); if (dir < 0) c.scale(-1, 1);
     const P = new Path2D(); P.moveTo(-6.6, 3.9); P.lineTo(-6.6, -1); P.bezierCurveTo(-6.6, -4.6, -2.6, -5.2, 0, -4.2); P.bezierCurveTo(3.4, -3, 8.6, -2.4, 10.4, 0.8); P.quadraticCurveTo(11.2, 3.6, 9, 3.9); P.closePath();
-    cel(c, P, K.white[0], K.white[1], lod > 1 ? () => { c.moveTo(-6.6, -1.8); c.quadraticCurveTo(-1.5, 2, 6.5, 2.4); c.lineTo(-6.6, 2.4); } : null, lw);
+    cel(c, P, (K.shoe || K.white)[0], (K.shoe || K.white)[1], lod > 1 ? () => { c.moveTo(-6.6, -1.8); c.quadraticCurveTo(-1.5, 2, 6.5, 2.4); c.lineTo(-6.6, 2.4); } : null, lw);
     c.fillStyle = K.sole[0]; c.beginPath(); c.moveTo(-6.6 - lw * 0.4, 2.2); c.lineTo(10.6, 2.2); c.quadraticCurveTo(11.4, 3.9, 9, 4.1); c.lineTo(-6.6 - lw * 0.4, 4.1); c.fill();
     if (lod > 1) { c.strokeStyle = LIME; c.lineWidth = 1.3; c.beginPath(); c.moveTo(-3.6, 0.2); c.quadraticCurveTo(1.4, 1.5, 6.2, -1.2); c.stroke(); c.strokeStyle = INK; }
     c.restore();
   }
   // 클럽: 정면에서 보면 헤드는 토우 쪽 옆모습. 잘 보이게 1.5배로 그림
-  function drawClub(c, p, kind, lw) {
+  function drawClub(c, p, kind, lw, club) {
     const dx = p.CH[0] - p.G[0], dy = p.CH[1] - p.G[1], L = Math.hypot(dx, dy) || 1, d = [dx / L, dy / L];
     const butt = add(p.G, d, -6.5), gripEnd = add(p.G, d, 15), ln = (a, b, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); };
     c.lineCap = 'round';
-    ln(gripEnd, p.CH, 1.3 + lw * 1.2, INK); ln(gripEnd, p.CH, 1.3, kind === 'driver' ? '#5d6684' : '#eef1f7');
+    ln(gripEnd, p.CH, 1.3 + lw * 1.2, INK); ln(gripEnd, p.CH, 1.3, club ? club[0] : kind === 'driver' ? '#5d6684' : '#eef1f7');
     if (kind === 'driver') ln(add(gripEnd, d, 4), add(gripEnd, d, 9), 1.3, LIME);
     ln(butt, gripEnd, 3.2 + lw * 1.4, INK); ln(butt, gripEnd, 3.2, '#3a3546');
     c.save(); c.translate(p.CH[0], p.CH[1]); c.rotate(Math.atan2(dy, dx) - Math.PI / 2); c.strokeStyle = INK; c.lineWidth = lw * 0.9;
     if (kind === 'driver') {
       c.fillStyle = '#2f3757'; c.beginPath(); c.ellipse(-2, 4, 8, 4.7, 0, 0, 6.2832); c.fill(); if (lw) c.stroke();
-      c.fillStyle = '#5d6aa0'; c.beginPath(); c.ellipse(-0.6, 2.5, 5.2, 1.7, -0.12, 0, 6.2832); c.fill(); // 크라운의 빛
+      c.fillStyle = club ? club[0] : '#5d6aa0'; c.beginPath(); c.ellipse(-0.6, 2.5, 5.2, 1.7, -0.12, 0, 6.2832); c.fill(); // 크라운의 빛
       c.fillStyle = '#191d30'; c.beginPath(); c.ellipse(5.5, 4.1, 0.9, 3.5, 0, 0, 6.2832); c.fill(); // 페이스
       c.strokeStyle = LIME; c.lineWidth = 1; c.beginPath(); c.ellipse(-2, 4, 6.2, 3.1, 0, 0.5, 2.6); c.stroke();
       c.fillStyle = '#242a44'; c.fillRect(-1.2, -1.5, 2.4, 2.6); // 호젤
     } else if (kind === 'putter') {
-      c.fillStyle = '#d5dae6'; c.beginPath(); c.roundRect(-3.2, 0.6, 5.8, 3.9, 1.2); c.fill(); if (lw) c.stroke();
+      c.fillStyle = club ? club[2] : '#d5dae6'; c.beginPath(); c.roundRect(-3.2, 0.6, 5.8, 3.9, 1.2); c.fill(); if (lw) c.stroke();
       c.fillStyle = '#9aa3bd'; c.fillRect(-3, 3.2, 5.4, 1.1); c.fillStyle = LIME; c.fillRect(-0.5, 1, 1, 2.2);
       c.fillStyle = '#5b627a'; c.fillRect(-0.7, -1.2, 1.4, 2);
     } else { // 아이언·어프로치: 쐐기 모양(로프트)
       const w = kind === 'approach' ? 3.5 : 2.7;
-      c.fillStyle = '#f3f5fa'; c.beginPath(); c.moveTo(-1.2, -1); c.lineTo(1.2, -1); c.lineTo(w, 6.6); c.quadraticCurveTo(0, 7.7, -2.7, 6.4); c.closePath(); c.fill(); if (lw) c.stroke();
+      c.fillStyle = club ? club[2] : '#f3f5fa'; c.beginPath(); c.moveTo(-1.2, -1); c.lineTo(1.2, -1); c.lineTo(w, 6.6); c.quadraticCurveTo(0, 7.7, -2.7, 6.4); c.closePath(); c.fill(); if (lw) c.stroke();
       c.fillStyle = '#a9b2cb'; c.beginPath(); c.moveTo(-1.2, -1); c.lineTo(-0.2, -1); c.lineTo(-0.9, 6.9); c.lineTo(-2.7, 6.4); c.fill();
     }
     c.restore(); c.strokeStyle = INK;
@@ -381,7 +404,12 @@ window.GolfArt = (() => {
     if (t > 0.3 && !f && lod > 1) { c.beginPath(); for (let i = 0; i < 3; i++) { const a = 2.25 + i * 0.3, x = -t * 0.8 + Math.cos(a) * 12.4, y = -2 + Math.sin(a) * 12.4; c.moveTo(x + 1.6, y - 1.8); c.lineTo(x - 2.2, y + 3.2); c.lineTo(x + 2.6, y + 1.4); } c.fill(); c.stroke(); } // 뒷머리 끝이 삐죽
     // 얼굴
     const face = new Path2D(); face.moveTo(xl, -4); face.bezierCurveTo(xl - 0.3, 6.6, lerp(xl, cx, 0.42) - 1.8, 13.1, cx, 13.4); face.bezierCurveTo(lerp(xr, cx, 0.42) + 1.8, 13.1, xr + 0.3, 6.6, xr, -4); face.bezierCurveTo(xr, -17.6, xl, -17.6, xl, -4);
-    c.fillStyle = sk; c.fill(face);
+    if (lod > 1) {
+      const light = c.createRadialGradient(cx + 4, 1, 1, cx, 2, 13);
+      light.addColorStop(0, K.skin[2]); light.addColorStop(0.42, sk); light.addColorStop(1, skD);
+      c.fillStyle = light;
+    } else c.fillStyle = sk;
+    c.fill(face);
     if (lod > 1) { c.fillStyle = skD; c.beginPath(); c.moveTo(xl, -4); c.bezierCurveTo(xl - 0.3, 6.6, lerp(xl, cx, 0.42) - 1.8, 13.1, cx, 13.4); c.bezierCurveTo(lerp(xl, cx, 0.5) - 0.6, 11.4, xl + 2.6, 6.4, xl + 1.9, -4); c.fill(); } // 왼쪽 뺨의 그늘
     if (lw) { c.lineWidth = lw; c.stroke(face); }
     // 귀
@@ -403,6 +431,7 @@ window.GolfArt = (() => {
           const ix = x + lx * wf[i], iy = ey + 0.3 + ly;
           c.fillStyle = K.iris[0]; c.beginPath(); c.ellipse(ix, iy, (f ? 2.3 : 1.85) * wf[i], Math.min(f ? 2.95 : 2.5, EY - 0.2), 0, 0, 6.2832); c.fill();
           c.fillStyle = K.iris[1]; c.beginPath(); c.ellipse(ix, iy + 1.25, (f ? 1.65 : 1.3) * wf[i], 1.2, 0, 0, 6.2832); c.fill();
+          c.fillStyle = INK2; c.beginPath(); c.ellipse(ix, iy - 0.3, 1.1 * wf[i], 1.5, 0, 0, TAU); c.fill();
           c.fillStyle = sk; c.beginPath(); c.moveTo(x - ex - 0.9, ey - EY - 1.3); c.lineTo(x + ex + 0.9, ey - EY - 1.3); c.lineTo(x + ex + 0.9, lid + 1); c.quadraticCurveTo(x, lid - 1.1, x - ex - 0.9, lid + 1); c.fill(); // 눈꺼풀
           if (open > 0.45) { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ix + 0.85 * wf[i], Math.max(iy - 1.3, lid + 1.1), 0.8, 0, 6.2832); c.fill(); }
         }
@@ -466,14 +495,14 @@ window.GolfArt = (() => {
   // fx(없어도 됨) = { look: 분위기에 맞춘 색, pony: 포니테일 마디, hem: 옷자락이 쏠린 만큼, blink, gaze, lock, effort: 힘준 눈썹, wry: 머쓱한 눈썹과 땀, noClub: 클럽 없이 }
   const NOFX = {};
   function drawGolfer(c, p, kind, ox, oy, sc, gender, fx) {
-    fx = fx || NOFX; const f = gender === 'f', K = fx.look || LOOK[f ? 'f' : 'm'], Bd = BODY[f ? 'f' : 'm'];
+    fx = fx || NOFX; const f = gender === 'f', K = fx.look || lookFor(gender), Bd = BODY[f ? 'f' : 'm'];
     const lod = sc < 0.17 ? 0 : sc < 0.4 ? 1 : 2, lw = lod ? clamp(1.2 / sc, 1.15, 2.3) : 0; // 선은 화면에서 1.2px쯤. 아주 작게 보일 땐 선 없이 면만
     const [sk, skD] = K.skin, [tp, tpD] = K.top, [bt, btD] = K.bot, Lg = Bd.leg, Ar = Bd.arm, Sv = Bd.slv;
     c.save(); c.translate(ox, oy); c.scale(sc, sc); c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK;
     // 발밑의 짙은 그림자(길게 눕는 그림자는 장면 쪽에서 그린다)
     c.fillStyle = 'rgba(22,40,66,.3)'; c.beginPath(); for (const [A, d] of [[p.AL, 1], [p.AR, -1]]) if (A[1] > -9) { c.moveTo(A[0] + d * 2 + 10.5, 1.8); c.ellipse(A[0] + d * 2, 1.8, 10.5, 2.1, 0, 0, 6.2832); } c.fill();
     const behind = p.back > 0.5, club = !fx.noClub;
-    if (behind && club) drawClub(c, p, kind, lw);
+    if (behind && club) drawClub(c, p, kind, lw, K.club);
     if (f) drawPony(c, p, K, lw, lod, fx);
     const hm = mid(p.HL, p.HR), sm = mid(p.SL, p.SR), hipR = add(p.HR, [-0.5, 3]), hipL = add(p.HL, [0.5, 3]);
     drawShoe(c, p.AR, -1, -p.AR[1] - 5, K, lw, lod); drawShoe(c, p.AL, 1, -p.AL[1] - 5, K, lw, lod);
@@ -516,6 +545,20 @@ window.GolfArt = (() => {
     body.bezierCurveTo(bR[0] + wi, lerp(p.SR[1], bR[1], 0.62), p.SR[0] - ux * sh * 1.1 - 0.6, p.SR[1] + 10, a0[0], a0[1]);
     cel(c, body, tp, tpD, lod > 1 ? () => { const nk = [p.NK[0], p.NK[1] - 2.5], e = qAt(a0, nk, a1, 0.34), ke = mid(a0, nk, 0.34), b = mid(bR, bL, 0.28); c.moveTo(e[0], e[1]); c.lineTo(b[0], b[1]); c.lineTo(bR[0], bR[1]); c.bezierCurveTo(bR[0] + wi, lerp(p.SR[1], bR[1], 0.62), p.SR[0] - ux * sh * 1.1 - 0.6, p.SR[1] + 10, a0[0], a0[1]); c.quadraticCurveTo(ke[0], ke[1], e[0], e[1]); } : null, lw);
     if (K.rim && lod > 1) { c.strokeStyle = K.rim; c.lineWidth = 1.5; c.beginPath(); c.moveTo(a1[0] - 1.4, a1[1] + 1.4); c.bezierCurveTo(p.SL[0] + ux * sh * 1.1 - 0.8, p.SL[1] + 10, bL[0] - wi - 1.4, lerp(p.SL[1], bL[1], 0.62), bL[0] - 1.4, bL[1] - 1); c.stroke(); c.strokeStyle = INK; } // 노을빛이 몸의 오른쪽 가장자리에
+    // 셔츠의 옆선과 허리 주름은 양쪽 어깨와 골반을 따라 함께 돈다.
+    if (lod > 1) {
+      c.save(); c.clip(body);
+      const fabric = c.createLinearGradient(a0[0], sm[1], a1[0], sm[1] - 5);
+      fabric.addColorStop(0, 'rgba(19,26,62,.26)'); fabric.addColorStop(0.57, 'rgba(255,255,255,.04)');
+      fabric.addColorStop(0.79, 'rgba(255,255,255,.32)'); fabric.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = fabric; c.fill(body);
+      c.strokeStyle = 'rgba(32,39,62,.23)'; c.lineWidth = 1.2; c.beginPath();
+      for (const d of [3, 8]) {
+        c.moveTo(bR[0] + 2, bR[1] - d);
+        c.quadraticCurveTo(wc[0] - 3, bR[1] - d - 0.5, bL[0] - d, bL[1] - d - 5);
+      }
+      c.stroke(); c.restore();
+    }
     // 목 → 깃·단추줄
     const nb = add(p.H, [clamp(p.turn, 0, 1) * 1.5, 9]); tube(c, [add(p.NK, [0, 2]), nb], [Bd.neck + 0.5, Bd.neck], skD, lw);
     const [tr, trD] = K.trim; c.lineWidth = lw * 0.85;
@@ -532,7 +575,7 @@ window.GolfArt = (() => {
       c.fillStyle = tr; c.beginPath(); seg(c, s0, se, Sv[1], Sv[1], 0, 0); c.fill();
     };
     if (p.back > 0.2 && p.turn < 0.4) { arm(p.SR, p.ER, Gt); arm(p.SL, p.EL, p.G); } else { arm(p.SL, p.EL, p.G); arm(p.SR, p.ER, Gt); }
-    if (!behind && club) drawClub(c, p, kind, lw);
+    if (!behind && club) drawClub(c, p, kind, lw, K.club);
     // 손: 왼손 흰 장갑, 오른손 맨손
     // 손: 손등은 둥글납작하고 엄지가 따로 보인다(팔뚝이 뻗은 방향으로 놓임). from = 팔꿈치
     const hand = (P2, from, col, shd) => {
@@ -632,20 +675,36 @@ window.GolfArt = (() => {
   // 홀마다 다른 풍경: 바닷가 링크스 · 솔숲 · 붉은 지붕 마을 · 모래 언덕 · 흰 절벽 · 등대가 선 곶
   const HOLE_SCENE = ['links', 'pines', 'village', 'dunes', 'cliff', 'head', 'pines', 'links', 'cliff', 'village', 'dunes', 'head', 'links', 'pines', 'cliff', 'dunes', 'village', 'head'];
   const holeIx = h => (Number.isFinite(+h) && h != null ? ((Math.round(+h) % 18) + 18) % 18 : -1);
-  const moodFor = m => MOODS[m] || MOODS[HOLE_MOOD[holeIx(m)]] || MOODS.noon;
+  const moonlight = {
+    night: true, sky: ['#071438', '#1f3773', '#704e9d', '#e39d97'], sun: [0.76, 0.12], sunC: '#f8f9ff',
+    glow: 0.39, cl: ['#a597cb', '#696ba9', '#374682', '#26335f'], cu: 0.24, ci: 0.03,
+    sea: ['#634c91', '#27468a', '#30689b'], haze: '#475b95', hz: 0.29, warm: '#95dfff', wm: 0.19
+  };
+  function moodFor(m) {
+    const M = MOODS[m] || MOODS[HOLE_MOOD[holeIx(m)]] || MOODS.noon;
+    if (sceneName() === 'night') return moonlight;
+    if (sceneName() === 'mountain') return { ...M, alpine: true, sea: ['#5c8da4', '#4398a4', '#65c9b7'], cu: M.cu * 0.58 };
+    return M;
+  }
   // 그 홀의 풍경 설정: 종류, 수평선 높이(±6%, 절벽 홀은 10% 낮게), 언덕 굴곡, 물가의 굽이, 해의 가로 위치(양쪽 위에 놓이는 글자를 피해 가운데 쪽)
   function sceneOpt(hi) {
-    const type = hi < 0 ? 'links' : HOLE_SCENE[hi], r = rng((hi < 0 ? 40 : hi) * 613 + 5);
+    const type = scenery(hi), r = rng((hi < 0 ? 40 : hi) * 613 + 5);
     return { type, hz: (type === 'cliff' ? 0.325 : 0.36) + (r() - 0.5) * 0.043, ma: { links: 9, pines: 12, village: 14, dunes: 8, cliff: 19, head: 12 }[type] * (0.85 + r() * 0.4), fa: { links: 6, dunes: 6.5 }[type] || 3.6, sunX: 0.42 + r() * 0.22 };
   }
   // 결과 장면(paintScene)에서 가까이 선 큰 것(나무·등대)이 놓이는 쪽: 1 = 오른쪽, -1 = 왼쪽. 깃대·순위판은 그 반대쪽에 선다(golf.js가 이름표를 깃발 반대쪽에 놓는 데도 쓴다)
-  const heroSide = hi => { const t = hi < 0 ? 'links' : HOLE_SCENE[hi]; return t === 'pines' || t === 'head' ? 1 : -1; };
+  const scenery = hi => {
+    const type = hi < 0 ? 'links' : HOLE_SCENE[hi];
+    if (sceneName() === 'links') return type;
+    return type === 'head' || type === 'pines' ? 'pines' : type === 'village' || type === 'cliff' ? 'village' : 'links';
+  };
+  const heroSide = hi => { const t = scenery(hi); return t === 'pines' || t === 'head' ? 1 : -1; };
   const A0 = { type: "links" };
   const satc = (h, k) => { const A = hx(h), m = (A[0] + A[1] + A[2]) / 3; return '#' + A.map(v => clamp(Math.round(v + (v - m) * k), 0, 255).toString(16).padStart(2, '0')).join(''); };
   // 분위기에 맞춘 땅·나무 색: 햇빛 닿은 면은 따뜻하게, 그늘은 푸른 보랏빛으로, d(거리)가 클수록 안개 색에 묻힘
   function palette(M) {
     const hz = d => clamp(M.hz * d * 0.9 + d * 0.06, 0, 0.8), sa = M.sat || 0, S0 = c => (sa ? satc(c, sa) : c);
-    const lit = (c, d = 0) => mixc(mixc(S0(c), M.warm, M.wm * 0.55), M.haze, hz(d)), sh = (c, d = 0) => mixc(mixc(S0(c), '#3a3d8c', 0.08 + M.wm * 0.5), M.haze, hz(d));
+    const lit = (c, d = 0) => mixc(mixc(S0(c), M.night ? '#124678' : M.alpine ? '#6cf2df' : M.warm, M.night ? 0.49 : M.alpine ? 0.13 : M.wm * 0.55), M.haze, hz(d));
+    const sh = (c, d = 0) => mixc(mixc(S0(c), M.night ? '#0c1e4a' : '#3a3d8c', M.night ? 0.61 : 0.08 + M.wm * 0.5), M.haze, hz(d));
     const G = (a, b) => [lit(a), sh(b)];
     return {
       lit, sh, far: [lit('#a2d0a0', 1.8), sh('#62a08e', 1.8)], farHi: lit('#d2ecae', 1.8), mid: [lit('#92d062', 1), sh('#3c8a58', 1)], midHi: lit('#cdee7a', 1), midLo: sh('#27695a', 1),
@@ -679,6 +738,25 @@ window.GolfArt = (() => {
       const y = rnd() * L.hy, h = (5 + rnd() * 12) * u, x = rnd() * W, w = W * (0.25 + rnd() * 0.45), col = rnd() < 0.55 ? '#ffffff' : M.sky[0], rg = s.createRadialGradient(0, 0, 0, 0, 0, h);
       rg.addColorStop(0, rgba(col, 0.05 + rnd() * 0.06)); rg.addColorStop(1, rgba(col, 0));
       s.save(); s.translate(x, y); s.scale(w / h, 1); s.fillStyle = rg; s.fillRect(-h, -h, h * 2, h * 2); s.restore();
+    }
+    if (M.night) {
+      // 달빛 호수. 별무리는 하늘에 고정하고 구름은 별 앞을 지나가게 한다.
+      for (let i = 0; i < W * L.hy / 155; i++) {
+        const x = rnd() * W, y = rnd() * L.hy * 0.9, r = (0.35 + rnd() ** 4) * u;
+        s.fillStyle = rgba('#fff8d6', (0.5 + rnd() * 0.5) * (1 - y * 0.5 / L.hy));
+        if (r > 1.1 * u) { s.beginPath(); star(s, x, y, r * 1.6); s.fill(); }
+        else s.fillRect(x, y, Math.max(0.75, r), Math.max(0.75, r));
+      }
+      const x = M.sun[0] * W, y = M.sun[1] * H, r = Math.min(L.hy * 0.19, 11 * u);
+      const moon = s.createRadialGradient(x, y, r, x, y, 4 * r);
+      moon.addColorStop(0, 'rgba(182,229,255,.8)'); moon.addColorStop(0.35, 'rgba(172,195,255,.17)'); moon.addColorStop(1, 'rgba(127,162,253,0)');
+      s.fillStyle = moon; s.fillRect(x - 4 * r, y - 4 * r, r * 8, r * 8);
+      s.fillStyle = '#fffde9'; s.beginPath(); s.arc(x, y, r, 0, TAU); s.fill();
+      s.fillStyle = '#dce4f4';
+      for (const [dx, dy, a] of [[-0.46, 0.2, .19], [-0.21, .51, .12], [.22, -.39, .24]]) {
+        s.beginPath(); s.arc(x + dx * r, y + dy * r, a * r, 0, TAU); s.fill();
+      }
+      return;
     }
     const X = M.sun[0] * W, Y = M.sun[1] * H, R = H * 0.95, rc = Math.max(2.5, 5 * u), rg = s.createRadialGradient(X, Y, 0, X, Y, R);
     rg.addColorStop(0, rgba(M.sunC, 0.42 * M.glow + 0.2)); rg.addColorStop(0.085, rgba(M.sunC, 0.3 * M.glow + 0.1)); rg.addColorStop(0.32, rgba(M.warm, 0.26 * M.glow)); rg.addColorStop(1, rgba(M.warm, 0));
@@ -787,6 +865,46 @@ window.GolfArt = (() => {
     s.fillStyle = P.roof[0]; s.beginPath(); s.moveTo(x - w * 0.08, y - h); s.lineTo(x - w * 0.3, y - h - rf); s.lineTo(x + w * 0.4, y - h - rf); s.lineTo(x + w * 0.58, y - h); s.fill();
     s.fillStyle = '#3b4468'; s.fillRect(x + w * 0.1, y - h * 0.7, w * 0.14, h * 0.33); s.fillRect(x + w * 0.32, y - h * 0.7, w * 0.14, h * 0.33);
   };
+  // 물 건너 산맥. 한 폭을 넘어서는 능선을 반대쪽에도 그려 추적 카메라가 끝을 지나도 이어진다.
+  function ridgeLine(s, W, L, M, rnd) {
+    const { hy, u } = L, night = M.night;
+    const facet = (col, coords) => {
+      s.fillStyle = col; s.beginPath();
+      for (const [x, y] of coords) s.lineTo(x, y);
+      s.closePath(); s.fill();
+    };
+    for (let layer = 0; layer < 3; layer++) {
+      const n = Math.max(3, Math.ceil(W / ((110 - 17 * layer) * u))), w = W / n;
+      const col = (night ? ['#735595', '#443979', '#1e2d5f'] : ['#a4bcd6', '#6383ad', '#296679'])[layer];
+      for (let i = 0; i < n; i++) {
+        const center = (i + rnd() * 0.65) * w, height = (night ? 25 : 57) * u * (1 - layer * 0.34) * (0.5 + 0.5 * rnd());
+        for (const off of [-W, 0, W]) {
+          const x = center + off; if (x < -w || x > W + w) continue;
+          s.save(); s.translate(x, hy + 1); s.scale(w, height);
+          facet(col, [[-1, 0], [-.51, -.45], [-.35, -.51], [-.12, -.88], [0, -1], [.29, -.7], [.39, -.64], [.97, 0]]);
+          facet(night ? '#15195730' : '#1839613a', [[-1, 0], [-.51, -.45], [-.35, -.51], [-.12, -.88], [0, -1], [-.07, -.65], [.1, -.3], [-.37, -.44], [-.26, -.15]]);
+          if (!night && layer < 2) {
+            facet('#f8f8ff', [[0, -1], [.29, -.7], [.34, -.67], [.15, -.76], [.17, -.68], [.08, -.75], [-.03, -.59], [-.04, -.81]]);
+            facet('#ceddee', [[0, -1], [-.12, -.88], [-.29, -.61], [-.14, -.74], [-.16, -.62], [-.03, -.77]]);
+          }
+          s.restore();
+        }
+      }
+    }
+    if (night) {
+      // 건너편 마을의 창과 수면에 끊겨 비치는 불빛.
+      for (let i = 0; i < W / (4 * u); i++) {
+        const x = rnd() * W;
+        if (Math.cos(TAU * x * 3 / W) < -.45) continue;
+        s.fillStyle = i % 2 ? '#ffdc95' : '#ffac82'; s.fillRect(x, hy - (1 + rnd() * 2) * u, 1.4 * u, u);
+        s.fillStyle = '#ffcc8266'; for (let k = 0; k < 5; k++) s.fillRect(x + rnd() * 3 * u, hy + rnd() * 8 * u, (1 + rnd() * 3) * u, 0.7 * u);
+      }
+    } else {
+      const mist = s.createLinearGradient(0, hy - 30 * u, 0, hy);
+      mist.addColorStop(0, 'rgba(243,249,255,0)'); mist.addColorStop(1, 'rgba(223,250,255,.36)');
+      s.fillStyle = mist; s.fillRect(0, hy - 30 * u, W, 30 * u);
+    }
+  }
   function paintSea(s, TW, L, M, P, rnd, A = A0) {
     const u = L.u, hy = L.hy, yb = L.far.base + L.far.amp + 4 * u, g = s.createLinearGradient(0, hy, 0, yb);
     g.addColorStop(0, M.sea[0]); g.addColorStop(0.5, M.sea[1]); g.addColorStop(1, M.sea[2]);
@@ -802,6 +920,7 @@ window.GolfArt = (() => {
       s.fillStyle = rnd() < 0.5 ? mixc(M.sea[2], '#ffffff', 0.35) : M.sea[0]; s.globalAlpha = 0.1 + rnd() * 0.1; for (const dx of [0, -TW, TW]) { s.beginPath(); s.ellipse(x + dx, y, rx, ry, 0, 0, TAU); s.fill(); }
     }
     s.globalAlpha = 1;
+    if (M.alpine || M.night) return ridgeLine(s, TW, L, M, rnd);
     // 아주 먼 육지(옅게) → 곶과 등대 → 섬
     const hazeC = mixc(M.sea[0], M.sky[3], 0.62), far = TW * (0.1 + rnd() * 0.5), fw = TW * (0.22 + rnd() * 0.15), cl = P.cliff, landC = [mixc(P.far[0], hazeC, 0.3), mixc(P.far[1], hazeC, 0.35)];
     s.fillStyle = hazeC; s.beginPath(); s.moveTo(far, hy + 0.5); for (let i = 0; i <= 20; i++) { const t = i / 20; s.lineTo(far + fw * t, hy - Math.sin(t * Math.PI) * (2.5 + Math.sin(t * 17 + far) * 1.2 + Math.sin(t * 7) * 1) * u); } s.lineTo(far + fw, hy + 0.5); s.fill();
@@ -1180,7 +1299,7 @@ window.GolfArt = (() => {
   function releaseScene(sc) { if (sc && --sc.refs <= 0 && sc !== sceneCache) freeScene(sc); }
   function getScene(W, H, y0, dpr, hole, comp) {
     // 층은 2배 해상도까지. 넓은 화면(태블릿·가로 화면)에서는 해상도를 낮추지 않고 타일 폭을 줄인다(캔버스 한 변 4096px 한도)
-    const sw = Math.ceil(W) + 1, hh = Math.ceil(H), res = dpr > 1.25 && sw * 4 + 8 <= 4096 ? 2 : 1, hi = holeIx(hole), key = [sw, hh, res, hi, comp ? 1 : 0].join('|');
+    const sw = Math.ceil(W) + 1, hh = Math.ceil(H), res = dpr > 1.25 && sw * 4 + 8 <= 4096 ? 2 : 1, hi = holeIx(hole), key = [sceneName(), sw, hh, res, hi, comp ? 1 : 0].join('|');
     if (sceneCache && sceneCache.key === key) { sceneCache.refs++; return sceneCache; }
     let sc = null;
     for (const r of res > 1 ? [2, 1] : [1]) { // 2배로 못 만들면(메모리 부족 등) 1배로, 그것도 안 되면 무늬 없는 단색 배경으로. 어느 쪽이든 게임은 계속되고, 프레임마다 다시 시도하지 않는다
@@ -1207,7 +1326,7 @@ window.GolfArt = (() => {
     const skyH = Math.ceil(L.hy + 4 * u), [sky, ss] = mk2(sw, skyH, 1); paintSky(ss, sw, hh, L, M, rng(seed + 1), comp); // 하늘은 수평선 위만(아래는 늘 가려짐)
     const clouds = tile(2.4, 0, L.hy + 3 * u, 0.06, (s, tw) => paintClouds(s, tw, L, M, rng(seed + 2), { comp, res, sunX: A.sunX * sw }));
     const hills = [ // 바다와 먼 해안은 한 층(붙이는 횟수를 줄임) → 가운데 언덕 → 가까운 언덕
-      tile(2.4, L.hy - (A.type === 'cliff' ? 42 : 26) * u, L.mid.base + L.mid.amp + 4 * u, 0.4, (s, tw) => { paintSea(s, tw, L, M, P, rng(seed + 3), A); paintCoast(s, tw, L, M, P, rng(seed + 4), A); }),
+      tile(2.4, L.hy - (M.alpine ? 62 : A.type === 'cliff' ? 42 : 28) * u, L.mid.base + L.mid.amp + 4 * u, 0.4, (s, tw) => { paintSea(s, tw, L, M, P, rng(seed + 3), A); paintCoast(s, tw, L, M, P, rng(seed + 4), A); }),
       tile(2.6, L.mid.base - L.mid.amp - (A.type === 'village' ? 36 : 20) * u, L.near.base + L.near.amp + 4 * u, 0.9, (s, tw) => paintMid(s, tw, L, M, P, rng(seed + 5), A)),
       tile(3, L.near.base - L.near.amp - 30 * u, L.gb + 8 * u, 1.5, (s, tw) => paintNear(s, tw, L, M, P, rng(seed + 6), A))
     ];
@@ -1251,7 +1370,7 @@ window.GolfArt = (() => {
     const A = o.A, L = Object.assign(layout(o.Hv || H, y0, A), o.L || {}), P = palette(M), band = (top, bot, fn) => { c.save(); c.beginPath(); c.rect(0, top, W, bot - top); c.clip(); fn(); c.restore(); };
     paintSky(c, W, H, L, M, rng(seed + 1), o.comp);
     band(0, L.hy + 3 * L.u, () => paintClouds(c, W, L, M, rng(seed + 2), Object.assign({ comp: o.comp, hero: o.hero == null ? 0.22 : o.hero, res: 3 }, o.cl)));
-    band(L.hy - (A && A.type === 'cliff' ? 42 : 18) * L.u, H, () => paintSea(c, W, L, M, P, rng(seed + 3), A));
+    band(L.hy - (M.alpine ? 62 : M.night ? 28 : A && A.type === 'cliff' ? 42 : 18) * L.u, H, () => paintSea(c, W, L, M, P, rng(seed + 3), A));
     paintCoast(c, W, L, M, P, rng(seed + 4), A); paintMid(c, W, L, M, P, rng(seed + 5), A); if (!o.noNear) paintNear(c, W, L, M, P, rng(seed + 6), A);
     return { L, P };
   }
@@ -1453,6 +1572,14 @@ window.GolfArt = (() => {
         for (let i = 0, n = Math.min(40, span / 13); i < n; i++) { const f = hash(i * 1.9 + 0.3), x = xa + ((i * 13 + T * (7 + f * 8)) % Math.max(1, span - 6)), y = wy + 2.5 + f * (hgt - 4), w = 2.5 + f * 4; c.moveTo(x, y); c.quadraticCurveTo(x + w / 2, y - 1.2, x + w, y); }
         c.stroke();
         c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1; c.beginPath(); trace(o, 0, wl); c.stroke();
+        if (Sc.M.night) { // 달빛이 비치는 자리만 밝게. 물결은 바람 방향을 따라 흐른다.
+          c.strokeStyle = '#bbddffc4'; c.lineWidth = 1; c.beginPath();
+          for (let i = 0; i < 18; i++) {
+            const u = hash(3 * i + 0.4), x = Sc.M.sun[0] * W + Math.sin(T * (S.wind.x < 0 ? -1 : 1) + i) * (4 + 15 * u);
+            const y = wy + hgt * u; c.moveTo(x, y); c.lineTo(x + 2 + 6 * hash(i + 2), y);
+          }
+          c.stroke();
+        }
         c.restore();
         c.strokeStyle = 'rgba(16,48,44,.45)'; c.lineWidth = 1.6; c.lineJoin = 'round'; c.beginPath(); trace(o); c.stroke();
         if (o.yF > gb - 2) { // 건너편 물가의 부들
@@ -1471,6 +1598,9 @@ window.GolfArt = (() => {
         c.beginPath(); trace(o); c.fillStyle = Gd.bwall; c.fill(); c.save(); c.clip();
         c.beginPath(); trace(o, 0, dp); c.fillStyle = 'rgba(138,111,69,.42)'; c.fill();
         c.beginPath(); trace(o, -Math.min(1.5, dp * 0.2), dp + Math.min(3, dp * 0.4)); texFill(pat.sand, ty + dp, Sc.P.ground.bunker[0]);
+        const shade = c.createLinearGradient(0, o.yF + dp, 0, o.yF + dp + 8);
+        shade.addColorStop(0, '#3f2a467a'); shade.addColorStop(1, '#3f2a4600');
+        c.fillStyle = shade; c.fill();
         c.restore();
         c.strokeStyle = 'rgba(34,74,50,.5)'; c.lineWidth = 1.3; c.lineJoin = 'round'; c.beginPath(); trace(o); c.stroke();
         const st = clamp(0.07 * k, 2.6, 5), ln = clamp(0.055 * k, 1.4, 4.6), D = Sc.dabs.rough; c.lineCap = 'round'; c.lineWidth = clamp(0.03 * k, 1.1, 2.1);
@@ -1595,8 +1725,9 @@ window.GolfArt = (() => {
       if (b.sink > 0) { c.beginPath(); c.rect(0, 0, W, Ys + 0.3); c.clip(); }
       const yy = Y + b.sink * r * 2.1, sq = S.squash, rx = r * (1 + sq * 0.35), ry = r * (1 - sq * 0.28);
       // 셀풍 공: 흰 면 + 왼쪽 아래 그늘 한 톤 + 갈색 선
-      c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(X, yy, rx, ry, 0, 0, 7); c.fill();
-      if (r > 2.4) { c.fillStyle = '#c6cde6'; c.beginPath(); c.ellipse(X, yy, rx, ry, 0, 0.75, 3.5); c.quadraticCurveTo(X - rx * 0.1, yy + ry * 0.55, X + rx * Math.cos(0.75), yy + ry * Math.sin(0.75)); c.fill(); }
+      const tint = FX.look.ball;
+      c.fillStyle = tint[0]; c.beginPath(); c.ellipse(X, yy, rx, ry, 0, 0, 7); c.fill();
+      if (r > 2.4) { c.fillStyle = tint[1]; c.beginPath(); c.ellipse(X, yy, rx, ry, 0, 0.75, 3.5); c.quadraticCurveTo(X - rx * 0.1, yy + ry * 0.55, X + rx * Math.cos(0.75), yy + ry * Math.sin(0.75)); c.fill(); }
       if (air) { c.strokeStyle = 'rgba(205,242,74,.4)'; c.lineWidth = 2; c.beginPath(); c.ellipse(X, yy, rx + 1.8, ry + 1.8, 0, 0, 7); c.stroke(); } // 흰 구름 앞에서도 보이게: 라임빛 테 + 짙은 남색 선
       c.strokeStyle = air ? 'rgba(31,42,74,.82)' : 'rgba(74,45,34,.7)'; c.lineWidth = air ? 1.2 : Math.max(0.6, r * 0.17); c.beginPath(); c.ellipse(X, yy, rx, ry, 0, 0, 7); c.stroke();
       c.restore();
@@ -1614,6 +1745,15 @@ window.GolfArt = (() => {
         }
       }
       const sh = S.shot; if (!sh || !sh.st || sh.st.phase !== 'fly' || sh.over || n < 3) return;
+      if (sh.q > 0.97 && !reduce) { // 정타는 꼬리 주변에 반짝이는 작은 빛을 남긴다.
+        c.fillStyle = Sc.M.night ? '#9ee8ff' : '#fcffc8'; c.beginPath();
+        for (let i = n - 3; i >= Math.max(0, n - 24); i--) {
+          if (i % 3) continue;
+          const p = pt(i), age = (n - i) / 24;
+          star(c, p[0], p[1] + Math.sin(i) * (5 + age * 8), (1 - age) * 2.9);
+        }
+        c.fill();
+      }
       const m = Math.min(6, n - 1), L = [], R = []; // 꼬리: 공 쪽은 공 굵기, 뒤로 갈수록 뾰족하게
       for (let i = 0; i <= m; i++) { const p = pt(n - 1 - i), q = pt(Math.max(0, n - 2 - i)), dx = p[0] - q[0], dy = p[1] - q[1], d = Math.hypot(dx, dy) || 1, w = r * 0.95 * (1 - i / m); L.push([p[0] - dy / d * w, p[1] + dx / d * w]); R.push([p[0] + dy / d * w, p[1] - dx / d * w]); }
       c.fillStyle = `rgba(255,255,255,${(0.85 * S.trA).toFixed(3)})`; c.beginPath(); L.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); for (let i = m; i >= 0; i--) c.lineTo(R[i][0], R[i][1]); c.fill();
@@ -1701,7 +1841,11 @@ window.GolfArt = (() => {
     // 임팩트 순간의 강한 대비 그림(한두 장): 세게 맞으면 배경이 하얗게 날아가고, 맞은 자리에서 속도선이 퍼진다
     function drawImpact(t, hit) {
       const a = hit.a, first = t < 32 && a > 0.55, X = sx(0), Y = sy(hit.z) - ballR(), R = Math.hypot(W, H), n = 26, o = first ? 0 : 7;
-      if (first) { c.fillStyle = `rgba(255,252,238,${(0.45 + 0.42 * a).toFixed(2)})`; c.fillRect(0, 0, W, H); }
+      if (first) {
+        const light = c.createRadialGradient(X, Y, 0, X, Y, H * 0.9);
+        light.addColorStop(0, Sc.M.night ? '#9fd4ffad' : '#fff7c9df'); light.addColorStop(1, '#fffcd000');
+        c.fillStyle = light; c.fillRect(0, 0, W, H);
+      }
       c.fillStyle = first ? `rgba(62,40,58,${(0.8 * a).toFixed(2)})` : `rgba(255,255,255,${(0.8 * a * (1 - t / 105)).toFixed(2)})`; c.beginPath();
       for (let i = 0; i < n; i++) {
         const an = (i + hash(i * 3.3 + o)) / n * TAU, r0 = R * (0.15 + 0.2 * hash(i * 1.7 + o)), wd = 0.01 + 0.022 * hash(i * 5.1 + o);
@@ -1728,9 +1872,13 @@ window.GolfArt = (() => {
       const a = S.smear, n = a.length; if (n < 3) return;
       let len = 0; for (let i = 1; i < n; i++) len += Math.hypot(a[i][0] - a[i - 1][0], a[i][1] - a[i - 1][1]); if (len < 30) return;
       const pt = (i, f) => { const q = a[i], w = 0.4 * (i / (n - 1)) * f; return [gx + (q[0] + (q[2] - q[0]) * w) * sc, gy + (q[1] + (q[3] - q[1]) * w) * sc]; };
-      for (const [f, col] of [[1, 'rgba(230,255,150,.42)'], [0.5, 'rgba(255,255,255,.82)']]) {
+      const tint = FX.look.club?.[0] || (Sc.M.night ? '#83d3ff' : '#e6ff96');
+      for (const [f, col] of [[1, rgba(tint, 0.47)], [0.35, 'rgba(255,255,255,.82)']]) {
         c.fillStyle = col; c.beginPath(); for (let i = 0; i < n; i++) { const p = pt(i, 0); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); } for (let i = n - 1; i >= 0; i--) { const p = pt(i, f); c.lineTo(p[0], p[1]); } c.fill();
       }
+      c.strokeStyle = rgba(tint, 0.9); c.lineWidth = 1.4; c.beginPath();
+      for (let i = 0; i < n; i++) { const p = pt(i, -0.09); c.lineTo(p[0], p[1]); }
+      c.stroke();
     }
     // 하늘과 풀밭의 작은 움직임: 바람이 지나가는 흰 선, 가끔 날아가는 새 떼, 풀밭의 나비 (움직임 줄이기에서는 없음)
     const air = { streaks: [], next: 0.6 + Math.random() * 2, birds: null, nextBird: 2 + Math.random() * 9, fly: Math.random() < 0.6 ? { ph: Math.random() * 6, col: ['#ffffff', '#ffe46a', '#cfe6ff'][Math.random() * 3 | 0], s: (Math.random() < 0.5 ? -1.1 : 0.9) * (1 + Math.random() * 0.6) } : null };
@@ -1748,6 +1896,16 @@ window.GolfArt = (() => {
         }
       }
       air.streaks = air.streaks.filter(q => q.age < q.life);
+      if (Sc.M.night) {
+        // 밤에는 새와 나비 대신 풀밭의 반딧불. 멀리서 공을 따라갈 때는 그리지 않는다.
+        if (S.cam.k > 30 && S.phase === 'idle') for (let i = 0; i < 9; i++) {
+          const x = hash(i + 0.17) * W + Math.sin(i + 0.7 * T) * 9, y = H * (0.59 + 0.19 * hash(2 * i + 4)) + Math.cos(i + T) * 4;
+          c.globalAlpha = 0.5 + Math.sin(i * 5 + 1.7 * T) * 0.4;
+          c.fillStyle = '#d8ff8c45'; c.beginPath(); c.arc(x, y, 3.2, 0, TAU); c.fill();
+          c.fillStyle = '#edffb9'; c.beginPath(); c.arc(x, y, 1, 0, TAU); c.fill();
+        }
+        c.globalAlpha = 1; return;
+      }
       air.nextBird -= dt;
       if (air.nextBird < 0 && !air.birds) { const d = Math.random() < 0.5 ? 1 : -1; air.birds = { d, x: d > 0 ? -30 * u : W + 30 * u, y: H * (0.1 + Math.random() * 0.2), v: (15 + Math.random() * 9) * u, list: Array.from({ length: 2 + (Math.random() * 3 | 0) }, (_, i) => [i * (9 + Math.random() * 8) * u, (Math.random() - 0.5) * 13 * u, Math.random() * 6, 0.75 + Math.random() * 0.45]) }; }
       const fl = air.birds;
@@ -1798,6 +1956,20 @@ window.GolfArt = (() => {
       }
       if (needLoop()) raf = requestAnimationFrame(frame);
     }
+    // 현재 스윙 자세를 땅에 투영한다. 클럽 끝과 손의 그림자도 몸과 함께 움직인다.
+    function playerShadow(x, y, sc) {
+      if (sc < 0.12) return;
+      const p = S.pose, hips = mid(p.HL, p.HR);
+      c.save(); c.translate(x, y + 1); c.transform(sc, 0, sc * (Sc.M.night ? 0.38 : 0.65), -sc * 0.12, 0, 0);
+      c.fillStyle = Sc.P.shadow; c.beginPath();
+      seg(c, p.AL, p.KL, 6, 8); seg(c, p.KL, p.HL, 8, 9);
+      seg(c, p.AR, p.KR, 6, 8); seg(c, p.KR, p.HR, 8, 9);
+      seg(c, hips, p.NK, 14, 16); seg(c, p.NK, p.H, 8, 15);
+      seg(c, p.SL, p.EL, 6, 5); seg(c, p.EL, p.G, 5, 4);
+      seg(c, p.SR, p.ER, 6, 5); seg(c, p.ER, p.G, 5, 4);
+      seg(c, p.G, p.CH, 1.8, 3);
+      c.fill(); c.restore();
+    }
     function draw(now) {
       const dt = last ? Math.min(0.05, Math.max(0, (now - last) / 1000)) : 0.016; last = now; if (!reduce) T += dt;
       let ok = false; try { ok = resize(); } catch (e) { dbg(e); } // 그림 준비가 실패해도 아래 update(샷 진행·콜백)는 돈다
@@ -1810,8 +1982,8 @@ window.GolfArt = (() => {
         if (hit) drawImpact(now - hit.t0, hit); // 골퍼와 공은 이 위에 또렷하게 그려짐
         const gz = surfZ(gS), sc = S.cam.k / 100, gx = sx(gS);
         if (gx > -250 && gx < W + 250) {
-          const gy = sy(gz) - LANE * sc, k = S.cam.k; // 골퍼는 공이 지나는 줄보다 조금 뒤에 선다. 긴 그림자: 해가 오른쪽 위라 발밑에서 왼쪽으로 눕는다
-          c.fillStyle = Sc.P.shadow; c.beginPath(); c.ellipse(gx - 0.6 * k, gy + Math.max(1.5, 0.03 * k), 0.78 * k, Math.max(1.6, 0.05 * k), 0, 0, 7); c.fill();
+          const gy = sy(gz) - LANE * sc;
+          playerShadow(gx, gy, sc);
           drawGolfer(c, S.pose, kind, gx, gy, sc, gender, FX);
           drawSmear(gx, gy, sc);
         }
@@ -1849,11 +2021,18 @@ window.GolfArt = (() => {
         if (sh.fl.putt) { const lo = gS - 0.6, hi = Math.max(sh.fl.sF, S.pin && Math.abs(S.pin.lat) < 4 ? S.pin.s : 0, 0.5) + 0.8; tk = Math.min(kk, W * 0.86 / (hi - lo)); tx = (lo + hi) / 2; }
         else if (sh.ft > HOLD) { // 임팩트 뒤 잠깐은 가까이서 피니시를 보여 주고(HOLD), 그다음에 뒤로 빠진다
           const za = Math.max(0, airZ(st.s, Math.max(0, st.z))), kY = (Y0() - H * 0.18) / (za + 1.2), kB = W * 0.84 / Math.max(1, st.s + 3.6 - gS); // 파인 곳(물·벙커)의 깊이는 줌에 넣지 않음: 음수가 되면 줌이 깨진다
-          if (kB > W / 80 && !sh.over && !sh.follow) { // 골퍼를 왼쪽에 둔 채 뒤로 빠지며 공을 담음 (0.3초 동안 정확히 맞춰 감)
+          const untilLand = sh.fl.events[0].t - sh.ft;
+          if (kB > W / 80 && untilLand > 240 && !sh.follow) { // 골퍼를 왼쪽에 둔 채 뒤로 빠지며 공을 담음
             const e = sstep(clamp((sh.ft - HOLD) / 300, 0, 1)); tk = Math.exp(lerp(Math.log(kk), Math.log(Math.min(kk, kB, kY)), e)); rate = 0;
             if (sh.fr0 == null) sh.fr0 = (W * 0.5 + (gS - S.cam.x) * S.cam.k) / W; pin = lerp(sh.fr0, 0.11, e); // 골퍼의 화면 위치(비율)
           }
-          else { tk = clamp(Math.min(kk * 0.55, kY), 0.8, kk); tx = st.s + W * 0.13 / tk; sh.follow = sh.follow || performance.now(); keep = clamp((performance.now() - sh.follow) / 600, 0.15, 1); }
+          else {
+            // 비행 중에는 공 앞쪽을 넓게 보여 주다가 바운드부터 공을 중앙에 두고 가까이 따라간다.
+            const landing = sstep(clamp((400 - untilLand) / 760, 0, 1));
+            tk = clamp(Math.min(kk * lerp(0.5, 0.76, landing), kY), 0.8, kk);
+            tx = st.s + W * lerp(0.13, 0.025, landing) / tk;
+            sh.follow = sh.follow || performance.now(); keep = clamp((performance.now() - sh.follow) / 600, 0.15, 1);
+          }
         }
       }
       if (!(tk > 0.5) || !isFinite(tk)) tk = kk; if (!isFinite(tx)) tx = camIdleX(); // 어떤 경우에도 깨진 값은 카메라에 넣지 않음
@@ -1893,6 +2072,8 @@ window.GolfArt = (() => {
       S.face = sh.q > 0.97 ? 0.45 : sh.miss > 0.6 ? -1 : 0;
       S.shake = kind === 'driver' ? 4 * (0.6 + 0.4 * sh.q) : kind === 'putter' ? 0 : 2.6 * (0.6 + 0.4 * sh.q); S.shakeT = now;
       Sfx.impact(kind, sh.q, sh.p, S.lie);
+      if (kind === 'putter') ring(0, 240, 0.25, [222, 253, 217]);
+      else if (sh.q > 0.82) ring(0, 300, 0.9, Sc.M.night ? [136, 213, 255] : [221, 255, 121]);
       if (kind !== 'putter') {
         if (S.teeOn) { S.teeOn = false; burst('tee', 0.02, 0.01, 1, { life: 1100 }); burst('dust', 0.02, 0, 3, { pal: 'turf' }); }
         else if (S.lie === 'bunker') { burst('sand', 0.05, surfZ(0), 60, { life: 1100, big: 1 }); burst('dust', 0.1, surfZ(0) + 0.05, 9, { pal: 'sand', life: 900, vs: 1.4 }); }
@@ -1952,11 +2133,54 @@ window.GolfArt = (() => {
   const star = (c, x, y, r) => { for (let i = 0; i < 8; i++) { const a = i * 0.7854, rr = i % 2 ? r * 0.32 : r; i ? c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : c.moveTo(x + rr, y); } c.closePath(); };
   // 아쉬움: 머리 (x, y) 위로 처진 선 몇 줄
   const droop = (c, x, y, sc) => { c.strokeStyle = 'rgba(70,84,150,.75)'; c.lineWidth = Math.max(1, 1.5 * sc); c.lineCap = 'round'; c.beginPath(); for (const [dx, len] of [[-21, 8], [-15, 12], [-9, 9]]) { c.moveTo(x + dx * sc, y - 30 * sc); c.lineTo(x + dx * sc, y - (30 - len) * sc); } c.stroke(); };
+  // 투명 배경. 옷장에서는 전신과 클럽·공, 홈과 운동 결과에서는 가슴 위까지.
+  // 작은 초상에서는 얼굴과 머리카락의 원화를 그대로 쓰고, 티셔츠는 목부터 소매까지 한 선으로 잇는다.
+  function portrait(c, p, K, female, W, H) {
+    const scale = Math.min(W / 50, H / 51), sh = female ? 19 : 21;
+    p.H = [0.7, 0]; p.NK = [0, 18]; p.turn = 0;
+    c.save(); c.translate(W / 2, H - scale * 31); c.scale(scale, scale);
+    c.lineWidth = 1.1; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = INK;
+    if (female) drawPony(c, p, K, 1.1, 2, NOFX);
+    const fabric = c.createLinearGradient(-sh, 20, sh, 30);
+    fabric.addColorStop(0, K.top[1]); fabric.addColorStop(0.46, K.top[0]);
+    fabric.addColorStop(0.75, K.top[2]); fabric.addColorStop(1, K.top[0]);
+    c.fillStyle = fabric; c.beginPath(); c.moveTo(-sh, 33);
+    c.bezierCurveTo(-sh + 1, 22, -sh + 5, 25, -5, 18); c.lineTo(5, 18);
+    c.bezierCurveTo(sh - 5, 25, sh - 1, 22, sh, 33); c.fill(); c.stroke();
+    c.fillStyle = K.skin[1]; c.beginPath(); c.moveTo(-4, 10); c.lineTo(4, 10);
+    c.lineTo(4, 18); c.lineTo(0, 26); c.lineTo(-4, 18); c.closePath(); c.fill(); c.stroke();
+    for (const d of [-1, 1]) {
+      c.fillStyle = K.trim[d < 0 ? 1 : 0]; c.beginPath(); c.moveTo(4 * d, 17);
+      c.lineTo(9 * d, 21); c.lineTo(7 * d, 25); c.lineTo(4 * d, 23); c.lineTo(0, 27); c.closePath(); c.fill(); c.stroke();
+      c.strokeStyle = K.top[1]; c.lineWidth = 0.8; c.beginPath();
+      c.moveTo(d * (sh - 5), 25); c.quadraticCurveTo(d * (sh - 8), 29, d * (sh - 7), 33); c.stroke();
+      c.strokeStyle = INK; c.lineWidth = 1.1;
+    }
+    c.beginPath(); c.moveTo(0, 27); c.lineTo(0, 32); c.stroke();
+    drawHead(c, p, K, female, 1.1, 2, NOFX); c.restore();
+  }
+  function paintAvatar(cv, gender, bust = false) {
+    if (!cv?.getBoundingClientRect) return false;
+    const r = cv.getBoundingClientRect(), W = r.width, H = r.height;
+    if (!W || !H) return false;
+    const d = capRatio(W, H, Math.min(3, window.devicePixelRatio || 1));
+    setBitmap(cv, Math.round(d * W), Math.round(d * H), r);
+    const c = cv.getContext('2d'); if (!c) return false;
+    c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
+    const p = posesFor('iron', gender, SB).nod, look = lookFor(gender);
+    p.smile = 0.48;
+    if (bust) { portrait(c, p, look, gender === 'f', W, H); return true; }
+    const scale = Math.min(W / 92, H / 184), ox = W / 2 - scale, oy = H * 0.95;
+    drawGolfer(c, p, 'iron', ox, oy, scale, gender, { look });
+    c.fillStyle = look.ball[0]; c.strokeStyle = INK; c.lineWidth = scale;
+    c.beginPath(); c.arc(ox + (p.CH[0] + 7) * scale, oy, 4.5 * scale, 0, TAU); c.fill(); c.stroke();
+    return true;
+  }
   function paintThumb(cv, pose = 'addr', lieK = 'fairway', kind = 'iron', gender) {
     const r = cv.getBoundingClientRect(), W = r.width || 92, H = r.height || 92, d = capRatio(W, H, Math.min(3, window.devicePixelRatio || 1));
     cv.width = cv.height = 0; setBitmap(cv, Math.round(W * d), Math.round(H * d), r); // 크기가 같아도 새로 비운다(그 위에 다시 그리므로)
     const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
-    const y0 = H * 0.86, { L, P: pal } = paintStill(c, W, H, y0, MOODS.noon, 707, { hero: 0.24 });
+    const y0 = H * 0.86, { L, P: pal } = paintStill(c, W, H, y0, moodFor('noon'), 707, { hero: 0.24 });
     paintTurf(c, W, H, L, pal, lieK, rng(11));
     const g = gender === 'f' ? 'f' : 'm', P = posesFor(kind, g), p = P[pose] || P.addr, tall = pose === 'cheer' ? 216 : 188, sc = (y0 - H * 0.05) / tall, gx = W * 0.5 - (pose === 'fin' ? 12 : 2) * sc;
     c.fillStyle = pal.shadow; c.beginPath(); c.ellipse(gx - 60 * sc, y0 + 2.5 * sc, 78 * sc, 5 * sc, 0, 0, 7); c.fill(); // 긴 그림자
@@ -1965,7 +2189,7 @@ window.GolfArt = (() => {
     if (pose === 'cheer') { // 기쁨: 머리 둘레의 반짝임
       for (const [dx, dy, r, col] of [[-33, -8, 6.5, '#ffffff'], [35, -14, 5, '#f1ffae'], [-24, 22, 4, '#f1ffae'], [30, 16, 3.4, '#ffffff']]) { c.fillStyle = col; c.strokeStyle = 'rgba(74,45,34,.55)'; c.lineWidth = 0.7; c.beginPath(); star(c, hx2 + dx * sc, hy2 + dy * sc, r * u); c.fill(); c.stroke(); }
     } else if (pose === 'sad') droop(c, hx2, hy2, sc);
-    if (pose === 'addr') { const b = P.ball; c.fillStyle = '#fff'; c.beginPath(); c.arc(gx + b[0] * sc, y0 + (b[1] + LANE) * sc, Math.max(1.6, BALL_R * sc), 0, 7); c.fill(); }
+    if (pose === 'addr') { const b = P.ball; c.fillStyle = lookFor(g).ball[0]; c.beginPath(); c.arc(gx + b[0] * sc, y0 + (b[1] + LANE) * sc, Math.max(1.6, BALL_R * sc), 0, 7); c.fill(); }
   }
 
   // 멀리 놓인 그린과 거기까지 굽이지며 좁아지는 페어웨이(표지·홀 소개): gx·gy = 그린 가운데, gry = 그린의 세로 반지름, x0·w0 = 화면 아래에서 페어웨이가 시작하는 자리와 반폭, ph = 깃대 높이
@@ -2014,7 +2238,7 @@ window.GolfArt = (() => {
     const L = layout(Hv, y0), P = palette(M), u = L.u, band = (top, bot, fn) => { c.save(); c.beginPath(); c.rect(0, top, W, bot - top); c.clip(); fn(); c.restore(); };
     paintSky(c, W, H, L, M, rng(930), o.comp);
     band(0, L.hy + 3 * u, () => paintClouds(c, W, L, M, rng(936), { comp: o.comp, hero: 0.2, low: 1, res: 3 }));
-    band(L.hy - 18 * u, H, () => paintSea(c, W, L, M, P, rng(941)));
+    band(L.hy - (M.alpine ? 62 : 28) * u, H, () => paintSea(c, W, L, M, P, rng(941)));
     paintCoast(c, W, L, M, P, rng(933));
     // 앞 언덕: 왼쪽은 나무가 선 둔덕, 오른쪽은 그린이 놓인 자리
     const fy = x => H * (0.71 - 0.05 * Math.sin(x / W * 3.4 + 0.5) - 0.03 * Math.sin(x / W * 8.3 + 2));
@@ -2027,7 +2251,7 @@ window.GolfArt = (() => {
     for (const [fx, k, p] of [[0.045, 1.15, 0], [0.13, 0.85, 0], [0.19, 0.6, 1], [0.955, 1, 1], [0.9, 0.7, 0], [0.5, 0.42, 2], [0.57, 0.36, 2], [0.985, 0.55, 2]]) { const x = fx * W, y = fy(x) + H * 0.035; if (p === 1) pine(c, x, y, tr * k * 0.8, Kp, rnd, sh); else broadleaf(c, x, p ? y + tr * k * 0.7 : y, tr * k, K, rnd, sh); }
     for (let i = 0; i < 16; i++) { const x = rnd() * W, y = fy(x) + H * (0.05 + rnd() * 0.24), [cx, cy, cw] = fw(clamp((H * 1.04 - y) / (H * 1.04 - gy), 0, 1)); if (Math.abs(x - cx) < cw + 6 * u || Math.hypot((x - gx) / grx, (y - gy) / gry) < 1.5) continue; const c0 = FLOWERS[rnd() * 5 | 0]; flowers(c, x, y, (5 + rnd() * 8) * u, (1.2 + rnd()) * u, 6 + (rnd() * 8 | 0), 0.7 * u, rnd, [c0, c0, '#ffffff']); }
     // 방금 친 골퍼(피니시): 그린 쪽을 바라봄
-    const [ax, ay] = fw(0.2), Pg = posesFor('driver', o.gender), sc = H * 0.4 / 182;
+    const ax = W * 0.83, ay = H * 0.94, Pg = posesFor('driver', o.gender), sc = Math.min(H * 0.84 / 182, W * 0.27 / 82);
     c.fillStyle = P.shadow; c.beginPath(); c.ellipse(ax - 60 * sc, ay + 2 * sc, 78 * sc, 5 * sc, 0, 0, TAU); c.fill();
     drawGolfer(c, Pg.fin, 'driver', ax, ay, sc, o.gender === 'f' ? 'f' : 'm', { look: lookFor(o.gender, M) });
     grain(c, 0, H * 0.6, W, H * 0.4, rnd, 0.04);
@@ -2537,7 +2761,7 @@ window.GolfArt = (() => {
       const dpr = capRatio(W, H, clamp(window.devicePixelRatio || 1, 1, 3)), bw = Math.round(W * dpr), bh = Math.round(H * dpr), vw = { x: +v.x, y: +v.y, w: +v.w, h: +v.h };
       const S = Math.min(W / vw.w, H / vw.h), ox = (W - vw.w * S) / 2, oy = (H - vw.h * S) / 2, out = { scale: S, ox, oy };
       const N = mapHole(h, spec), hi = holeIx(spec.hole), g = spec.gender === 'f' || (spec.gender == null && N.fwd) ? 'f' : 'm';
-      const key = [hi, g, spec.comp ? 1 : 0, bw, bh, vw.x, vw.y, vw.w, vw.h, N.len, N.dx, N.w, N.f0, N.gr, N.sea, N.tee.x, N.tee.y, N.fwd ? 1 : 0, N.half, N.bk.join(';'), N.wt.join(';'), N.slope ? N.slope.x + ',' + N.slope.y : ''].join('|');
+      const key = [sceneName(), hi, g, spec.comp ? 1 : 0, bw, bh, vw.x, vw.y, vw.w, vw.h, N.len, N.dx, N.w, N.f0, N.gr, N.sea, N.tee.x, N.tee.y, N.fwd ? 1 : 0, N.half, N.bk.join(';'), N.wt.join(';'), N.slope ? N.slope.x + ',' + N.slope.y : ''].join('|');
       const i = mapKeep.findIndex(m => m.key === key); let e = i < 0 ? null : mapKeep.splice(i, 1)[0];
       if (!e) {
         oc = document.createElement('canvas'); oc.width = bw; oc.height = bh; const s = oc.getContext('2d'); if (!s) throw new Error('canvas');
@@ -2654,7 +2878,7 @@ window.GolfArt = (() => {
   const sceneKeep = [];
   function scenePaint(c, W, H, kind, tone, g, hi, comp, mn, res, cvs, hd) {
     const intro = kind === 'intro', round = kind === 'round', A = Object.assign(sceneOpt(hi), { sw: W, comp }), hs = heroSide(hi); // hs = 가까이 선 큰 것(나무·등대)이 놓이는 쪽
-    const big = tone === 'great' || tone === 'win', M0 = MOODS[mn], seed = (hi < 0 ? 40 : hi) * 7919 + (comp ? 4001 : 17), rnd = rng(seed + 31 + kind.length * 7 + tone.length);
+    const big = tone === 'great' || tone === 'win', M0 = moodFor(mn), seed = (hi < 0 ? 40 : hi) * 7919 + (comp ? 4001 : 17), rnd = rng(seed + 31 + kind.length * 7 + tone.length);
     // 해는 큰 나무·등대의 반대쪽 위에. 대회 날은 하늘·바다 색을 조금 더 짙게, 18홀을 잘 마친 날은 빛을 더 환하게(아쉬운 날은 차분하게)
     const M = Object.assign({}, M0, { sun: [hs > 0 ? 0.66 : M0.sun[0], M0.sun[1]] }, comp ? { sky: M0.sky.map((v, i) => (i < 3 ? satc(v, 0.22) : v)), sea: M0.sea.map(v => satc(v, 0.16)) } : null,
       round && big ? { glow: M0.glow * 1.15, rays: 1 } : round && tone === 'over' ? { glow: M0.glow * 0.8, sat: (M0.sat || 0) - 0.1 } : null);
@@ -2779,7 +3003,7 @@ window.GolfArt = (() => {
         hd.fb = bk.filter(b => b[1] <= hl - 45).slice(0, 2).map((b, k) => [0.5 + k * 0.2, b[0] < hdx * b[1] / hl ? -1 : 1]);
         if (w) { const mx = (w[0] + w[1]) / 2 - hdx * ((w[2] + w[3]) / 2) / hl; hd.pond = hd.par === 3 || (w[0] < 0 && w[1] > 0 && Math.abs(mx) < 12) ? 2 : mx < 0 ? -1 : 1; } // 2 = 가로지르는 물, ±1 = 옆의 물
       }
-      const key = [kind, tone, g, hi, comp ? 1 : 0, mn, bw, bh, hd.raw ? [hd.par, hd.lr, hd.bk.join(''), hd.fb.join(''), hd.pond].join('.') : ''].join('|'), i = sceneKeep.findIndex(m => m.key === key); let e = i < 0 ? null : sceneKeep.splice(i, 1)[0];
+      const key = [sceneName(), lookKey(), kind, tone, g, hi, comp ? 1 : 0, mn, bw, bh, hd.raw ? [hd.par, hd.lr, hd.bk.join(''), hd.fb.join(''), hd.pond].join('.') : ''].join('|'), i = sceneKeep.findIndex(m => m.key === key); let e = i < 0 ? null : sceneKeep.splice(i, 1)[0];
       if (!e) {
         oc = document.createElement('canvas'); oc.width = bw; oc.height = bh; const s = oc.getContext('2d'); if (!s) throw new Error('canvas');
         s.scale(bw / W, bh / H); scenePaint(s, W, H, kind, tone, g, hi, comp, mn, dpr, cvs, hd); e = { key, cv: oc }; oc = null;
@@ -2881,5 +3105,5 @@ window.GolfArt = (() => {
     if (sceneCache && sceneCache.refs <= 0) { freeScene(sceneCache); sceneCache = null; }
   }
 
-  return { get dev() { return dev; }, set dev(v) { dev = v && typeof v === 'object' ? v : null; }, capRatio, release, Sfx, createStage, paintThumb, paintCover, paintMap, paintScene, paintIcon, buildFlight, buildStrip, posesFor, backPose, drawGolfer, poseAt, downKeys, moodOf: h => HOLE_MOOD[holeIx(h)] || 'noon', pinSide: h => (heroSide(holeIx(h)) > 0 ? 'l' : 'r') };
+  return { get dev() { return dev; }, set dev(v) { dev = v && typeof v === 'object' ? v : null; }, capRatio, release, Sfx, createStage, paintAvatar, paintThumb, paintCover, paintMap, paintScene, paintIcon, buildFlight, buildStrip, posesFor, backPose, drawGolfer, poseAt, downKeys, moodOf: h => HOLE_MOOD[holeIx(h)] || 'noon', pinSide: h => (heroSide(holeIx(h)) > 0 ? 'l' : 'r') };
 })();
