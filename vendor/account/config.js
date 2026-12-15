@@ -3,8 +3,8 @@ window.BaroConfig = {
   firebase: {
     projectId: 'golfer-maker-mvp',
     authDomain: 'golfer-maker-mvp.firebaseapp.com',
-    apiKey: '',
-    appId: ''
+    apiKey: 'AIzaSyBIIJUUw3kIhV8uiLGqJ-FGJO76eWDsIDM',
+    appId: '1:653777966785:web:2a48cabbdcf7a8b455a640'
   },
   amplitude: { projectKey: '', region: '' }
 };

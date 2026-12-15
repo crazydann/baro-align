@@ -2,7 +2,7 @@
 //   node tests/e2e/published.js
 // 로컬 서버에서 실행
 //   SMOKE_CHROME=/usr/bin/chromium node tests/e2e/published.js --local http://127.0.0.1:8000/
-// 로그인하거나 기록을 보내지 않는다. 새 브라우저에서 배포 파일의 GET만 허용하고 계정 화면은 오프라인에서 연다.
+// 로그인하거나 기록을 보내지 않는다. 공개 사이트 검사에서만 Firebase 승인 도메인을 한 번 조회한다.
 'use strict';
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -160,6 +160,49 @@ async function fits(page, where, selectors) {
   assert(!bad.length, where + ' 가로 폭 또는 표시 오류 ' + bad.join(', '));
 }
 
+async function accountPreview({ page }, base) {
+  const firebase = await page.evaluate(() => window.BaroConfig.firebase);
+  assert.equal(firebase.projectId, 'golfer-maker-mvp');
+  assert.equal(firebase.authDomain, 'golfer-maker-mvp.firebaseapp.com');
+  assert.equal(firebase.appId, '1:653777966785:web:2a48cabbdcf7a8b455a640');
+  assert.ok(/^AIza[\w-]{35}$/.test(firebase.apiKey), '웹 앱 API 키 형식을 확인하세요');
+
+  // 운영 SDK를 초기화한 화면만 확인한다. 가입, 로그인, 메일 발송은 실행하지 않는다.
+  await page.locator('#settingsLink').click();
+  await page.locator('#accountOpen').click();
+  await page.locator('#baroGoogle:enabled').waitFor();
+  await page.locator('#baroLogin:enabled').waitFor();
+  await fits(page, '로그인', ['#baroGoogle', '#baroForm', '#baroLogin']);
+  await page.locator('#baroSignup').click();
+  await page.locator('#baroCreate:enabled').waitFor();
+  await page.locator('#baroBack').click();
+  await page.locator('#baroForgot').click();
+  await page.locator('#baroSendReset:enabled').waitFor();
+  await page.locator('#accountPanel [data-close]').click();
+  await page.locator('#sheet').waitFor({ state: 'hidden' });
+  console.log('ok  바로 전용 Firebase 웹 앱 · Google 및 이메일 로그인, 가입, 비밀번호 재설정 화면');
+
+  if (base !== LIVE) return;
+  const endpoint = new URL('https://identitytoolkit.googleapis.com/v1/projects');
+  endpoint.searchParams.set('key', firebase.apiKey);
+  await page.route(endpoint.href, route => {
+    if (route.request().method() === 'GET') return route.continue();
+    return route.abort();
+  }, { times: 1 });
+  const result = await page.evaluate(async url => {
+    const response = await fetch(url, { credentials: 'omit', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.timeout(15000) });
+    if (!response.ok) return { status: response.status };
+    const info = await response.json();
+    return { status: response.status, project: String(info.projectId),
+      authorized: info.authorizedDomains?.includes(location.hostname) };
+  }, endpoint.href);
+  assert.equal(result.status, 200, 'Firebase 프로젝트 설정 조회 실패 (HTTP ' + result.status + ')');
+  assert.ok([firebase.projectId, '653777966785'].includes(result.project), '공통 Firebase 프로젝트 불일치');
+  assert.equal(result.authorized, true, 'Firebase 승인 도메인에서 crazydann.github.io를 확인하세요');
+  console.log('ok  Firebase에서 공통 프로젝트 및 공개 로그인 도메인 확인');
+}
+
 async function offline({ context, page, errors }, base) {
   await context.setOffline(true);
   const reload = await page.reload();
@@ -195,6 +238,8 @@ async function offline({ context, page, errors }, base) {
   await fits(page, '설정', ['#settingsPanel', '#accountOpen']);
   await page.locator('#accountOpen').click();
   await page.locator('#sheet #accountPanel #accountTitle').waitFor();
+  await page.locator('#baroGoogle:disabled').waitFor();
+  await page.locator('#baroLogin:disabled').waitFor();
   await fits(page, '계정', ['#sheetBody', '#accountPanel']);
   await page.locator('#sheetBody > button.close[data-close]').click();
   await page.locator('#sheet').waitFor({ state: 'hidden' });
@@ -233,7 +278,7 @@ async function standalone(base) {
       await app.locator('#settingsLink').click();
       assert.equal(await app.locator('#birthYear').inputValue(), '1994');
       await app.locator('#accountOpen').click();
-      await app.locator('#accountPanel #accountTitle').waitFor();
+      await app.locator('#baroLogin:disabled').waitFor();
       await fits(app, '설치한 앱의 계정', ['#sheetBody', '#accountPanel']);
       assert(!errors.length, errors.join(' / '));
     } finally { await cdp.send('PWA.uninstall', { manifestId }); }
@@ -250,9 +295,14 @@ async function standalone(base) {
   const browser = await launch();
   try {
     const site = await waitForPublish(browser, base);
+    await accountPreview(site, base);
     await offline(site, base);
   } finally { await browser.close(); }
   await standalone(base);
-})().catch(e => { console.error('FAIL', e); process.exitCode = 1; });
+})().catch(e => {
+  if (process.env.GITHUB_ACTIONS) console.error('::error::' + message(e).replace(/AIza[\w-]{35}/g, '[web key]').slice(0, 300));
+  console.error('FAIL', e);
+  process.exitCode = 1;
+});
 
 setTimeout(() => { console.error('FAIL 배포 확인이 5분을 넘겼어요'); process.exit(1); }, 300000).unref();

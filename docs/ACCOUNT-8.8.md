@@ -26,9 +26,9 @@
 
 ## 운영 연결
 
-**공개 설정이 비어 있으면 계정 화면은 준비 안내만 표시한다.** 이 상태에서도 운동과 기기 백업을 사용할 수 있다. GitHub Pages 배포와 Firebase 프로젝트 변경은 각각 진행한다.
+v8.8 (35)부터 `golfer-maker-mvp`의 바로 전용 웹 앱 `1:653777966785:web:2a48cabbdcf7a8b455a640`을 사용한다. Auth와 Firestore Lite에 필요한 공개 설정만 사용하며 Firebase Storage와 메시징 기능은 초기화하지 않는다. 배포 후 검사는 앱에서 로그인 화면을 열고 Firebase가 반환하는 프로젝트와 승인 도메인을 확인한다. 로그인 제공업체 설정과 Firestore 통합 규칙 게시 여부는 운영 콘솔에서 별도로 확인한다.
 
-1. [프로젝트 설정](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 프로젝트 번호 `653777966785`를 확인하고 별도 웹 앱 `baro-align`을 추가한다. 이미 등록했다면 해당 앱의 공개 설정을 사용한다. Firebase Hosting은 필요 없다. 골퍼 메이커나 다른 프로젝트의 앱 ID를 재사용하지 않는다.
+1. [프로젝트 설정](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 프로젝트 번호 `653777966785`를 확인하고 기존 바로 웹 앱의 ID와 공개 설정을 확인한다. 새로 등록할 필요는 없다. Firebase Hosting은 필요 없다. 골퍼 메이커나 다른 프로젝트의 앱 ID를 재사용하지 않는다.
 2. [로그인 제공업체](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers)에서 Google과 이메일/비밀번호를 확인한다. 골퍼 메이커의 익명 로그인을 유지한다. [승인 도메인](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/settings)에 `crazydann.github.io`가 있어야 한다. API 키의 웹사이트 및 API 제한도 확인한다.
 3. [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에서 기존 규칙 전체를 백업한다. 두 서비스가 공유하는 원본은 [golfer_maker/firestore.rules](https://github.com/crazydann/golfer_maker/blob/main/firestore.rules) 한 곳이다. [운영자 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 통합본을 복사할 수 있다. `golfRooms`와 두 서비스 경로가 모두 있어야 한다. 운영에만 있는 변경이 있다면 먼저 공통 원본에 병합하고 두 저장소의 에뮬레이터 검사를 통과한 통합본 전체를 게시한다. 개별 앱용 규칙으로 교체하면 다른 앱의 접근이 끊길 수 있다.
 4. [공개 설정](../vendor/account/config.js)의 `firebase.appId`와 `firebase.apiKey`에 바로 웹 앱의 값을 넣는다. 관리자 키, OAuth 비밀 키, 인증 토큰은 절대 넣지 않는다. `node tests/platform.test.js --fix`로 캐시 지문을 갱신한 뒤 [통합 검사](CI.md)와 배포를 진행한다.
@@ -36,7 +36,7 @@
 
 ### Cloud Shell을 이용하는 경우
 
-콘솔에서 웹 앱을 추가하는 대신 [Google Cloud Shell](https://shell.cloud.google.com/?project=golfer-maker-mvp)에서 이 저장소의 [등록 도구](../tools/firebase-web-app.mjs)를 실행할 수 있다. 프로젝트 권한이 있는 본인 계정으로 실행한다. 기존에 같은 용도의 웹 앱을 다른 이름으로 등록했다면 콘솔에서 해당 앱을 먼저 확인한다.
+공개 설정을 다시 확인하려면 [Google Cloud Shell](https://shell.cloud.google.com/?project=golfer-maker-mvp)에서 이 저장소의 [등록 도구](../tools/firebase-web-app.mjs)를 실행할 수 있다. 프로젝트 권한이 있는 본인 계정으로 실행한다. 기존에 같은 용도의 웹 앱을 다른 이름으로 등록했다면 콘솔에서 해당 앱을 먼저 확인한다.
 
 ```sh
 node tools/firebase-web-app.mjs
