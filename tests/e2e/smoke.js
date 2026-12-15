@@ -5,6 +5,8 @@
 //   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 기록 백업을 내보내고 그 파일을 다시 불러오기(불러왔다는 알림 줄을 '확인'으로 닫는다) → 투어(치던 라운드)
 //   D. 말하기 기능을 말없는 가짜로 바꿔 끼운 앱: 설정의 '들어 보기' → 기본 목소리가 신호를 주지 않으면 목록의 첫 목소리로 넘어가 다시 읽고 설명 줄이 바뀐다 → 목소리를 고르면 · 자동으로 되돌리면 그 줄과 저장된 선택
 //   E. 크롬의 가짜 카메라를 준 앱(실제 시간): '카메라 코치'를 켜고 시작 → 인식 표시가 뜰 때까지(자세 인식 파일을 읽어 영상 한 장을 분석한다) → '카메라 끄기' → 나가기
+//   F. 작은 화면에서 첫 체감 입력 전 탭을 닫고 한 시간 뒤 이어하기 → 결과와 중복 방지 → 퍼팅 마지막 샷과 캐디 추천
+//   G. 카메라 판정과 음성을 모의로 주고 반복 오류가 결과와 다음 같은 동작의 첫 안내로 이어지는지 본다
 //   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다(E에서 자세 인식 묶음이 남긴 콘솔 오류만은 적기만 한다). 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
 //   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 음성(소리가 나는지 · 어떤 목소리인지 · 세는 말: 헤드리스 크롬에는 목소리가 없다. D의 가짜는 앱의 규칙이 도는지만 보여 준다), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
 // 환경 변수
@@ -220,6 +222,8 @@ async function flowA(browser, base, dir) {
     await page.locator('#sheetBody [data-start]').waitFor();
     const steps = await page.locator('#sheetBody button[data-ex]').count();
     ok(steps > 0, `오늘 루틴 시트가 열림: 운동 ${steps}가지`);
+    const gear = await page.locator('#view .gear-note').textContent();
+    ok(gear && gear === await page.locator('#sheetBody .gear-note').textContent() && !/밴드/.test(gear) && !await page.locator('#sheetBody [data-ex="pallof"]').count(), '홈과 루틴의 준비물이 같고 밴드 운동이 없음');
     await fits(page, '루틴 시트', ['#sheetBody']);
     await page.locator('#sheetBody [data-close]').first().click();
     await page.locator('#sheet').waitFor({ state: 'hidden' });
@@ -250,6 +254,21 @@ async function flowA(browser, base, dir) {
     ok(done && rated && sec >= min * 60 * 0.9, `${min}분 운동을 끝까지: 첫 운동 뒤 '쉬움'을 누르고 결과 화면이 뜸 (시계로 ${Math.floor(sec / 60)}분 ${sec % 60}초${done ? '' : ' 동안 결과 화면이 안 뜸'}${rated ? '' : " · '얼마나 힘들었나요?'가 안 뜸"})`);
     if (!done) throw new Error('결과 화면이 뜨지 않았어요');
     await fits(page, '결과 화면', ['#play']);
+    step('결과에서 체감 남기기');
+    const before = await stored(page), holes = before.history[0].holes;
+    await page.locator('#play .late-rate summary').click();
+    ok(holes.length > 1 && !holes[0].pending && holes.slice(1).every(x => x.pending && x.d === 0) &&
+      !await page.locator('[data-late="0"]').count() && await page.locator('.late-row').count() === holes.length - 1,
+      '8초 자동 진행한 동작만 결과에서 체감 입력을 받음');
+    await page.locator('[data-late="1"][data-value="1"]').click();
+    const hard = await stored(page), id = holes[1].id;
+    ok(hard.history[0].holes[1].d === 1 && !hard.history[0].holes[1].pending && hard.prog[id] < before.prog[id] &&
+      JSON.stringify(hard.golf) === JSON.stringify(before.golf), '힘듦으로 바꾸면 다음 추천 시간이 짧아지고 투어 보상은 그대로');
+    await page.locator('[data-late="1"][data-value="0"]').click();
+    const changed = await stored(page);
+    ok(!changed.history[0].holes[1].pending && changed.prog[id] === before.prog[id] && changed.history[0].t === before.history[0].t &&
+      JSON.stringify(changed.golf) === JSON.stringify(before.golf), '적당으로 고치면 다음 추천 배율이 돌아오고 같은 기록과 보상을 유지함');
+    await fits(page, '체감 입력', ['#play']);
     step('결과 → 홈');
     await page.locator('#play #home').click();
     await page.locator('#play').waitFor({ state: 'hidden' });
@@ -263,6 +282,9 @@ async function flowA(browser, base, dir) {
     await page.locator('#tabs a[data-r="stats"]').click();
     await page.locator('#view #libD').waitFor();
     await fits(page, '기록 탭');
+    const metric = key => page.locator(`#monthlyReport [data-metric="${key}"] b`).textContent();
+    ok(await metric('days') === '1일' && await metric('minutes') === Math.round(e.dur / 60) + '분' &&
+      await metric('alignment') === '–' && await metric('camera') === '–', '월간 리포트는 내 운동 하루만 반영하고 미측정 지수와 카메라 인정률은 비워 둠');
     // 설정의 '목소리' 줄 (v7.3): 말하기 기능이 있는 브라우저에서만 그린다. 소리는 보지 않는다: 줄의 모양과 이름, 그리고 '들어 보기'가 음성 안내를 꺼 둔 채로도 누른 그 자리에서 말하기를 부르는지만 본다
     step('목소리 줄');
     const vox = await page.evaluate(() => {
@@ -313,6 +335,7 @@ async function flowA(browser, base, dir) {
     const pick = page.locator('#golf [data-g="gender"][data-v="m"]');
     if (await pick.count()) await pick.click();
     await page.locator('#golf [data-g="new"]').waitFor();
+    ok(await page.locator('#golf [data-g="five"]').count() === 3, '18홀과 함께 세 가지 5타 도전을 고를 수 있음');
     // 투어는 화면이 바뀐 뒤 0.4초 동안 '라운드 시작'도 스윙도 받지 않는다(잘못 누름 막기): 화면을 보고 누르기까지의 1초를 시계로 돌린다.
     // (투어는 '누른 때'를 이벤트의 실제 시각으로도 재는데, 앞의 운동에서 가짜 시계가 몇 분 앞서 있어 여기서는 늘 가짜 시계의 지금으로 잰다)
     await run(1000);
@@ -623,6 +646,25 @@ async function flowE(browser, base) {
     if (await sw.count()) await sw.click();
     await page.locator('#view #camQuick[aria-checked="true"]').waitFor();
     const st0 = await stored(page), label = (await page.locator('#view [data-start]').textContent()).trim();
+    step('운동 전 카메라 점검');
+    await page.locator('#view [data-cam-check]').click();
+    if (able) {
+      // 소프트웨어 WebGL로 다음 프레임을 분석하는 동안 시간이 흐른다. 첫 판정이 뜬 그 자리에서 트랙을 잡는다.
+      const live = await page.waitForFunction(() => {
+        const track = document.querySelector('#checkVideo').srcObject?.getVideoTracks()[0];
+        if (track && /^\d+초$/.test(document.querySelector('#checkClock').textContent))
+          return { track, on: track.readyState === 'live' && document.querySelector('#play').hidden };
+      }, null, { timeout: CAM_WAIT });
+      ok(await live.evaluate(s => s.on), '점검 중 카메라가 켜지고 운동은 시작되지 않음');
+      await fits(page, '카메라 점검', ['#sheetBody']);
+      await page.locator('#checkAgain').waitFor();
+      ok(await live.evaluate(s => s.track.readyState === 'ended') && await page.locator('#checkVideo').evaluate(v => !v.srcObject) &&
+        /구도를 조정/.test(await page.locator('#checkHint').textContent()), '사람이 없는 영상은 구도 조정 안내 후 점검을 마치고 카메라를 놓음');
+      await live.dispose();
+    } else await page.locator('#checkAgain').waitFor({ timeout: CAM_WAIT + 5000 });
+    await page.locator('#sheetBody [data-check-back]').click();
+    ok(JSON.stringify(st0) === JSON.stringify(await stored(page)), '점검 전후 저장본이 같음 (기록 · 시간 · 보상 변화 없음)');
+    step('카메라로 운동 시작');
     await page.locator('#view [data-start]').click();
     await page.locator('#play #camBtn').waitFor();
     ok(label === '카메라로 시작' && await covers(page, '#play'), `'카메라 코치'를 켜면 시작 버튼이 '${label}', 누르면 운동 화면에 카메라 버튼이 있음 (이 브라우저: ${has})`);
@@ -673,6 +715,146 @@ async function flowE(browser, base) {
   }
 }
 
+/* ---------- F. 320px 화면에서 운동과 5타 도전 이어하기 ---------- */
+async function flowF(browser, base) {
+  const bad = [], ctx = await browser.newContext({ ...VIEW, viewport: { width: 320, height: 568 }, serviceWorkers: 'block' });
+  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  let page;
+  const click = sel => page.locator(sel).click();
+  async function until(sel) {
+    for (let i = 0; i < 600; i++) {
+      if (await page.locator(sel).isVisible()) return i;
+      await ctx.clock.fastForward(1000);
+    }
+    throw new Error(sel + ' 화면이 나타나지 않음');
+  }
+  try {
+    STEP = 'F · 체감 입력 전 닫기';
+    await ctx.clock.install({ time: NOW });
+    await ctx.clock.pauseAt(NOW);
+    page = await ctx.newPage();
+    await page.goto(base);
+    await click('#view [data-min="5"]');
+    await click('#view [data-start]');
+    await until('#pRate [data-rate="0"]');
+    const checkpoint = (await stored(page)).draft;
+    ok(checkpoint && checkpoint.res.length === 1 && checkpoint.res[0].pending && checkpoint.dur > 0, '첫 동작의 체감을 고르기 전부터 완료한 분량이 남아 있음');
+    await page.close();
+    await ctx.clock.fastForward(3600000);
+    STEP = 'F · 다음 동작부터 이어하기';
+    page = await ctx.newPage();
+    await page.goto(base);
+    await page.locator('[data-continue-workout]').waitFor();
+    await fits(page, '작은 화면에서 이어하기');
+    await click('[data-continue-workout]');
+    await page.locator('#pCount').waitFor();
+    ok(await page.locator('#pCount').textContent() === '2/2' && !(await stored(page)).history.length, '다음 동작부터 재개하고 중간 기록은 따로 남지 않음');
+    const elapsed = await until('#play #home');
+    const end = await stored(page), e = end.history[0];
+    ok(!end.draft && end.history.length === 1 && e.holes.length === 2 && e.started === checkpoint.t0 &&
+      e.dur >= checkpoint.dur && e.dur <= checkpoint.dur + elapsed + 1 && e.t - e.started >= 3600000, '완료한 두 동작을 한 번만 기록하고 닫힌 한 시간은 제외함');
+    // 과거 탭의 낡은 임시 기록이 다시 섞인 상황. 투어는 퍼팅 네 타를 친 상태로 준비한다.
+    const seed = JSON.parse(JSON.stringify(end));
+    seed.draft = checkpoint;
+    seed.profile.gender = 'm';
+    seed.golf.test = true;
+    seed.golf.five = { putt: { shots: [1, 0, 0, 1] } };
+    await page.evaluate(([k, s]) => localStorage.setItem(k, JSON.stringify(s)), [KEY, seed]);
+    await page.reload();
+    await page.locator('#view [data-start]').waitFor();
+    ok(!await page.locator('[data-continue-workout]').count(), '기록된 운동과 같은 시작 시각의 임시 기록은 이어하기에 나오지 않음');
+    STEP = 'F · 퍼팅 5타와 캐디';
+    await click('#tabs [data-r="stats"]');
+    await click('#view [data-golf]');
+    const putt = '#golf [data-g="five"][data-k="putt"]';
+    await page.locator(putt).waitFor();
+    const saved = await stored(page);
+    ok(saved.history.length === 1 && saved.golf.balls === end.golf.balls && saved.golf.coins === end.golf.coins &&
+      JSON.stringify(saved.golf.paid) === JSON.stringify(end.golf.paid), '투어를 다시 열어도 운동 기록과 보상을 중복으로 받지 않음');
+    await ctx.clock.runFor(800);
+    await click(putt);
+    await ctx.clock.runFor(900);
+    for (const dt of [500, 300, 800]) {
+      await click('#gSwing');
+      await ctx.clock.runFor(dt);
+    }
+    await until('.gfive-result');
+    const g = (await stored(page)).golf;
+    ok([2, 3].includes(g.five.putt.best) && !g.five.putt.shots.length && g.balls === saved.golf.balls &&
+      JSON.stringify(g.round) === JSON.stringify(saved.golf.round), '퍼팅 5타의 개인 최고를 저장하고 무제한 모드의 공과 18홀은 유지함');
+    await fits(page, '작은 화면 5타 결과', ['#golf']);
+    await ctx.clock.runFor(800);
+    const tip = '.gfive-result [data-g="caddie"][data-k="birdDog"]';
+    await click(tip);
+    ok((await stored(page)).golf.caddie === 'birdDog', '퍼팅 캐디의 버드독을 다음 루틴에 담음');
+    await click(tip);
+    ok(!(await stored(page)).golf.caddie, '같은 버튼에서 담기 취소');
+    await click(tip);
+    await click('.gfive-result [data-g="workout"]');
+    await click('#view [data-routine]');
+    ok(await page.locator('#sheetBody button[data-ex="birdDog"]').count() === 1, '5분 루틴에도 캐디가 추천한 버드독이 한 번 들어감');
+    await click('#sheetBody [data-uncaddie]');
+    ok(!(await stored(page)).golf.caddie && !await page.locator('#sheetBody [data-uncaddie]').count(), '루틴에서 직접 캐디 추천 취소');
+    await clean(bad, '이어하기와 5타 도전', page);
+  } catch (e) {
+    ok(false, `${STEP}: ${first(e)}`);
+    await clean(bad, STEP);
+    await shot(page, '실패-' + STEP);
+  } finally { await ctx.close(); }
+}
+
+/* ---------- G. 판정이 연속한 영상과 서로 다른 두 번의 실수 구별 ---------- */
+async function flowG(browser, base) {
+  const bad = [], ctx = await browser.newContext({ ...VIEW, serviceWorkers: 'block' });
+  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  let page;
+  try {
+    STEP = 'G · 반복 오류와 다음 소개';
+    await ctx.clock.install({ time: NOW });
+    await ctx.clock.pauseAt(NOW);
+    await ctx.addInitScript(fakeSpeech, VOICES);
+    page = await ctx.newPage();
+    await page.goto(base);
+    // 실제 카메라의 시작과 해제는 E에서 본다. 여기서는 브릿지의 두 번의 실수를 정해진 순서대로 보낸다.
+    await page.evaluate(() => {
+      window.Coach.open = ({ onState, onFrame }) => {
+        setTimeout(() => onState('on'), 5);
+        window.bridgeFrame = bad => onFrame({ ok: true, sig: 3, view: 'side', good: true, reps: 0, vt: 0, score: 70, rej: 0,
+          errs: bad ? [window.Coach.E.arch] : [], faults: bad ? ['arch'] : [], msg: bad ? window.Coach.E.arch : '좋아요! 그대로' });
+        return { setExercise() {}, setActive() {}, setZoom() {}, stop() {}, result: () => ({ form: 70, reps: 2, vt: 20, rej: 0 }) };
+      };
+    });
+    await page.locator('#view [data-min="5"]').click();
+    await page.locator('#camQuick[aria-checked="false"]').click();
+    await page.locator('#view [data-start]').click();
+    await page.locator('#play #next').click();
+    for (const fault of [true, false, true]) for (let i = 0; i < 9; i++) {
+      await ctx.clock.runFor(100);
+      await page.evaluate(f => window.bridgeFrame(f), fault);
+    }
+    // 세트별 '완료'와 '적당'을 눌러 나머지 운동을 마친다.
+    for (let i = 0; i < 32 && !await page.locator('#play #home').count(); i++) {
+      await page.locator('#play #pRate:not([hidden]) [data-rate="0"], #play #next:visible').first().click();
+    }
+    const h = (await stored(page)).history[0].holes[0];
+    ok(h.id === 'bridge' && h.fault?.code === 'arch' && h.fault.n === 2 &&
+      /2번.*갈비뼈를 내려요/s.test(await page.locator('.res .posture').textContent()), '반복한 허리 젖힘을 두 번으로 세고 결과에 교정 안내 표시');
+    await page.locator('#play #home').click();
+    await page.reload();
+    await page.locator('#camQuick[aria-checked="true"]').click();
+    await page.locator('#view [data-start]').click();
+    await page.locator('#play #pName').waitFor();
+    await ctx.clock.runFor(500);
+    const lines = await page.evaluate(() => window.__said.map(s => s.text));
+    ok(lines.join(' ').split('갈비뼈를 내려요').length === 2, '다시 열어 카메라 없이 같은 동작을 시작해도 첫 소개에 짧은 교정을 한 번만 붙임');
+    await clean(bad, '개인 맞춤 교정', page);
+  } catch (e) {
+    ok(false, `${STEP}: ${first(e)}`);
+    await clean(bad, STEP);
+    await shot(page, '실패-' + STEP);
+  } finally { await ctx.close(); }
+}
+
 (async () => {
   let dir = null, web = null, browser = null;
   // 어디선가 멈춰도 끝은 난다 (CI의 제한 시간보다 먼저, 어디서 멈췄는지 적고)
@@ -689,6 +871,8 @@ async function flowE(browser, base) {
         await flowC(browser, web.base);
         await flowD(browser, web.base);
         await flowE(browser, web.base);
+        await flowF(browser, web.base);
+        await flowG(browser, web.base);
         // 서버가 '없음'으로 답한 요청: 화면 쪽에서 놓쳤더라도(서비스 워커가 한 요청, 사이트 경로 밖으로 나간 요청 등) 여기서 걸린다
         STEP = '마무리';
         const nf = [...new Set(web.log.filter(x => x[0] >= 400).map(x => `${x[1]} (HTTP ${x[0]})`))];
