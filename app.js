@@ -1445,7 +1445,7 @@ function statsView() {
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
   <div class="set"><span>운동 기록 지우기<small class="st">운동·주간 체크 기록 · 바로 투어는 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
-  <div class="set"><span>바로 투어 처음부터<small class="st">코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
+  <div class="set"><span>바로 투어 처음부터<small class="st">옷장·코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
   </details>
   </section>
   <p class="note">기록과 영상은 이 기기에만 남아요.<br>바로 ${VER.name} (${VER.sw})</p>

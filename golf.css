@@ -264,7 +264,10 @@
 .gst{position:absolute;top:7px;z-index:1;display:flex;flex-direction:column;color:#fff;font-weight:800;text-shadow:var(--ol1),0 2px 5px #1f120a8c}
 .gst.l{left:11px}.gst.r{right:11px;text-align:right;align-items:flex-end}
 .gst small{font-size:11.5px;line-height:1.3;color:var(--cream)}.gst b{font-size:21px;line-height:1.16;letter-spacing:-.02em;text-shadow:var(--ol2)}.gst span{font-size:12px;line-height:1.4;color:var(--cream)}
-.gst .warr{font-style:normal;display:inline-block;color:#bfe6ff}
+.gst.l b{font-variant-numeric:tabular-nums}
+.gst.l small::before{content:"";display:inline-block;width:9px;height:11px;margin-right:4px;vertical-align:-1px;background:#ff8063;clip-path:polygon(0 0,100% 25%,20% 56%,20% 100%,0 100%);filter:drop-shadow(0 1px 1px #02191f)}
+.gst .warr{display:inline-grid;place-items:center;vertical-align:-4px;width:18px;height:18px;border-radius:50%;background:#102334d9;border:1px solid #abdbff;box-shadow:0 1px 2px #121c2e99}
+.gst .warr::after{content:"";width:10px;height:13px;clip-path:polygon(50% 0,100% 100%,50% 73%,0 100%);background:linear-gradient(90deg,#fff 50%,#86ddff 50%)}
 /* 퍼팅: 깃대가 오른쪽 위(가까우면 바로 골퍼 옆)에 선다. 클럽 글자를 왼쪽 아래 한 줄로 내려 깃발과 홀컵 쪽을 비운다 */
 .play-g.putt .gst.r{top:auto;bottom:6px;left:11px;right:auto;flex-direction:row;align-items:baseline;gap:5px;text-align:left}
 .play-g.putt .gst.r b{font-size:14px;text-shadow:var(--ol1),0 2px 5px #1f120a8c}.play-g.putt .gst.r span{display:none}
@@ -681,3 +684,100 @@
 .golf .caddie .gbtn[aria-pressed=true]{background:#fff7e6}
 .gcaddie-go{display:block;width:100%;min-height:44px;margin-top:10px;color:var(--ink);font-size:15px;font-weight:700}
 .gfive-result>.gx{text-align:center}
+/* 새 라운드의 코스 선택 */
+.gcourses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;gap:3px;margin-bottom:8px;border-radius:16px;background:#0004}
+.gcourses button{border-radius:13px;min-height:44px;color:#bfcad4;font-size:14px;font-weight:700}
+.gcourses button[aria-pressed=true]{background:var(--vial);color:#111318;box-shadow:inset 0 -2px 0 #0002}
+.gcard .gcourse-note{margin-top:4px;font-size:13px;color:#c2cdd3;line-height:1.4;word-break:keep-all}
+/* 클럽하우스와 옷장. 코스 표지의 오른쪽은 골퍼가 서는 자리라 왼쪽에만 글을 얹는다. */
+.ghome,.gcloset,.gpick{
+  --emerald:#183c33;--card-ink:#edf8f3;--mint:#ace7cd;--leaf:#c9f575;
+  padding:calc(8px + env(safe-area-inset-top,0px)) clamp(12px,4vw,20px) calc(32px + env(safe-area-inset-bottom,0px));
+  background:radial-gradient(110% 440px at 80% 0,#205a49 0,#12372f 62%,transparent 100%),#0a1b19;color:var(--card-ink)
+}
+.ghome .gbar>.gx,.gcloset .gbar>.gx,.gpick .gbar>.gx{min-width:44px;border-radius:30px;background:#ffffff13;color:var(--card-ink)}
+.ghome .gbar>.gx{font-size:28px;line-height:1;padding:0 2px 3px 0;text-align:center}
+.ghome .gbar>b{text-align:left;font-size:21px;font-weight:850;letter-spacing:-.05em}
+.ghome .gbar .gcoin,.ghome .gbar .gballs,.gcloset .gcoin{background:#05211cb0;box-shadow:inset 0 0 0 1px #fff2}
+.ghome .gcard,.ghome .gcard.me,.ghome .gcard.course,.ghome .glocker{
+  background:linear-gradient(140deg,#183931,#112b27);border-radius:23px;box-shadow:inset 0 0 0 1px #baf4ce21,0 8px 20px #00150e20
+}
+.ghome .gcard p,.ghome .gch small,.ghome .gcard>small,.ghome .gcard .gpro p,.ghome .gcard .gbon{color:#b2c9c2}
+.ghome .gcard.course{padding:0 14px 16px;background:linear-gradient(150deg,#235746,#153c33)}
+.ghome .course .gcover{height:clamp(152px,49vw,250px);margin:0 -14px 12px}
+.ghome .course .gcover::after{inset:0;height:auto;background:linear-gradient(45deg,#06221fde 0,#06201e9e 22%,transparent 56%)}
+.gcaption{position:absolute;left:18px;bottom:13px;z-index:1;width:62%;color:white;text-shadow:0 1px 6px #03222580}
+.gcaption small{display:block;font-size:11px;letter-spacing:.12em;font-weight:850;color:#dbff9c}
+.ghome .gcard.course .gcaption h2{font-size:clamp(24px,7.3vw,34px);letter-spacing:-.045em;font-weight:850;margin:3px 0}
+.ghome .course .gcaption p{font-size:14px;color:white;font-weight:600}
+.ghome .course .gcourse-note{text-align:center;font-size:13px}
+.ghome .gbtn:not(.ghost),.gcloset .gbtn{background:var(--leaf);box-shadow:0 3px 0 #79ad3d;border-radius:15px;font-weight:800}
+.ghome .gbtn.gold{background:var(--gold);box-shadow:0 3px 0 #a8760e}
+.ghome .course .gbtn{margin-top:12px}
+.ghome .course .gbtn:not(.ghost)::after{content:'›';font-size:24px;line-height:1;margin-left:10px}
+.ghome .glocker{display:flex;align-items:center;padding:11px 14px;gap:12px;color:var(--card-ink);text-align:left}
+.gportrait{width:54px;height:54px;flex:none;overflow:hidden;border-radius:50%;background:#a0dbce}
+.gportrait canvas{width:100%;height:100%}
+.ghome .glocker b{display:block;font-size:16px;font-weight:750}
+.ghome .glocker small{display:block;font-size:12px;color:var(--mint)}
+.ghome .glocker i{font-style:normal;font-size:24px;color:var(--mint)}
+.gkit{display:flex;flex:none;margin-left:auto}
+.gkit svg{width:34px;height:34px;padding:3px;border-radius:50%;background:#e9f6e7;box-shadow:0 0 0 2px #16362e}
+.gkit svg+svg{margin-left:-7px}
+.ghome .gfive .gch small{display:flex;align-items:center;gap:4px;color:#ffe49b;font-size:12px}
+.ghome .gfive>p{font-size:13px}
+.ghome .gfive [data-g=five]{gap:12px;padding:11px 0;line-height:1.3}
+.ghome .gfive [data-g=five] i{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:14px;background:#ffdf98}
+.ghome .gfive [data-g=five][data-k=putt] i{background:#a3edc2}
+.ghome .gfive [data-g=five][data-k=drive] i{background:#aacbff}
+.ghome .gfive [data-g=five] .gic{width:36px;height:36px}
+.ghome .gfive [data-g=five] small{color:#b2c9c2}
+.ghome .gfive [data-g=five] span:last-child{margin-left:auto}
+.ghome .gnums div,.ghome .gme3 div{background:#e4f2e3;color:#143c35;box-shadow:none;text-align:center}
+.ghome .gnums span,.ghome .gme3 span{color:#47635a}
+.ghome .gstat i,.ghome .gpro>i{background:#061c18}
+.ghome .gstat .up{font-size:11px}
+.ghome .gtest small,.ghome .gx,.gpick .gdim,.gpick .gnote{color:#b2c9c2}
+.gcloset{gap:12px}
+.gcloset .gbar>.gx,.gpick .gbar>.gx{padding:0 14px;font-size:14px}
+.gcloset .gbar>b{font-size:20px}
+.gfitting{position:relative;display:grid;grid-template-columns:49% 1fr;align-items:center;gap:4px;
+  padding:10px 12px 10px 0;overflow:hidden;border-radius:24px;color:#143d38;
+  background:radial-gradient(95% 54% at 77% 130%,#82c7a9 99%,transparent 100%),
+    radial-gradient(70% 35% at 21% 112%,#a0dbb5 99%,transparent 100%),
+    radial-gradient(85% 66% at 81% 6%,#f6fedc,transparent),linear-gradient(155deg,#92d9e5,#d8efd7 74%)}
+.gfitting::before{content:'';position:absolute;left:7%;bottom:7%;width:35%;height:6%;border-radius:50%;background:#1745372b}
+.gfitting canvas{display:block;position:relative;width:100%;height:clamp(180px,27vh,290px)}
+.gfitting small{font-size:13px;color:#28614c;font-weight:700}
+.gfitting h2{margin:3px 0 12px;font-size:clamp(20px,5.9vw,26px);letter-spacing:-.04em}
+.gfitting span{font-size:13px;display:block}.gfitting span b{font-size:16px}
+.gfitting meter{width:88%;display:block;height:13px;accent-color:#236954}
+.gfitting meter::-webkit-meter-optimum-value{background:#2c8060}
+.gfitting .gchip{display:block;color:#144537;background:#21624d17;min-height:44px;margin-top:10px;padding:0 10px}
+.gfitting .gchip::after{inset:0}
+.gparts,.glooks{display:grid;gap:7px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.gparts button,.glooks button{display:flex;align-items:center;justify-content:center;flex-direction:column;color:#d2e9df;
+  background:#ffffff0e;border-radius:15px;padding:6px 3px;min-height:58px;font-size:13px;font-weight:650}
+.gparts svg{width:30px;height:30px}
+.gparts button[aria-pressed=true]{background:#b7eccd;color:#0b332a}
+.glooks{grid-template-columns:repeat(3,minmax(0,1fr))}
+.glooks button{background:#e8efe4;color:#173b32;padding:8px 2px;border:3px solid transparent;line-height:1.35}
+.glooks button[aria-pressed=true]{background:#e6fcbe;border-color:#a3de40}
+.glooks svg{width:46px;height:46px;margin-bottom:4px}
+.glooks b{font-size:15px}
+.glooks small{font-size:12px;color:#405c50}
+.glookhelp{font-size:13px;text-align:center;color:#cae5dc}
+.gcloset .gbtn{margin-top:0}
+.gcloset .gbtn:disabled{background:#ffffff15;box-shadow:none;color:#c1d3ce;cursor:default}
+@media(max-width:360px){
+  .ghome .gbar,.ghome .glocker{gap:8px}.ghome .gbar>b{font-size:18px}
+  .ghome .gkit svg{width:29px;height:29px}.ghome .glocker b{font-size:14px}
+  .ghome .gme{grid-template-columns:84px 1fr;gap:10px}.ghome .gme .gav{width:84px;height:100px}
+  .ghome .gcard .gpro p{white-space:normal;gap:4px}.ghome .gnums div,.ghome .gme3 div{padding-inline:5px}
+  .ghome .gcard .gch .gchip{padding:4px 8px}.ghome .gfive [data-g=five]{gap:8px}
+}
+@media(max-height:669px){
+  .gcloset{gap:8px;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}.gfitting canvas{height:150px}.gfitting h2{margin:2px 0}
+  .gfitting .gchip{margin-top:4px}.gparts svg{width:25px;height:25px}
+  .gparts button{min-height:50px;padding:3px}.glooks svg{width:34px;height:34px}
+}

@@ -133,6 +133,40 @@ ok(L.holes.length === 18 && Gf.parOf(L) === 72 && Gf.lenOf(L, 'm') === 6500, '�
 
 // 4) 클럽: 거리표(V6 3.2), 자동 선택
 const pl = (v, gender = 'm', clubs = {}) => ({ stats: { dist: v, acc: v, stab: v }, gender, clubs });
+// 산악·야간은 티부터 그린, 복구와 다음 홀까지 고른 코스를 끝까지 쓴다.
+{
+  const { mountain, night } = Gf.COURSES;
+  ok(mountain.holes.filter(h => h.bend).length === 14 && mountain.holes.every(h => !h.sea) &&
+    mountain.holes.filter(h => h.bend).every(h => near(Gf.cx(h, h.len / 2), h.dx / 2 + h.bend) && h.w < 34), '산악의 긴 홀은 중간에서 굽고 해안보다 좁음');
+  ok(night.holes.every(h => h.wt.length && !h.sea && h.wind <= 3 && (!h.w || h.w > 34)) &&
+    Gf.lie(night.holes[0], 0, 75) === 'water', '야간은 잔잔한 바람과 넓은 페어웨이, 첫 홀부터 물을 넘겨야 함');
+  const clearHole = (h, p) => {
+    let b = Gf.teeBall(h);
+    for (let n = 0; n < 14; n++) {
+      if (b.lie === 'green' && Math.hypot(h.dx - b.x, h.len - b.y) <= 1) return true;
+      const c = Gf.club(b, h, p), power = Gf.idealPower(c, b, h);
+      const r = Gf.shoot({ ball: b, h, c, power, impact: 0.5, aim: c.id === 'putter' ? Gf.breakAim(b, h) : 0, pl: p, rnd: () => 0.5 });
+      if (r.holed) return true;
+      if (r.to.lie === 'water' || r.to.lie === 'ob') return false;
+      b = r.to;
+    }
+    return false;
+  };
+  for (const course of [mountain, night]) {
+    const c = course.id;
+    ok(course.holes.length === 18 && Gf.parOf(course) === 72 && course.holes.map(h => h.par).join() !== L.holes.map(h => h.par).join(), course.name + ' 18홀 파 72 · 해안과 다른 홀 순서');
+    for (const g of ['m', 'f']) {
+      const hs = Gf.holesOf(course, g), r = Gf.newRound(c, today, g), saved = Gf.clean({ course: 'links', round: r });
+      ok(hs.every(h => Gf.lie(h, h.tee.x, h.tee.y) === 'tee' && Gf.lie(h, h.dx, h.len) === 'green' && near(Math.hypot(h.dx - h.tee.x, h.len - h.tee.y), h.tlen, 1.5)), course.name + ' ' + g + ' 티와 핀 거리, 지형 일치');
+      ok(saved.course === 'links' && saved.round.course === c && r.ball.y === hs[0].tee.y && r.ball.x === hs[0].tee.x, course.name + ' ' + g + ' 다른 코스를 골라도 기존 라운드와 티 유지');
+      ok(hs.every(h => [0, 25, 50, 75, 100].every(v => clearHole(h, pl(v, g)))), course.name + ' ' + g + ' 기본 조준과 권장 거리로 무풍 정타 시 모든 홀 완주');
+    }
+  }
+  const g = Gf.blank([]); g.course = 'night'; g.round = Gf.newRound('mountain', today, 'f');
+  const weekend = Gf.compStart(g, today);
+  ok(weekend.course === 'links' && Gf.fiveRound('near', 0, 'm').course === 'links' && g.round.course === 'mountain' && g.course === 'night', '주말 대회와 5타는 해안 고정, 일반 라운드와 다음 선택을 유지');
+  ok(!Gf.clean({ course: 'constructor' }).course && !Gf.cleanRound({ ...g.round, course: '__proto__' }) && Gf.newRound('unknown', today).course === 'links', '잘못된 코스 이름으로 저장본을 열어도 안전하게 처리');
+}
 const st = { dist: 50, acc: 50, stab: 50 };
 {
   const tee = { x: 0, y: 0, lie: 'tee' }, h = L.holes[0], row = (v, g) => { const l = Gf.clubs(tee, h, pl(v, g)), i = l.filter(c => c.id === 'iron'); return [l[0].max, i[0].max, i[5].max, Gf.maxOf('wedge', pl(v, g))].map(Math.round).join(' '); };
@@ -622,6 +656,29 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   }
   A.dev = { log: true }; const on = A.dev && A.dev.log === true; A.dev = 1; const off1 = A.dev === null; A.dev = { perf: {} }; A.dev = null;
   ok(on && off1 && A.dev === null, '시험용 스위치 GolfArt.dev: 객체를 넣으면 켜지고, 그 밖의 값·null이면 꺼짐(기본 null)');
+}
+// 옷장: 기존 캐릭터·코인·클럽과 라운드를 그대로 사용한다.
+{
+  const base = Gf.blank([], { test: true });
+  base.coins = 40; base.balls = 24; base.clubs.iron = 2;
+  base.round = Gf.newRound('links', today, 'f');
+  const g = Gf.clean(JSON.parse(JSON.stringify(base)));
+  const original = () => JSON.stringify([g.clubs, g.round, g.balls, g.xp, g.paid, g.test]);
+  const before = original(), ids = Object.keys(Gf.WARDROBE);
+  ok(!g.look && !g.closet && ids.length === 8 && ids.every(k => SC.lookPalette(k, 0) === null && [1, 2].every(v => /^#[0-9A-F]{6}$/.test(SC.lookPalette(k, v)))), '옛 저장본의 기본색 유지 · 모든 꾸미기 항목에 두 색씩 추가');
+  ok(ids.every(k => Gf.wear(g, k, 1) && g.look[k] === 1 && Gf.wear(g, k, 0)) && Gf.wear(g, 'skin', 2) && Gf.wear(g, 'hair', 2) && g.coins === 40, '무료 색은 모든 항목에 있음 · 피부와 머리는 전부 무료');
+  ok(!Gf.wear(g, 'shirt', 2) && g.coins === 40 && Gf.wear(g, 'shirt', 2, true) && g.coins === 25 && Gf.wear(g, 'shirt', 1) && Gf.wear(g, 'shirt', 2, true) && g.coins === 25, '구매 확정 때만 차감 · 다시 입을 때는 무료');
+  ok(Gf.wear(g, 'cap', 2, true) && !Gf.wear(g, 'shoes', 2, true) && g.coins === 0 && g.look.shoes === 0, '코인이 모자라면 구매와 적용 모두 안 됨');
+  g.coins = 80;
+  ok(['ball', 'club', 'pants'].every(k => !Gf.wear(g, k, 2, true)), '달성 보상을 코인으로 건너뛸 수 없음');
+  g.holesTotal = 1; g.five = { putt: { shots: [], best: 0 } };
+  ok(Gf.wear(g, 'ball', 2) && Gf.wear(g, 'pants', 2) && !Gf.wear(g, 'club', 2), '첫 홀과 5타 도전 완료로 공과 하의 획득 (퍼팅 0개도 완료)');
+  g.holesTotal = 18;
+  ok(Gf.wear(g, 'club', 2) && g.coins === 80 && original() === before, '18홀 누적으로 클럽 색 획득 · 클럽 성능, 공, 경험치, 지급 및 라운드 보존');
+  const saved = Gf.clean(JSON.parse(JSON.stringify(g)));
+  ok(ids.every(k => saved.look[k] === g.look[k]) && saved.closet.join() === 'shirt,cap' && Gf.wear(saved, 'cap', 2) && saved.coins === 80, '백업에서 모든 색과 구매 목록 복원');
+  const odd = Gf.clean({ closet: ['cap', 'cap', 'club', 'extra'], look: { shirt: 2, cap: 2, shoes: -1, ball: 3, skin: '1', other: 1 } });
+  ok(odd.closet.join() === 'cap' && JSON.stringify(odd.look) === '{"cap":2}' && !Gf.wear(odd, 'constructor', 2, true) && !Gf.wear(odd, 'ball', 3), '중복 구매, 알 수 없는 항목과 잘못된 색상은 버림');
 }
 // 5타 도전: 기존 캐릭터와 샷을 그대로 쓰고, 18홀과 대회에는 영향을 주지 않는다.
 {
