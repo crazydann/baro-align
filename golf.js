@@ -460,6 +460,46 @@ window.Golf = (() => {
     return rows.map(r => Object.assign({}, r, { rs: rs(r), rx: rx(r) }));
   }
 
+  /* ================= 5타 도전 ================= */
+  // 매 타 새 자리에서 같은 코스와 스윙을 쓴다. 종목별로 친 값만 저장해 18홀·주말 대회의 공 위치나 타수를 건드리지 않는다.
+  const FIVE = {
+    near: { name: '니어핀', goal: '핀까지 평균 거리', ex: 'openBook', tip: '등을 부드럽게 회전하며 방향을 잡아 봐요.' },
+    putt: { name: '퍼팅', goal: '홀에 넣은 횟수', ex: 'birdDog', tip: '골반을 고정하고 균형을 연습해 봐요.' },
+    drive: { name: '장타', goal: '최장 거리 · OB 제외', ex: 'wallSit', tip: '하체에 힘을 길러 더 멀리 보내 봐요.' }
+  };
+  const fiveKeys = Object.keys(FIVE);
+  function fiveRound(k, n, gender) {
+    const R = newRound('links', '', gender);
+    // 퍼팅은 거리와 그린 경사를 함께 바꾼다. 니어핀은 1번 홀에서 두 캐릭터 모두 닿을 거리로.
+    R.hole = R.intro = k === 'putt' ? n : 0;
+    const h = holesOf(LINKS, R.g)[R.hole];
+    if (k !== 'drive') {
+      const y = h.len - (k === 'putt' ? 2 + n : 30 + 15 * n);
+      R.ball = { x: h.dx, y, lie: lie(h, h.dx, y) };
+    }
+    return R;
+  }
+  const tenth = m => Math.round(10 * m) / 10;
+  function fiveScore(k, shots) {
+    if (k === 'drive') return Math.max(...shots);
+    const sum = shots.reduce((s, a) => s + a, 0);
+    return k === 'putt' ? sum : tenth(sum / shots.length);
+  }
+  function recordFive(g, k, h, res) {
+    if (!fiveKeys.includes(k) || !(g.test || g.balls > 0)) return null;
+    const all = g.five || (g.five = {}), card = all[k] || (all[k] = { shots: [] });
+    if (!g.test) g.balls--;
+    const out = res.to.lie === 'ob' || res.to.lie === 'water';
+    const value = k === 'putt' ? Number(res.holed) : k === 'drive' ? (out ? 0 : tenth(res.D)) : tenth(Math.hypot(res.to.x - h.dx, res.to.y - h.len));
+    card.shots.push(value);
+    if (card.shots.length < 5) return { value, done: false };
+    const shots = card.shots, score = fiveScore(k, shots), prev = card.best;
+    const better = prev == null || (k === 'near' ? score < prev : score > prev);
+    if (better) card.best = score;
+    card.shots = [];
+    return { value, done: true, shots, score, prev, better };
+  }
+
   /* ================= 캐디 조언 ================= */
   const TIPS = {
     acc: { t: '공이 좌우로 많이 휘었어요. 회전이 부족하면 스윙이 흔들려요.', ex: ['openBook', 'tRot', 'hip9090'] },
@@ -525,6 +565,17 @@ window.Golf = (() => {
     if ('stats' in g && !okTri(g.stats, 100)) o.stats = null;
     if ('week' in g && !(isRec(g.week) && okDay(g.week.mon) && okTri(g.week, 100))) o.week = null;
     o.clubs = cleanClubs(g.clubs);
+    if (!SC.CADDIE.includes(g.caddie)) delete o.caddie;
+    if ('five' in g) {
+      o.five = {};
+      for (const k of fiveKeys) {
+        const card = g.five && g.five[k]; if (!isRec(card)) continue;
+        const valid = (x, max) => Number.isFinite(x) && x >= 0 && (k === 'putt' ? Number.isInteger(x) && x <= max : x <= 500);
+        const shots = list(card.shots);
+        const r = o.five[k] = { shots: shots.length < 5 && shots.every(x => valid(x, 1)) ? shots.slice() : [] };
+        if (valid(card.best, 5)) r.best = card.best;
+      }
+    }
     o.weeks = list(g.weeks).filter(w => isRec(w) && Number.isInteger(w.week) && w.week > 19000000 && w.week < 99999999)
       .map(w => ({ week: w.week, xp: finNum(w.xp, 0, 1e5, 0), min: int(w.min, 1e5), days: int(w.days, 7), vmin: int(w.vmin, 1e5), score: int(w.score, 999), par: int(w.par, 99), holes: int(w.holes, 18) }));
     o.rounds = list(g.rounds).filter(x => isRec(x) && okDay(x.date) && Number.isInteger(x.holes) && x.holes >= 1 && x.holes <= 18 && Number.isFinite(x.total) && Number.isFinite(x.par)).map(x => {
@@ -591,7 +642,7 @@ window.Golf = (() => {
   const compTone = (had, win, lose) => !had ? 'first' : win && !lose ? 'win' : lose && !win ? 'lose' : 'even';
 
   const api = { resumeOf, compVerdict, compSay, coinGap, bestOf, avgOf, tapGate, tapBeat, GRACE, DLG_MS, NAV_MS, RHYTHM, GOAL, clean: cleanGolf, cleanRound, blank, ballsFor, grant, entryKey, xpFor, xpSplit, spill, bonusOf, statsOf, levelOf, progress, daysToPro, expStrokes, expOf, gearGain, coinsFor, GEAR, MAXLV, costOf, gearLv, gearFx, gearStep, upgrade, pay,
-    weekOf, isWeekend, weekId, weekDate, weekStats, weekRec, weekState, WEEKS, compState, compStart, compRecord, compFinish, rollWeeks, compVs, board,
+    weekOf, isWeekend, weekId, weekDate, weekStats, weekRec, weekState, WEEKS, compState, compStart, compRecord, compFinish, rollWeeks, compVs, board, FIVE, fiveRound, recordFive,
     COURSES, LINKS, parOf, holesOf, lenOf, teeBall, lie, club, clubs, clubLabel, maxOf, shoot, windFor, idealPower, breakAim, newRound, caddie, NAMES, REACH, K, SCALE, FULLXP, LVMUL, fwHalf, cx, mapView, halfOf, scoreKind, holeTone, roundTone, compTone };
   if (typeof document === 'undefined') return api;
 
@@ -612,7 +663,7 @@ window.Golf = (() => {
   const stamp = (e, max = 250) => { const now = performance.now(), ts = e && e.timeStamp; return ts > 0 && now - ts >= 0 && now - ts < max ? ts : now; };
   // 유예(받을 때가 됐는가)를 견줄 때의 '누른 때': 화면을 그리느라 처리가 0.4초 넘게 밀린 탭도 닿은 때로 견준다(밀린 사이에 유예가 끝난 것으로 보이지 않게) — 3초 앞까지 믿는다
   const when = e => stamp(e, 3000);
-  const NAV = { close: 2, workout: 2, new: 2, home: 1, pick: 1, gender: 1, cstart: 1, cresume: 1, cresult: 1, cpast: 1, resume: 1, next: 1, finish: 1 };
+  const NAV = { close: 2, workout: 2, new: 2, home: 1, pick: 1, gender: 1, cstart: 1, cresume: 1, cresult: 1, cpast: 1, resume: 1, next: 1, finish: 1, five: 1, caddie: 1 };
   const $ = s => document.querySelector(s);
   const todayStr = () => ymd(new Date());
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -650,7 +701,8 @@ window.Golf = (() => {
   const expNow = () => expStrokes(G.stats, G.clubs, gender());
   // 18홀 베스트: v6 눈금으로 친 라운드만 (bestOf)
   const best = () => bestOf(G.rounds);
-  const RD = () => cmp && G.comp ? G.comp.round : G.round; // 지금 치는 라운드 (대회는 따로 저장)
+  let drill = null; // 5타 도전의 현재 샷. 진행 중인 종목은 G.five에 매 타 결과만 남긴다
+  const RD = () => drill ? drill.round : cmp && G.comp ? G.comp.round : G.round;
   const hasBall = () => cmp || G.test || G.balls > 0; // 대회는 공 제한 없음
   const useBall = () => { if (!cmp && !G.test) G.balls = Math.max(0, G.balls - 1); };
   const ballsTxt = () => G.test ? '∞' : G.balls;
@@ -676,7 +728,7 @@ window.Golf = (() => {
   }
   const settle = () => { if (ui && ui.leave) ui.leave(); }; // 날아가던 샷이 있으면 결과만 기록
   // 화면을 바꾸기 전에: 날아가던 샷 정리, 게이지·장면·확인 창 닫기
-  function leave() { settle(); cancelAnimationFrame(raf); cancelAnimationFrame(armR); clearTimeout(waitT); after = false; ui = null; cmp = false; dlg = null; dlgFrom = null; killStage(); mapOff(); sfx('ambient', false); }
+  function leave() { settle(); cancelAnimationFrame(raf); cancelAnimationFrame(armR); clearTimeout(waitT); after = false; ui = null; cmp = false; drill = null; dlg = null; dlgFrom = null; killStage(); mapOff(); sfx('ambient', false); }
   function close() {
     leave(); scr = ''; const el = $('#golf'); if (el) { el.hidden = true; el.innerHTML = ''; } document.body.style.overflow = '';
     try { const A = art(); if (A && A.release) A.release(); } catch (e) {} // 보관해 둔 지도·장면 그림(수십 MB)을 돌려준다: 운동 화면(카메라)이 메모리를 쓰게
@@ -802,6 +854,7 @@ window.Golf = (() => {
       <section class="gcard course"><div class="gcover">${coverHTML()}</div><small>코스</small><h2>${c.name} 18홀</h2><p>파 ${parOf(c)} · ${g === 'f' ? '앞 티 ' : ''}${lenOf(c, g).toLocaleString()}m</p>
         ${dim ? `<p class="gnote warn">공이 없어요 · 운동하면 1분에 1개씩 받아요</p><button class="gbtn" data-g="workout">운동하러 가기</button>` : ''}
         ${r ? `<button class="gbtn${dim ? ' ghost' : ''}" data-g="resume">${rs.done ? '라운드 결과 보기' : `이어하기 · ${rs.hole}번 홀`}</button>${rg(r) !== g && !rs.done ? `<p class="gnote">치던 라운드는 ${teeName(rg(r))}로 이어 쳐요</p>` : ''}<button class="gbtn ghost" data-g="new">새 라운드</button>` : `<button class="gbtn${dim ? ' ghost' : ''}" data-g="new">라운드 시작</button>`}</section>
+      ${fiveCard()}
       ${compCard(S, t)}
       ${shopCard()}
       <div class="gnums"><div><b>${b ?? '–'}</b><span>18홀 베스트</span></div><div><b>${G.holesTotal}</b><span>누적 홀</span></div><div><b>${avg ?? '–'}</b><span>홀당 평균 타수</span></div></div>
@@ -875,6 +928,46 @@ window.Golf = (() => {
     <rect width="320" height="110" fill="url(#gcv)"/><circle cx="250" cy="52" r="18" fill="#fff3c8"/><rect y="62" width="320" height="18" fill="#4f93be"/><path d="M0 74 Q60 62 130 72 T320 70 V110 H0Z" fill="#7fae5c"/><path d="M0 92 Q90 78 190 90 T320 86 V110 H0Z" fill="#4d7a46"/>
     <ellipse cx="150" cy="80" rx="26" ry="5" fill="#9fd07a"/><line x1="156" y1="80" x2="156" y2="56" stroke="#fff" stroke-width="1.5"/><path d="M156 56 l14 4 l-14 4z" fill="#ff6b57"/><ellipse cx="96" cy="88" rx="16" ry="3.5" fill="#e7d7a4"/></svg>`;
 
+  /* ---------- 5타 도전 ---------- */
+  const fiveOf = k => G.five && G.five[k] || { shots: [] };
+  const fiveLabel = (k, v) => v == null ? '–' : k === 'putt' ? v + '/5' : v.toFixed(1) + 'm';
+  const shotLabel = (k, v) => k === 'putt' ? (v ? '성공' : '실패') : k === 'drive' && !v ? 'OB' : fiveLabel(k, v);
+  function fiveCard() {
+    return `<section class="gcard gfive"><small>개인 최고 기록</small>
+      <h2>5타 도전</h2><p>${G.test ? '공 무제한' : '한 타에 공 1개'} · 한 타씩 자동 저장</p>
+      ${fiveKeys.map(k => {
+        const x = FIVE[k], a = fiveOf(k);
+        return `<button data-g="five" data-k="${k}"><span>${x.name}<small>${x.goal}</small></span><span>${fiveLabel(k, a.best)}<small>${a.shots.length ? (a.shots.length + 1) + '타째 이어하기' : '시작'}</small></span></button>`;
+      }).join('')}
+      ${G.caddie ? `<button class="gbtn ghost sm" data-g="caddie" data-k="${G.caddie}" aria-pressed="true">${SC.EX[G.caddie].name} 담기 취소</button>` : ''}
+    </section>`;
+  }
+  function fiveStart(k) {
+    if (!fiveKeys.includes(k)) return;
+    const shots = fiveOf(k).shots, n = shots.length, round = fiveRound(k, n, gender());
+    if (n) round.last = `${n}타째 · ${shotLabel(k, shots[n - 1])}`;
+    drill = { k, n, round };
+    play();
+  }
+  function fiveResult(k, r) {
+    leave();
+    const x = FIVE[k], tone = r.better ? 'great' : 'par';
+    $('#golf').innerHTML = `<div class="gin gfin gfive-result ${tone}${into('five')}">
+      <div class="gbar"><button class="gx" data-g="home">투어</button><b>${x.name} · 5타 도전</b><span class="gballs">${BALL()}<b>${ballsTxt()}</b></span></div>
+      <div class="ghero">${SCN()}<div class="ghd center">
+        <div class="gttl"><h1 class="gres">${fiveLabel(k, r.score)}</h1></div>
+        <p class="gdim">${x.goal} · ${r.better ? `<b class="gbest">${r.prev == null ? '첫 기록' : '개인 최고 기록!'}</b>` : '개인 최고 ' + fiveLabel(k, r.prev)}</p>
+      </div></div>
+      <div class="gshots">${r.shots.map((v, i) => `<div><small>${i + 1}타</small>${shotLabel(k, v)}</div>`).join('')}</div>
+      ${tipHTML({ t: x.tip, ex: [x.ex] })}
+      <button class="gbtn ghost" data-g="five" data-k="${k}">다시 도전</button>
+      <button class="gx" data-g="home">투어 홈</button>
+    </div>`;
+    $('#golf').scrollTop = 0;
+    scene({ kind: 'round', tone, hole: 0, gender: gender(), comp: false }, (A, cv) => A.paintCover(cv, { gender: gender(), mood: 'dusk', comp: false }));
+    icons(); arrived(true); sfx('chime', tone);
+  }
+
   /* ---------- 홀 화면 ---------- */
   const rg = R => R && R.g === 'f' ? 'f' : 'm'; // 라운드의 티·캐릭터 (v5에서 치던 라운드는 남자 티)
   // 치는 선수: 지금 능력치·클럽. R.pl이 있으면 그 값으로 고정(시작 시점 능력치로 치는 대회용)
@@ -915,7 +1008,7 @@ window.Golf = (() => {
     killStage(); clearTimeout(introT); clearTimeout(preT); clearTimeout(waitT); cancelAnimationFrame(armR); mapWait();
     // 스윙 버튼을 기다리게 할까: 샷 직후(fast — '빨리 보기' 모습) · 다른 화면에서 막 들어옴(enter) · 기다리는 중에 다시 그림(held — 남은 만큼)
     const enter = into('play'), held = ui && ui.readyAt > performance.now() ? ui : null, fast = after || !!(held && held.fast), grace = fast || !!enter || !!held; after = false;
-    const R = RD(), h = hole(), wind = windFor(h, R.hole, R.seed), { list, c } = curClub(R, h);
+    const R = RD(), h = hole(), wind = drill ? { x: 0, y: 0, sp: 0 } : windFor(h, R.hole, R.seed), { list, c } = curClub(R, h);
     const dist = Math.hypot(h.dx - R.ball.x, h.len - R.ball.y), putt = c.id === 'putter';
     const tot = R.strokes.reduce((s, x) => s + x, 0), parSoFar = LINKS.holes.slice(0, R.strokes.length).reduce((s, x) => s + x.par, 0);
     const intro = R.cur === 0 && R.intro !== R.hole, toast = R.toast; R.intro = R.hole; R.toast = null;
@@ -930,9 +1023,12 @@ window.Golf = (() => {
     // 맨 아래 큰 버튼: 스윙(btn 없음) · 공이 없으면 '운동하러 가기' · 홀 바로 옆이면 탭인. [동작, 글자] — 샷 직후에는 잠깐 '빨리 보기' 모습으로 있다가 제 버튼이 된다(waitOff)
     const btn = !hasBall() ? ['workout', '<b>운동하러 가기</b>'] : tapin ? ['tapin', '탭인 (1타)'] : null;
     const lab = m => m / c.max > 0.97 ? '' : `<span style="left:${(m / c.max * 100).toFixed(1)}%">${m}</span>`; // 눈금 숫자는 막대 아래 줄에 따로(딱 맞는 자리 표시·이름표와 겹치지 않게). 끝에 붙은 것은 뺀다
+    const title = drill ? `${FIVE[drill.k].name} · ${drill.n + 1}/5` : `${R.hole + 1}번 홀 · 파 ${h.par}`;
+    const sub = drill ? `<span>${FIVE[drill.k].goal}</span><span>최고 ${fiveLabel(drill.k, fiveOf(drill.k).best)}</span>`
+      : `<span>${R.strokes.length ? `합계 ${tot}타 (${fmtPar(tot - parSoFar)})` : '첫 홀'}${R.mull ? ` · 멀리건 ${R.mull}` : ''}</span><span>${h.fwd ? '앞 티 · ' : ''}${h.tlen}m · 이번 홀 ${R.cur}타</span>`;
     $('#golf').innerHTML = `<div class="gin play-g${R.comp ? ' comp' : ''}${putt ? ' putt' : ''}${hasBall() ? '' : ' noball'}${grace ? (fast ? ' wait' : ' wait in') : ''}${enter}" data-ph="ready">
-      <div class="gbar"><button class="gx" data-g="home">투어</button><b>${R.hole + 1}번 홀 · 파 ${h.par}</b><span class="gballs${R.comp ? ' gold' : ''}"><button class="gsnd" data-g="sfx" aria-label="효과음 ${G.sfx !== false ? '끄기' : '켜기'}">${SPK(G.sfx !== false)}</button>${R.comp ? `<b>${ctag}</b>` : `${BALL()}<b>${ballsTxt()}</b>`}</span></div>
-      <div class="gsub"><span>${R.strokes.length ? `합계 ${tot}타 (${fmtPar(tot - parSoFar)})` : '첫 홀'}${R.mull ? ` · 멀리건 ${R.mull}` : ''}</span><span>${h.fwd ? '앞 티 · ' : ''}${h.tlen}m · 이번 홀 ${R.cur}타</span></div>
+      <div class="gbar"><button class="gx" data-g="home">투어</button><b>${title}</b><span class="gballs${R.comp ? ' gold' : ''}"><button class="gsnd" data-g="sfx" aria-label="효과음 ${G.sfx !== false ? '끄기' : '켜기'}">${SPK(G.sfx !== false)}</button>${R.comp ? `<b>${ctag}</b>` : `${BALL()}<b>${ballsTxt()}</b>`}</span></div>
+      <div class="gsub">${sub}</div>
       <div class="gmap" id="gMap"><canvas id="gMapBg" aria-hidden="true"></canvas>
         ${wind.sp && !putt ? `<div class="gwind" style="--r:${wdeg}deg;--s:${(2.6 - wind.sp * 0.25).toFixed(2)}s" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>` : ''}
         ${tapin ? '' : `<button class="gaimb l" data-g="aimL" aria-label="왼쪽으로 조준">◀</button><button class="gaimb r" data-g="aimR" aria-label="오른쪽으로 조준">▶</button>`}
@@ -1229,22 +1325,15 @@ window.Golf = (() => {
     if (low && ![0.35, 0.5, 0.65, 0.8, 0.9].some(wet)) cf = 0.35; // 토핑: 낮게 떠서 대부분 굴러감 (물·벙커를 굴러서 건너지는 않게)
     return wet(cf) ? { x: b.x, y: b.y } : pt(cf);
   }
-  // 샷 처리: 공 1개 쓰고, 결과 위치·벌타·홀아웃. 장면에서 스윙 → 임팩트 → 비행 → 튀김·굴러감
-  function fire() {
-    const R = RD(); if (!ui || holeDone(R)) return; // 끝난 홀에는 더 칠 수 없다
-    cancelAnimationFrame(raf);
-    const h = ui.h, from = { ...R.ball }, c = ui.c, power = Math.max(0.03, ui.p);
-    ui.phase = 'flight';
+  // 18홀(일반·대회)만 벌타·멀리건·홀아웃을 센다.
+  function roundShot(R, h, from, c, power, res, pen) {
     R.prev = R.comp ? null : { ball: from, cur: R.cur, putts: R.putts, stats: { ...R.stats }, trail: R.trail, aim: R.aim, target: R.target, clubSel: R.clubSel }; // 멀리건용 (대회는 멀리건 없음)
-    landAt(null);
-    const res = shoot({ ball: R.ball, h, c, power, impact: ui.q, aim: R.aim || 0, wind: ui.wind, pl: me(R) });
     useBall(); R.cur++;
     if (c.id !== 'putter' && res.miss > 0.5) R.stats.lat++;
     if (c.id === 'driver' && !res.flub && res.D < c.max * 0.85) R.stats.short++; // 힘이 덜 실린 티샷
     if (res.flub) R.stats.flub = (R.stats.flub || 0) + 1;
     if (c.id === 'putter') R.putts++;
     let msg, toast = null;
-    const pen = res.to.lie === 'water' || res.to.lie === 'ob';
     if (res.holed) msg = '들어갔어요!';
     else if (pen) { useBall(); R.cur++; msg = (res.to.lie === 'water' ? '물에 빠졌어요' : 'OB') + ' · 벌타 1타'; toast = { t: res.to.lie === 'water' ? '풍덩!' : 'OB', k: 'bad' }; }
     else {
@@ -1260,12 +1349,30 @@ window.Golf = (() => {
         else if (!told.a && st.acc < 60 && off > 8 && res.D > 40) { told.a = 1; toast = { t: '정확도가 낮으면 방향이 흔들려요', k: '' }; }
       }
     }
+    R.pend = res.holed ? { holed: true } : { ball: pen ? from : res.to, last: msg };
+    return { msg, toast };
+  }
+  // 친 순간 결과를 적어 둔다. 공이 날아가는 중에 앱이 꺼져도 그 샷은 친 것 (새로고침으로 공·타수를 되돌릴 수 없게)
+  function fire() {
+    const R = RD(); if (!ui || holeDone(R) || !hasBall()) return;
+    cancelAnimationFrame(raf);
+    const h = ui.h, from = { ...R.ball }, c = ui.c, power = Math.max(0.03, ui.p);
+    ui.phase = 'flight';
+    landAt(null);
+    const res = shoot({ ball: R.ball, h, c, power, impact: ui.q, aim: R.aim || 0, wind: ui.wind, pl: me(R) });
+    const pen = res.to.lie === 'water' || res.to.lie === 'ob';
+    const k = drill && drill.k, result = k ? recordFive(G, k, h, res) : roundShot(R, h, from, c, power, res, pen);
+    host.save();
     const end = res.holed ? { x: h.dx, y: h.len } : res.to, ground = [[from.x, from.y]];
-    // 친 순간 결과를 적어 둔다. 공이 날아가는 중에 앱이 꺼져도 그 샷은 친 것 (새로고침으로 공·타수를 되돌릴 수 없게. 일반 라운드는 멀리건으로만)
-    R.pend = res.holed ? { holed: true } : { ball: pen ? from : res.to, last: msg }; host.save();
     let over = false;
     const done = silent => {
       if (over) return; over = true; clearTimeout(guard); if (ui) ui.leave = null;
+      if (k) {
+        if (silent) return;
+        if (result.done) return fiveResult(k, result);
+        after = true; return fiveStart(k);
+      }
+      const { msg, toast } = result;
       delete R.pend;
       if (res.holed) return silent ? commitHole(R) : holeOut();
       R.ball = pen ? from : res.to; // 벌타: 친 자리(티샷이면 그 티)에서 다시
@@ -1356,7 +1463,16 @@ window.Golf = (() => {
       return `<table><tr><th>홀</th>${hs.map((_, i) => `<th>${a + i + 1}</th>`).join('')}<th class="sum">${nm}</th></tr><tr><th>파</th>${hs.map(h => `<td>${h.par}</td>`).join('')}<td class="sum">${hs.reduce((t, h) => t + h.par, 0)}</td></tr><tr><th>타</th>${hs.map((h, i) => { const v = st[a + i]; return `<td class="${scoreKind(v, h.par)}"><b>${v ?? ''}</b></td>`; }).join('')}<td class="sum">${ss.length ? ss.reduce((t, v) => t + v, 0) : ''}</td></tr></table>`; };
     return `<div class="gsc">${tb(0, '전반')}${tb(9, '후반')}<p class="gleg" aria-hidden="true"><i class="bd"></i>버디 이상<i class="bg"></i>보기<i class="bg db"></i>더블 이상</p></div>`;
   };
-  const tipHTML = tip => `<section class="gcard caddie"><small>캐디</small><p>${tip.t}</p>${tip.ex.length ? `<div class="gex">${tip.ex.map(id => `<span>${SC.EX[id].name}</span>`).join('')}</div><button class="gbtn" data-g="workout">운동하러 가기</button>` : ''}</section>`;
+  const caddieText = id => G.caddie === id ? `${SC.EX[id].name} 담기 취소`
+    : G.caddie ? `${SC.EX[G.caddie].name} 대신 ${SC.EX[id].name} 담기` : `다음 루틴에 ${SC.EX[id].name} 담기`;
+  function tipHTML(tip) {
+    const id = tip.ex.find(x => SC.CADDIE.includes(x));
+    return `<section class="gcard caddie"><small>캐디</small><p>${tip.t}</p>
+      ${tip.ex.length > 1 ? `<div class="gex">${tip.ex.map(x => `<span>${SC.EX[x].name}</span>`).join('')}</div>` : ''}
+      ${id ? `<button class="gbtn" data-g="caddie" data-k="${id}" aria-pressed="${G.caddie === id}">${caddieText(id)}</button>` : ''}
+      ${tip.ex.length ? '<button class="gcaddie-go" data-g="workout">운동하러 가기 ›</button>' : ''}
+    </section>`;
+  }
   function finish() {
     if (cmp) { compFinish(G, todayStr()); host.save(); return compResult(true); } // 대회는 주간 기록으로
     const R = G.round, total = R.strokes.reduce((s, x) => s + x, 0), par = parOf(LINKS), P = me(R), tip = caddie(R.stats, P.stats);
@@ -1437,6 +1553,16 @@ window.Golf = (() => {
     if (a === 'home') return home();
     if (a === 'pick') return pick();
     if (a === 'gender') return setGender(t.dataset.v);
+    if (a === 'five') return fiveStart(t.dataset.k);
+    if (a === 'caddie' && SC.CADDIE.includes(t.dataset.k)) {
+      const id = t.dataset.k;
+      if (G.caddie === id) delete G.caddie; else G.caddie = id;
+      host.save();
+      if (t.closest('.ghome')) return home(true);
+      t.setAttribute('aria-pressed', G.caddie === id);
+      t.textContent = caddieText(id);
+      return;
+    }
     if (a === 'up') return askUp(t.dataset.k);
     if (a === 'cstart') return ask({ t: '주말 대회', b: '18홀 · 한 주에 한 번<br>공 제한 없음 · 멀리건 없음', n: `지금 능력치로 끝까지 쳐요 · 예상 ${expNow()}타`, yes: '시작', no: '다음에', gold: true, ic: 'trophy' }, compBegin);
     if (a === 'cresume') return compResume();

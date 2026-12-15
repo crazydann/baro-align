@@ -669,3 +669,15 @@
   .play-g .gstage{height:120px}.play-g .gswing{min-height:52px;font-size:18px}.play-g .gauge{gap:15px}.gmsgrow{min-height:32px}
 }
 @media (prefers-reduced-motion:reduce){.gsnd::before{transition:none}}
+/* 종목별 5타 도전 · 다음 루틴에 담기 */
+.gfive>p{margin-bottom:8px}
+.gfive [data-g="five"]{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border-top:1px solid #fff2;padding:12px 0;font-weight:800}
+.gfive [data-g="five"] span:last-child{text-align:right;color:var(--vial);font-variant-numeric:tabular-nums}
+.gfive [data-g="five"] small{display:block;margin-top:3px;color:#b6becb;font-size:12px;font-weight:600}
+.gshots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;text-align:center}
+.gshots div{font-size:clamp(11px,3.35vw,14px);font-variant-numeric:tabular-nums;font-weight:700;padding:9px 0;background:#ffffff12;border-radius:10px}
+.gshots small{display:block;color:#b6becb;font-size:11px;margin-bottom:4px}
+.golf [data-g="caddie"]{font-size:14px;line-height:1.4;padding:7px 12px;word-break:keep-all}
+.golf .caddie .gbtn[aria-pressed=true]{background:#fff7e6}
+.gcaddie-go{display:block;width:100%;min-height:44px;margin-top:10px;color:var(--ink);font-size:15px;font-weight:700}
+.gfive-result>.gx{text-align:center}

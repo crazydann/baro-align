@@ -623,4 +623,38 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   A.dev = { log: true }; const on = A.dev && A.dev.log === true; A.dev = 1; const off1 = A.dev === null; A.dev = { perf: {} }; A.dev = null;
   ok(on && off1 && A.dev === null, '시험용 스위치 GolfArt.dev: 객체를 넣으면 켜지고, 그 밖의 값·null이면 꺼짐(기본 null)');
 }
+// 5타 도전: 기존 캐릭터와 샷을 그대로 쓰고, 18홀과 대회에는 영향을 주지 않는다.
+{
+  const h = Gf.LINKS.holes[0], g = Gf.blank([], { test: false });
+  g.round = Gf.newRound('links', today, 'f'); g.balls = 5;
+  Gf.compStart(g, today, { stats: { dist: 0, acc: 0, stab: 0 }, gender: 'm' });
+  const before = JSON.stringify([g.round, g.comp, g.weeks, g.holesTotal]);
+  const shot = (k, n, lie = 'fairway') => Gf.recordFive(g, k, h, { D: n, to: { x: n, y: h.len, lie }, holed: !!n });
+  const round = (k, values) => values.map(n => shot(k, n)).at(-1);
+  for (const k of ['near', 'putt', 'drive']) {
+    const aims = [];
+    for (const gender of ['m', 'f']) for (let i = 0; i < 5; i++) {
+      const r = Gf.fiveRound(k, i, gender), hole = Gf.holesOf(Gf.LINKS, gender)[r.hole];
+      const pl = { stats: { dist: 0, acc: 0, stab: 0 }, gender }, c = Gf.club(r.ball, hole, pl);
+      const res = Gf.shoot({ ball: r.ball, h: hole, c, pl, power: Gf.idealPower(c, r.ball, hole), impact: 0.5, rnd: () => 0.5 });
+      aims.push(r.g === gender && (k === 'putt' ? c.id === 'putter' : k === 'drive' ? c.id === 'driver' : near(res.to.y, hole.len) && near(res.to.x, hole.dx)));
+    }
+    ok(aims.every(Boolean), Gf.FIVE[k].name + ' 다섯 자리에서 남녀 모두 기본 클럽으로 도전 가능');
+  }
+  ok([1, 2, 3, 4].every(n => !shot('near', n).done) && g.five.near.best == null && g.balls === 1, '네 타까지는 최고 기록을 남기지 않음 · 공 4개 사용');
+  ok(shot('near', 5).score === 3 && g.five.near.best === 3 && !g.five.near.shots.length && g.balls === 0, '니어핀은 다섯 타의 평균 거리, 다 친 뒤에는 처음부터');
+  ok(!shot('drive', 280) && !g.five.drive && g.balls === 0, '일반 모드에서 공이 떨어지면 새 기록을 쓸 수 없음');
+  g.test = true;
+  ok(!round('near', [8, 7, 6, 5, 4]).better && g.five.near.best === 3 && round('near', [1, 2, 1, 2, 1]).better && g.five.near.best === 1.4, '니어핀은 평균이 줄어야 개인 최고 기록');
+  shot('drive', 280, 'ob');
+  ok(round('drive', [130, 142, 150, 137]).score === 150 && !round('drive', [91, 90, 140, 100, 110]).better && g.five.drive.best === 150, '장타는 OB를 뺀 가장 긴 거리');
+  ok(round('putt', [0, 1, 0, 0, 1]).score === 2 && !round('putt', [0, 0, 0, 0, 1]).better && round('putt', [1, 1, 1, 0, 1]).better && g.five.putt.best === 4, '퍼팅은 홀인한 횟수, 성공이 많아야 최고 기록');
+  ok(g.balls === 0 && g.test && g.comp && before === JSON.stringify([g.round, g.comp, g.weeks, g.holesTotal]), '테스트 모드로 공이 없어도 5타 도전 · 치던 일반 라운드와 주말 대회는 그대로');
+  shot('putt', 1); g.caddie = 'birdDog';
+  const restored = Gf.clean(JSON.parse(JSON.stringify(g)));
+  ok(restored.caddie === 'birdDog' && require('node:util').isDeepStrictEqual(restored.five, g.five) && restored.five.putt.shots[0] === 1, '저장본에서 3종목 최고 기록, 진행 중인 퍼팅과 담아 둔 동작을 복구');
+  const bad = Gf.clean({ caddie: 'pallof', five: { putt: { shots: [1, 2], best: 6 }, drive: { best: -2, shots: [0, 0, 0, 0, 0] }, near: { best: '0' }, other: {} } });
+  ok(!bad.caddie && !bad.five.other && Object.values(bad.five).every(c => !c.shots.length && c.best == null), '정해진 운동과 종목만 담고 잘못된 최고 기록·타수는 버림');
+  ok(Object.values(Gf.FIVE).every(x => SC.CADDIE.includes(x.ex)) && new Set(Object.values(Gf.FIVE).map(x => x.ex)).size === 3, '캐디가 니어핀·퍼팅·장타에 서로 다른 동작을 추천');
+}
 process.exit(fail ? 1 : 0);
