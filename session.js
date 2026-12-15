@@ -1458,6 +1458,7 @@
     const o = { d: [-1, 0, 1, 2].includes(r.d) ? r.d : 0, form: isNum(r.form, 0, 100) ? r.form : null, reps: isNum(r.reps, 0, 9999) ? r.reps : null };
     if (r.v != null) o.v = isNum(r.v, 0, 36000) ? r.v : 0;
     if (r.skip) o.skip = true;
+    if (r.pending === true && r.d === 0 && !o.skip) o.pending = true;
     if (!o.skip && o.d < 2 && validFault(id, r.fault)) o.fault = { code: r.fault.code, n: r.fault.n };
     return o;
   }
@@ -1470,6 +1471,7 @@
     const holes = e.holes.map(okHole);
     if (!holes.length || holes.some(h => !h)) return null;
     const o = { date: e.date, t: isNum(e.t, 0, 1e14) ? e.t : 0, min: e.min };
+    if (isNum(e.started, 1, 1e14)) o.started = e.started;
     if (isLevel(e.lv)) o.lv = e.lv;
     if (e.cam != null) { o.cam = !!e.cam; o.vr = o.cam && isNum(e.vr, 0, 1) ? e.vr : 0; }
     o.dur = isNum(e.dur, 0, 86400) ? e.dur : 0; o.holes = holes;
@@ -1491,15 +1493,32 @@
       time: typeof p.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : f.time,
       min: MINUTES.includes(p.min) ? p.min : f.min, lead: isNum(p.lead, 1, 180) ? Math.round(p.lead) : f.lead, notify: !!p.notify };
   }
-  // 끊긴 운동의 임시 기록(S.draft): 운동 하나를 끝낼 때마다 적어 두었다가, 앱이 닫혀 버렸으면 다음에 열 때 '중간 종료' 기록으로 되살린다
+  // 임시 기록의 v는 전체 저장본의 판과 별개다. v1부터는 계획(동작별 휴식 포함)이 있어 다음 동작의 준비부터 이어갈 수 있다.
+  // 진행 중이던 세트, 카메라 스트림, 음성 대기열은 저장하지 않는다. 시간은 완료한 동작까지의 시계만 쓴다.
+  function workoutDraft(p, date, res) {
+    const steps = p.r.steps.map(({ id, sets, sec, rest }) => ({ id, sets, sec, ...(rest ? { rest } : {}) }));
+    return { v: 1, t0: p.t0, date, cam: p.camMode, camOn: p.camMode && p.camState === 'on' && !p.camFile,
+      dur: p.act, learned: p.learned, r: { min: p.r.min, level: p.lv, mode: p.r.mode, steps }, res };
+  }
   function okDraft(d) {
     if (!isObj(d) || !okDate(d.date) || !isNum(d.t0, 1, 1e14) || !isObj(d.r) || !MINUTES.includes(d.r.min) || !Array.isArray(d.r.steps) || !Array.isArray(d.res)) return null;
-    const steps = d.r.steps.map(h => { const x = okHole(h); return x && EX[x.id] ? { id: x.id, sets: x.sets, sec: x.sec } : null; }), res = d.res.map((r, i) => okRes(r, steps[i]?.id));
+    const steps = d.r.steps.map(h => {
+      const x = okHole(h);
+      if (!x || !Object.prototype.hasOwnProperty.call(EX, x.id)) return null;
+      return { id: x.id, sets: x.sets, sec: x.sec, ...(isNum(h.rest, 1, 900) ? { rest: Math.round(h.rest) } : {}) };
+    }), res = d.res.map((r, i) => okRes(r, steps[i]?.id));
     if (!steps.length || steps.some(x => !x) || !res.length || res.length > steps.length || res.some(x => !x)) return null;
+    if (d.v === 1 && isMode(d.r.mode) && isLevel(d.r.level) && isNum(d.dur, 0, 86400)) {
+      return { v: 1, t0: d.t0, date: d.date, cam: d.cam === true, camOn: d.cam === true && d.camOn === true, dur: d.dur,
+        learned: isNum(d.learned, 0, d.dur) ? d.learned : 0, r: { min: d.r.min, level: d.r.level, mode: d.r.mode, steps }, res };
+    }
     return { t0: d.t0, date: d.date, cam: !!d.cam, dur: isNum(d.dur, 0, 86400) ? Math.round(d.dur) : 0, r: { min: d.r.min, level: lvKey(d.r.level), steps }, res };
   }
-  // 임시 기록 → 끝낸 운동까지의 '중간 종료' 기록. 날짜는 시작한 날, t는 시작 시각(같은 운동이 두 번 되살아나도 한 번만 지급되게)
-  const draftEntry = d => cutEntry(d.date, d.r, d.res, d.dur, d.t0, d.cam);
+  // 옛 계획이거나 밴드가 필요한 동작이 남으면 끝낸 부분만 기록한다. 마지막 체감 입력을 기다리다가 꺼졌으면 모두 끝낸 기록이다.
+  const canResume = d => !!d && d.v === 1 && d.res.length < d.r.steps.length && d.r.steps.slice(d.res.length).every(h => SC.canRecommend(h.id));
+  const draftEntry = d => (d.v === 1 && d.res.length === d.r.steps.length ? makeEntry : cutEntry)(d.date, d.r, d.res, d.dur, d.t0, d.cam);
+  // 끝낸 때(t)는 보상 · 백업에 쓰므로 보존한다. 정상 종료했거나 임시 기록에서 이미 복구한 운동은 시작 시각으로도 알아본다.
+  const recorded = (history, t0) => history.some(h => h.started === t0 || h.t === t0);
   // 저장본·백업 → 깨끗한 상태. 바로 기록이 아니거나 쓸 수 있는 운동 기록이 하나도 안 남으면 null.
   // cleanGolf = 바로 투어 상태 점검(Golf.clean). 돌려주는 값 { state, dropped: 모양이 틀려서 뺀 운동·체크 기록 수 }
   function readState(d, cleanGolf) {
@@ -1514,7 +1533,7 @@
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
       s.bk = isNum(m.bk, 1, 1e14) ? Math.round(m.bk) : 0; s.up = okDate(m.up) ? m.up : ''; // v7.2: 백업한 때 · '그대로'를 고른 날 (모양이 틀리면 없는 것으로)
       const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;
-      const dr = okDraft(m.draft); if (dr) s.draft = dr;
+      const dr = okDraft(m.draft); if (dr && !recorded(history, dr.t0)) s.draft = dr;
       // 동작 구성이 없던 저장본(v7 이전)에 내 운동 기록이 있으면: 단순으로 바뀌었다고 홈에서 한 번 알린다. 확인하기 전에 저장된 알림은 그대로 둔다
       if ((!isMode(d.mode) || d.tip === 'mode') && history.length && !s.demo) s.tip = 'mode';
       return { state: s, dropped: m.history.length - history.length + raw.length - checks.length };
@@ -1607,5 +1626,5 @@
     GATE, gateKind, gate, stallCue, gateStep, setCredit, setClock, creditDue, repHintAt, hintHead, nextSay,
     CUE, cntKo, sinoKo, ordKo, repWord, spoken, sayMs, cueOf, cueWords, cueFin, cuePh, cueOpenAt, cueText, cueCatch, cueSay, cueN, cueName, cueLeft, cueNow, cueTick, cueOn, chipCount, introWait, rateWait, repCue, introShort,
     PREFS, prefsOf, recInput, pick3, importMode, restIn,
-    fresh, planSec, camRate, makeEntry, cutEntry, migrate, readState, draftEntry, bornAt, setBirth, okGender, okLevel, okMode });
+    fresh, planSec, camRate, makeEntry, cutEntry, migrate, readState, workoutDraft, canResume, draftEntry, recorded, bornAt, setBirth, okGender, okLevel, okMode });
 })();

@@ -107,7 +107,9 @@ function mergeExt(raw) {
   const E = r.state;
   if (S.demo) { S = E; recCache = null; return; }
   const has = new Set(E.history.map(entryKey));
-  for (const e of S.history) if (!synced.h.has(entryKey(e)) && !has.has(entryKey(e))) addEntry(E.history, e);
+  // 잠금이 없는 기기에서 두 창이 같은 임시 기록을 이어 했을 때도 먼저 기록한 한 번만 남긴다.
+  const settled = P && P.phase !== 'done' && SC.recorded(E.history, P.t0);
+  for (const e of S.history) if (!synced.h.has(entryKey(e)) && !has.has(entryKey(e)) && !(settled && e.started === myT0)) addEntry(E.history, e);
   const mine = S.checks.filter(c => !synced.c.has(JSON.stringify(c)));
   if (mine.length) E.checks = E.checks.filter(c => !mine.some(m => m.date === c.date)).concat(mine).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const golf = tourOpen() || !E.golf ? S.golf : E.golf;
@@ -116,8 +118,8 @@ function mergeExt(raw) {
   const marks = SC.laterMarks(S, E, Date.now()); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것 (앞날로 적힌 값은 버린다)
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
   delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode); prefs.voice = SC.pick3(synced.p.voice, S.voice, E.voice); prefs.vox = SC.pick3(synced.p.vox, S.vox, E.vox);
-  S = Object.assign(E, prefs, { notified: S.notified, prog: S.prog }, golf ? { golf } : {});
-  if (draft) S.draft = draft; else delete S.draft;
+  S = Object.assign(E, prefs, { notified: S.notified, prog: settled ? E.prog : S.prog }, golf ? { golf } : {});
+  if (draft && !SC.recorded(S.history, draft.t0)) S.draft = draft; else delete S.draft;
   if (tip) S.tip = tip; else delete S.tip;
   Object.assign(S, marks);
   recCache = null;
@@ -1021,6 +1023,16 @@ function levelRow() {
     <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
   return due ? `<button class="hero lvrow" data-check>${body}</button>` : `<a class="hero lvrow" href="#stats">${body}<span class="sr">기록 보기</span></a>`;
 }
+// 새 루틴의 설정이나 날짜가 달라져도 중단 전에 고른 순서와 난이도 그대로다.
+function interruptedCard(d) {
+  if (!SC.canResume(d)) return '';
+  const i = d.res.length, r = d.r;
+  return `<section class="next" data-interrupted>
+    <div><small>${md(d.date)} · ${minLabel(r.min)} ${LEVELS[r.level].name} · ${mmss(Math.round(d.dur))} 진행</small>
+      <h3>이어서 할까요?</h3><p>${i + 1}/${r.steps.length} · ${xName(r.steps[i].id, r.level)}부터${d.camOn ? ' · 카메라 켜짐' : ''}</p></div>
+    <div class="acts"><button class="btn" data-continue-workout="${d.t0}">이어서 하기</button>
+      <button class="btn ghost" data-end-workout="${d.t0}">여기까지 기록</button></div></section>`;
+}
 function gearNote(r) {
   return `<span class="gear-note">준비물 · ${SC.gearFor(r.steps).join(' · ') || '없음'}</span>`;
 }
@@ -1034,6 +1046,7 @@ function homeView() {
   const now = new Date();
   return `
   <div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
+  ${interruptedCard(S.draft)}
   ${levelRow()}
   <section class="today">
     <h2>오늘 몇 분 할까요?</h2>
@@ -1444,16 +1457,22 @@ const prepNow = () => SC.prepSec(P.fresh[cur().id] || 0);
 // 카메라 모드에서도 이 동안은 카메라 없이 하는 것처럼 큰 그림을 보여 주고 인식을 기다리지 않는다. 그 뒤(남은 T.PREP초)부터는 지금처럼 몸이 인식돼야 시작한다
 const learning = () => !!P && SC.isLearning(P.phase, P.left);
 // 운동 중인 탭이 잡고 있는 잠금(Web Locks): 탭이 닫히거나 죽으면 저절로 풀린다.
-// 다른 탭이 이 운동의 임시 기록을 '끊긴 운동'으로 잘못 되살리지 않게 하는 표시
-let lockWant = false, lockFree = null;
+// 확인과 획득을 한 번에 한다. 두 탭에서 동시에 이어 하거나 진행 중인 운동을 다른 탭이 중간 종료하지 않도록 한다.
+let lockFree = null;
 function holdPlay() {
-  lockWant = true;
-  try { if (navigator.locks && !lockFree) navigator.locks.request('baro-play', { ifAvailable: true }, l => (l && lockWant ? new Promise(res => { lockFree = res; }) : null)).catch(() => {}); } catch (e) {}
+  return new Promise(resolve => {
+    try {
+      if (!navigator.locks) return resolve(true);
+      navigator.locks.request('baro-play', { ifAvailable: true }, lock => {
+        if (!lock) return resolve(false);
+        return new Promise(release => { lockFree = release; resolve(true); });
+      }).catch(() => resolve(true));
+    } catch (e) { resolve(true); } // 잠금을 쓸 수 없는 환경에서도 운동은 가능하다
+  });
 }
-function dropPlay() { lockWant = false; if (lockFree) { lockFree(); lockFree = null; } }
-async function playHeld() { try { return !!navigator.locks && !!navigator.locks.query && ((await navigator.locks.query()).held || []).some(l => l.name === 'baro-play'); } catch (e) { return false; } }
+function dropPlay() { if (lockFree) { lockFree(); lockFree = null; } }
 let audioOff = 0; // 운동이 끝난 뒤 오디오를 놓는 타이머 (바로 다음 운동을 시작하면 취소)
-function startSession(r) {
+function startSession(r, draft) {
   if (P) return; // 이미 운동 중 (운동 화면 밑의 '시작'이 키보드로 다시 눌려도 새로 시작하지 않는다)
   realStart();
   clearTimeout(audioOff);
@@ -1473,16 +1492,19 @@ function startSession(r) {
   P = { r, lv: SC.lvKey(r.level), rest: SC.restOf(r.level), at: 0, act: 0, i: 0, set: 1, side: 0, phase: 'prep', left: T.PREP, total: T.PREP, paused: false, res: [], quit: false, t0: Date.now(), cam: null, camState: 'off', camFile: false, fb: null, lastSay: 0, lastErr: '', hinted: false,
     camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '', fresh: pl.kinds, changed: new Set(pl.changed), learned: 0, viewHold: false, resume: 0,
     gk: null, hold: false, holdAt: 0, held: false, cs: 0, cr: 0, credSeen: 0, dry: 0, stall: 0, told: false, vdone: 0, vseen: 0, tk: 0, in: 0, fbAt: 0, iw: 0, u0: { at: 0, left: 0, cs: 0 }, ld: false };
+  if (draft) Object.assign(P, { i: draft.res.length, res: draft.res.slice(), act: draft.dur, learned: draft.learned,
+    t0: draft.t0, date: draft.date, camMode: draft.cam });
   P.left = P.total = prepNow(); P.pat = 0;
-  myT0 = P.t0; holdPlay();
+  myT0 = P.t0;
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   document.body.style.overflow = 'hidden';
   $('#play').hidden = false; syncInert();
   buildPlay(); animKick();
   beep(660);
-  say(`${minLabel(r.min)} ${P.lv === 'easy' ? '' : LEVELS[P.lv].name + ' '}루틴 시작. 첫 번째, ${introSay()}`);
+  if (draft) say(`이어서 할게요. ${P.i + 1}번째, ${introSay()}`);
+  else say(`${minLabel(r.min)} ${P.lv === 'easy' ? '' : LEVELS[P.lv].name + ' '}루틴 시작. 첫 번째, ${introSay()}`);
   P.introCut = !S.voice;
-  if (P.camMode) camStart();
+  if (P.camMode && (!draft || draft.camOn)) camStart();
   wake(true);
   retick();
 }
@@ -1625,13 +1647,13 @@ function tick() {
     return;
   }
   if (P.paused) return;
-  if (P.phase === 'rate') { // 멀리 있어도 되게: 고르지 않으면 8초 뒤 '적당'으로 기록하고 넘어감
+  if (P.phase === 'rate') { // 멀리 있어도 되게: 8초 뒤 자동으로 넘어가고 결과에서 체감을 고를 수 있다
     if (P.rateHold) return;
     P.tk++; P.act++;
     if (SC.rateWait({ left: P.rateLeft, guiding: Voice.guiding(), held: P.rw })) { P.rw++; return; } // '수고했어요. 다음은 …'을 다 읽은 뒤에 넘어간다
     P.rateLeft--;
     const el = $('#rAuto'); if (el) el.firstChild.textContent = `${P.rateLeft}초 뒤 자동으로 넘어가요 `;
-    if (P.rateLeft <= 0) rate(0);
+    if (P.rateLeft <= 0) rate(0, false, true);
     return;
   }
   if (waiting()) {
@@ -1785,7 +1807,11 @@ function advance(btn) {
   }
   else if (P.phase === 'work' && ex.sides && P.side === 0) { P.phase = 'switch'; P.side = 1; P.left = P.total = T.SWITCH; P.ready = false; P.okSince = 0; say('반대쪽'); beep(520, 0.2); }
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = h.rest || P.rest; say(`휴식. 다음은 ${SC.ordKo(P.set)} 세트`); beep(520, 0.2); }
-  else { P.phase = 'rate'; P.rateLeft = T.RATE; P.rw = 0; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = camRes(); beep(880, 0.25); const n = nextStep(); say(SC.nextSay(n ? xName(n.id, P.lv) : '', n && P.camMode ? VIEWS[EX[n.id].view] : '')); }
+  else {
+    P.phase = 'rate'; P.rateLeft = T.RATE; P.rw = 0; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = camRes();
+    saveDraft(); // 체감을 고르기 전에도 이미 끝낸 동작이다. 이때 끊기면 미응답으로 둔다.
+    beep(880, 0.25); const n = nextStep(); say(SC.nextSay(n ? xName(n.id, P.lv) : '', n && P.camMode ? VIEWS[EX[n.id].view] : ''));
+  }
   updPlay();
 }
 // 이번 운동의 카메라 결과: 지금 추적기 + 카메라를 껐다 켜기 전에 쌓인 것 (인정 시간은 계획 시간을 넘지 않게).
@@ -1801,12 +1827,17 @@ function camRes() {
 const camTot = () => { const f = P.fb || {}, c = P.carry; return { vt: liveVt(f.vt) + c.vt, reps: (f.reps || 0) + c.reps, rej: (f.rej || 0) + c.rej }; };
 // 추적기에 지금 운동을 알려 준다: 그 난이도의 템포(너무 빠른 반복을 가려내는 기준)와 함께
 function camSet(active) { const x = curX(); P.cam.setExercise(cur().id, EX[cur().id].view, active, { tp: x.tp, per: x.per, key: SC.moveKey(cur().id, P.lv) }); }
-function rate(d, skip) {
+function rateResult(d, skip, auto) {
   const r = P.cres || camRes();
   // v 인정 시간(초): 카메라 모드로 시작한 운동에만 남긴다. 건너뛴 운동도 그때까지 카메라가 인정한 시간 · 반복은 남긴다(keep. 체감에서 '못 끝냄'을 고른 운동은 지금처럼 0).
   // 인정 비율(SC.camRate)과 공 · 코인(golf.js)의 셈은 건너뛴 운동을 지금처럼 뺀다
   const keep = !!skip && P.camMode;
-  P.res.push({ d, form: d >= 2 ? null : r.form, reps: d >= 2 && !keep ? null : r.reps, ...(P.camMode ? { v: d >= 2 && !keep ? 0 : Math.round(r.vt || 0) } : {}), ...(skip ? { skip: true } : {}), ...(d < 2 && r.fault ? { fault: r.fault } : {}) });
+  return { d, form: d >= 2 ? null : r.form, reps: d >= 2 && !keep ? null : r.reps, ...(P.camMode ? { v: d >= 2 && !keep ? 0 : Math.round(r.vt || 0) } : {}),
+    ...(skip ? { skip: true } : {}), ...(auto ? { pending: true } : {}), ...(d < 2 && r.fault ? { fault: r.fault } : {}) };
+}
+function rate(d, skip, auto) {
+  if (!P || P.phase !== 'rate') return;
+  P.res.push(rateResult(d, skip, auto));
   P.cres = null; clearAuto();
   if (P.i + 1 >= P.r.steps.length) return finish();
   saveDraft();
@@ -1818,34 +1849,66 @@ function rate(d, skip) {
   P.introCut = !S.voice;
   updPlay();
 }
-// 끝낸 운동까지를 임시 기록(S.draft)으로 적어 둔다. 앱이 닫히거나 새로고침되거나 뒤에서 종료돼도, 다음에 열 때 '중간 종료' 기록으로 되살아난다 (recoverDraft)
-// 정상으로 끝내거나(finish) 나가면(savePartial · exitPlay) 지운다
+// 체감 입력 전과 후에 같은 임시 기록을 덮어쓴다. 처음에는 미응답으로 두고 답을 고르면 그 값으로 바꾼다.
+const workoutDate = () => P.date || ymd(new Date(P.t0));
+const completedResults = () => P.cres ? P.res.concat(rateResult(0, false, true)) : P.res.slice();
 function saveDraft() {
-  S.draft = { t0: P.t0, date: ymd(new Date(P.t0)), cam: P.camMode, dur: Math.round(P.act), r: { min: P.r.min, level: P.lv, steps: P.r.steps.map(h => ({ id: h.id, sets: h.sets, sec: h.sec })) }, res: P.res.slice() };
+  if (SC.recorded(S.history, P.t0)) return;
+  S.draft = SC.workoutDraft(P, workoutDate(), completedResults());
   save();
 }
-// 앱을 열 때: 끊긴 운동이 남아 있으면 기록으로 옮긴다. 그 운동이 다른 탭에서 아직 진행 중이면(잠금) 그대로 둔다
-async function recoverDraft() {
-  if (!S.draft || P || await playHeld() || !S.draft || P) return;
+// 시작·이어하기·여기까지 기록은 잠금을 얻은 다음 가장 최근 저장본을 확인한다.
+async function takeWorkout(silent = false) {
+  if (P) return false;
+  if (!await holdPlay()) {
+    if (!P && !silent) {
+      if (!$('#sheet').hidden) closeSheet();
+      notice = '다른 창에서 운동 중이에요 · 그 창에서 이어 주세요'; renderTop();
+    }
+    return false;
+  }
+  if (P) return false;
+  pullExt();
+  return true;
+}
+// 앱을 열 때는 이어갈 수 없는 경우만 자동으로 기록한다. 나머지는 홈에서 선택할 때까지 그대로 둔다.
+async function recoverDraft(action) {
+  if (P || !S.draft || (!action && SC.canResume(S.draft))) return;
+  if (!await takeWorkout(!action)) return;
+  if (!S.draft || (!action && SC.canResume(S.draft)) ||
+      (action && +(action.continueWorkout || action.endWorkout) !== S.draft.t0)) {
+    dropPlay(); route(); return;
+  }
+  if (action && action.continueWorkout && SC.canResume(S.draft)) return startSession(S.draft.r, S.draft);
   const e = SC.draftEntry(S.draft), n = S.draft.res.length;
+  myT0 = S.draft.t0;
   delete S.draft;
-  if (!S.history.some(h => entryKey(h) === entryKey(e))) {
+  if (!SC.recorded(S.history, myT0)) {
     e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
     addEntry(S.history, e);
-    notice = `지난 운동이 중간에 끊겨 ${n}가지까지 기록했어요`;
+    notice = `지난 운동을 ${n}번째 동작까지 기록했어요`;
   }
-  save(); recCache = null;
-  if (!P && !tourOpen()) route();
+  save(); recCache = null; dropPlay();
+  if (action && !$('#sheet').hidden) closeSheet();
+  else if (!P && !tourOpen()) route();
+}
+function alreadyFinished() {
+  if (!lockFree) pullExt(); // Web Locks를 지원하지 않으면 마지막 순간에 다른 창의 기록을 확인
+  if (!SC.recorded(S.history, P.t0)) return false;
+  notice = '다른 창에서 이미 기록한 운동이에요';
+  return true;
 }
 function finish() {
+  if (alreadyFinished()) return exitPlay();
   wake(false); camStop(); clearTimeout(audioOff); audioOff = setTimeout(releaseAudio, 4000);
   // 날짜는 시작한 날(자정을 넘겨 끝나도 연속 일수와 그 주의 운동 점수가 어긋나지 않게), 운동 시간은 실제로 흘러간 시간(일시정지 제외), t는 끝낸 시각
-  const e = makeEntry(ymd(new Date(P.t0)), P.r, P.res, P.act, Date.now(), P.camMode);
+  const e = makeEntry(workoutDate(), P.r, P.res, P.act, Date.now(), P.camMode);
+  e.started = P.t0;
   const before = { ...S.prog }, changes = [];
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   for (const id of new Set(e.holes.map(h => h.id))) if ((before[id] || 1) !== S.prog[id]) changes.push([id, before[id] || 1, S.prog[id]]);
   delete S.draft;
-  S.history.push(e); const saved = save(); dropPlay();
+  addEntry(S.history, e); const saved = save(); dropPlay();
   if (saved) askPersist();
   P.phase = 'done'; P.result = { e, f: formOf(e), changes, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
@@ -1863,11 +1926,12 @@ function golfReward() {
 }
 // 중간에 나가도 끝낸 운동까지는 기록한다
 function savePartial() {
-  if (!P || P.phase === 'done' || !P.res.length) return;
-  const e = SC.cutEntry(ymd(new Date(P.t0)), P.r, P.res, P.act, Date.now(), P.camMode); // 못 한 운동은 건너뜀으로 적히므로 시간 배율은 그대로
+  if (!P || P.phase === 'done' || (!P.res.length && !P.cres) || alreadyFinished()) return;
+  const e = SC.cutEntry(workoutDate(), P.r, completedResults(), P.act, Date.now(), P.camMode);
+  e.started = P.t0;
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   delete S.draft;
-  S.history.push(e); save();
+  addEntry(S.history, e); save();
 }
 // 기록이 이 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
 function askPersist() {
@@ -2399,8 +2463,17 @@ document.addEventListener('click', async e => {
     else { routineTop = 0; routineSheet(true); }
     announce('캐디 추천을 취소했어요. 원래 루틴으로 돌아왔어요.'); return;
   }
+  if (d.continueWorkout || d.endWorkout) { await recoverDraft(d); return; }
   if ('start' in d || 'planstart' in d) {
-    if (P) return;
+    if (!await takeWorkout()) return;
+    if (S.draft) { // 새 루틴이 아직 선택하지 않은 임시 기록을 덮지 않도록 한다
+      dropPlay();
+      if (SC.canResume(S.draft)) openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
+        <h2>중단한 운동이 있어요</h2>${interruptedCard(S.draft)}
+        <p class="note">새로 시작하려면 먼저 지난 운동을 여기까지 기록해 주세요.</p>`);
+      else await recoverDraft();
+      return;
+    }
     if ('planstart' in d) S.min = S.plan.min;
     const r = rec(); // 미리 본 루틴 그대로. 미리 보기·이어하기에는 캐디 예약을 쓰지 않는다.
     if (S.golf && S.golf.caddie && r.steps.some(h => h.id === S.golf.caddie)) { delete S.golf.caddie; save(); }
@@ -2470,7 +2543,11 @@ document.addEventListener('click', async e => {
     case 'camBtn': { // 카메라가 이끌던 세트는 끈 때부터 시간대로 간다: 말로도 알린다
       if (!P || !P.camMode) break;
       const led = !!P.gk;
-      if (P.camState === 'on' || P.camState === 'loading') { camStop(); renderCam(); if (led) say('카메라를 껐어요. 시간대로 이어 가요'); } else camStart();
+      if (P.camState === 'on' || P.camState === 'loading') {
+        camStop(); renderCam();
+        if (S.draft && S.draft.t0 === P.t0 && S.draft.camOn) { S.draft.camOn = false; save(); }
+        if (led) say('카메라를 껐어요. 시간대로 이어 가요');
+      } else camStart();
       break;
     }
     case 'icsBtn': {

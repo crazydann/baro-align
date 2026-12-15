@@ -109,6 +109,29 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
   for (const bad of [{ ...draft, res: [] }, { ...draft, date: 'x' }, { ...draft, t0: 'x' }, { ...draft, r: { ...draft.r, min: 7 } }, { ...draft, r: { ...draft.r, steps: [{ id: 'nope', sets: 1, sec: 30 }] } }, { ...draft, res: resOk.concat(resOk) }, 'x', null])
     if ('draft' in read(Object.assign(good(), { draft: bad })).state) ok(false, '모양이 틀린 임시 기록은 버림: ' + JSON.stringify(bad).slice(0, 60));
   ok(true, '모양이 틀린 임시 기록 8가지는 버림');
+  const plan = { min: 30, mode: 'full', level: 'hard', steps: steps.map((s, i) => i === 3 ? { ...s, rest: 35 } : s) };
+  const play = { r: plan, t0, lv: plan.level, camMode: true, camState: 'on', learned: 22, act: 612.4 };
+  const results = resOk.slice(0, 3); results[2] = { ...results[2], pending: true };
+  const v1 = SC.workoutDraft(play, draft.date, results);
+  const restore = (d, history = []) => read({ ...SC.fresh(), history, draft: JSON.parse(JSON.stringify(d)) }).state.draft;
+  const dr = restore(v1);
+  ok(same(dr, v1) && SC.canResume(dr) && dr.r.steps[dr.res.length].rest === 35 && dr.res[2].pending,
+    'v7.5 임시 기록 왕복 · 체감 미응답, 카메라, 익힌 시간, 다음 동작의 세트 사이 휴식까지 유지');
+  ok(!SC.canResume(restore(draft)) && !SC.canResume(restore({ ...v1, v: 2 })) && !SC.canResume(restore({ ...v1, r: { ...plan, mode: 'unknown' } })),
+    '옛 임시 기록 · 모르는 판이나 구성은 이어 하지 않고 완료한 부분만 기록');
+  const bandAt = i => restore({ ...v1, r: { ...plan, steps: steps.map((s, j) => i === j ? { ...s, id: 'pallof' } : s) } });
+  ok(!SC.canResume(bandAt(3)) && !SC.canResume(bandAt(7)) && SC.canResume(bandAt(2)) && SC.draftEntry(bandAt(7)).holes.length === 3,
+    '남은 동작에 밴드가 있으면 끝낸 부분만 기록하고, 이미 끝낸 동작에만 있으면 이어 할 수 있다');
+  ok(!SC.workoutDraft({ ...play, camState: 'off' }, today, results).camOn && !SC.workoutDraft({ ...play, camFile: true }, today, results).camOn,
+    '카메라를 껐거나 영상 파일로 연습하던 운동을 이어갈 때 카메라를 저절로 켜지 않음');
+  const all = restore({ ...v1, res: resOk }), complete = SC.draftEntry(all);
+  ok(!SC.canResume(all) && !complete.partial && !complete.cut && complete.date === draft.date && complete.dur === 612 &&
+    complete.holes.length === steps.length, '마지막 체감 화면에서 끊기면 완료한 기록으로 되살림');
+  const resumed = { ...SC.makeEntry(dr.date, dr.r, dr.res.concat(resOk.slice(3)), dr.dur + 480, t0 + 86400e3, dr.cam), started: t0 };
+  const once = read({ ...SC.fresh(), draft: dr, history: [resumed] }).state, g = { balls: 0, paid: [] };
+  const pay1 = Gf.pay(g, once, today), pay2 = Gf.pay(g, once, today);
+  ok(!once.draft && !restore(dr, [SC.draftEntry(dr)]) && once.history.length === 1 && once.history[0].dur === 1092 &&
+    once.history[0].t === resumed.t && pay1.balls > 0 && !pay2.balls && !pay2.coins, '이튿날 끝내도 실제 진행 시간만 더하고, 같은 임시 기록이 남아도 기록 · 보상 한 번');
 }
 
 /* ---------- 5) 동작 구성(단순 · 일반)과 한 번 보는 알림 (v7) ---------- */
