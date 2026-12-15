@@ -542,28 +542,44 @@ function level(c, mini) {
 }
 
 /* ---------- 몸 지도 ---------- */
+// 가운데 축에서 오른쪽으로 그린 뒤 좌우를 맞춘다. 앞·뒤에 공통인 팔과 다리도 같은 좌표를 쓴다.
+const BODY_SIDE = 'M0 29H7L8 37Q11 41 27 45Q38 46 40 58L44 91Q50 99 51 111L56 136Q63 144 62 153L60 163L54 159L51 145L48 148L49 138L37 110L34 96L25 72L20 95L22 111Q31 137 27 167L21 195Q21 199 22 208Q24 221 17 241L15 261L21 271Q23 276 10 275L6 272L7 259L5 233Q2 218 6 201L4 188L2 162L0 143Z';
+const BODY_ARM = {
+  shoulder: 'M25 45Q40 44 40 65L38 70Q35 63 27 61L21 51Z',
+  forearm: 'M35 98L43 94Q51 99 51 115L55 134L50 136L39 112Z'
+};
 const SHAPES = {
   front: {
-    shoulder: '<circle cx="30" cy="44" r="7"/><circle cx="70" cy="44" r="7"/>',
-    abs: '<rect x="41" y="54" width="18" height="38" rx="4"/>',
-    oblique: '<rect x="33" y="58" width="6" height="32" rx="3"/><rect x="61" y="58" width="6" height="32" rx="3"/>',
-    hipflex: '<ellipse cx="42" cy="101" rx="6" ry="5"/><ellipse cx="58" cy="101" rx="6" ry="5"/>',
-    quad: '<rect x="35" y="110" width="12" height="44" rx="5"/><rect x="53" y="110" width="12" height="44" rx="5"/>',
-    forearm: '<rect x="18" y="80" width="9" height="28" rx="4"/><rect x="73" y="80" width="9" height="28" rx="4"/>'
+    ...BODY_ARM,
+    abs: 'M1 74L10 70L11 82L1 84Z M1 85L11 83L10 95L1 96Z M1 97L10 96L9 107L1 107Z M1 108H9L4 126L1 128Z',
+    oblique: 'M12 74L24 68Q21 79 19 95L21 111L10 106L12 92Z',
+    hipflex: 'M22 112Q26 122 26 133L16 141L6 128L10 109Z',
+    quad: 'M3 140L15 143L23 136Q24 171 15 188L9 184L6 160Z M25 132Q32 151 21 187L17 190Q25 158 25 132Z'
   },
   back: {
-    shoulder: '<circle cx="30" cy="44" r="7"/><circle cx="70" cy="44" r="7"/>',
-    tspine: '<rect x="38" y="40" width="24" height="36" rx="5"/>',
-    glute: '<ellipse cx="42" cy="100" rx="8" ry="8"/><ellipse cx="58" cy="100" rx="8" ry="8"/>',
-    ham: '<rect x="35" y="112" width="12" height="42" rx="5"/><rect x="53" y="112" width="12" height="42" rx="5"/>',
-    forearm: '<rect x="18" y="80" width="9" height="28" rx="4"/><rect x="73" y="80" width="9" height="28" rx="4"/>'
+    ...BODY_ARM,
+    tspine: 'M1 39L8 39L25 46L22 58L26 68L19 88L12 96L3 76Z',
+    glute: 'M1 122Q9 110 22 115Q28 124 27 139Q17 149 3 141L1 134Z',
+    ham: 'M4 144L17 147L11 187L6 175Z M19 146L27 141Q29 162 19 191L13 186Z'
   }
 };
-const SIL = '<circle cx="50" cy="18" r="11"/><rect x="45" y="27" width="10" height="8"/><rect x="29" y="34" width="42" height="72" rx="12"/><rect x="18" y="38" width="10" height="72" rx="5"/><rect x="72" y="38" width="10" height="72" rx="5"/><rect x="34" y="98" width="14" height="100" rx="6"/><rect x="52" y="98" width="14" height="100" rx="6"/>';
-function bodyMap(L) {
-  const max = Math.max(1, ...Object.values(L));
-  const fig = (side, dx) => `<g transform="translate(${dx} 0)"><g class="sil">${SIL}</g>${Object.entries(SHAPES[side]).map(([r, s]) => `<g class="rg" fill-opacity="${L[r] ? (0.25 + 0.75 * L[r] / max).toFixed(2) : 0}"><title>${REGIONS[r]}</title>${s}</g>`).join('')}<text x="50" y="214" text-anchor="middle">${side === 'front' ? '앞' : '뒤'}</text></g>`;
-  return `<svg class="body" viewBox="0 0 210 220" role="img" aria-label="단련 부위 지도">${fig('front', 0)}${fig('back', 110)}</svg>`;
+function bodyMap(load, selected) {
+  const max = Math.max(1, ...Object.values(load));
+  const mirror = path => `<path d="${path}"/><path transform="scale(-1 1)" d="${path}"/>`;
+  const figure = (side, x) => {
+    const front = side === 'front';
+    const contours = 'M8 37L0 47M28 63L34 94L43 91M15 191Q21 195 15 204L9 202L7 194ZM13 210Q16 226 10 251' +
+      (front ? 'M1 50Q13 44 24 51L27 63Q22 70 1 71ZM2 131L10 142M9 214Q2 226 11 243' : 'M1 39L2 112M4 84L12 106L18 96M9 212Q5 235 16 233');
+    return `<g transform="translate(${x} 0)">
+      <g class="sil"><path d="M-11 16Q-13 2 0 2Q13 2 11 16L9 25Q2 36 -5 30Q-11 26 -11 16Z"/>${mirror(BODY_SIDE)}</g>
+      <g class="contour">${mirror(contours)}</g>
+      ${Object.entries(SHAPES[side]).map(([r, path]) => {
+        const intensity = load[r] ? (0.36 + 0.64 * load[r] / max).toFixed(2) : 0;
+        return `<g class="rg${r === selected ? ' lit' : ''}" ${selected ? `data-body-region="${r}"` : ''} fill-opacity="${intensity}"><title>${REGIONS[r]}</title>${mirror(path)}</g>`;
+      }).join('')}
+      <text y="295" text-anchor="middle">${front ? '앞' : '뒤'}</text></g>`;
+  };
+  return `<svg class="body anatomy" viewBox="0 0 280 300" role="img" aria-label="단련 부위 지도">${figure('front', 68)}${figure('back', 212)}</svg>`;
 }
 const topRegions = (L, n = 3) => Object.entries(L).sort((a, b) => b[1] - a[1]).slice(0, n).map(([r]) => REGIONS[r]);
 
@@ -1338,17 +1354,17 @@ function monthlyCard() {
     const a = current[key], b = previous[key], change = a == null || b == null ? null : a - b;
     const value = n => n == null ? '–' : n + unit;
     const diff = change == null ? '–' : !change ? '같음' : (change > 0 ? '+' : '') + change + (key === 'camera' ? '%p' : unit);
-    return `<tr data-metric="${key}"><th scope="row">${name}</th><td>${value(b)}</td><td><b>${value(a)}</b></td><td>${diff}</td></tr>`;
+    return `<div data-metric="${key}"><dt>${name}</dt><dd><b>${value(a)}</b>
+      <small>지난달 ${value(b)}${change == null ? '' : `<span${change > 0 ? ' class="rise"' : ''}>${diff}</span>`}</small></dd></div>`;
   };
   const gain = improved.length ? improved.map(m => `${xName(m.id, m.lv)} <b>+${m.gain}점</b>`).join(' · ')
     : comparable ? '지난달보다 평균 자세 점수가 오른 동작은 아직 없어요.' : '두 달 모두 자세 점수가 있는 동작이 필요해요.';
   const move = focus && focus.move;
   return `${start}
     <p class="note">${period(current)} · ${period(previous)}과 비교</p>
-    <table aria-label="전월 동일 기간 비교">
-      <thead><tr><th scope="col">항목</th><th scope="col">지난달</th><th scope="col">이번 달</th><th scope="col">변화</th></tr></thead>
-      <tbody>${row('days', '운동 일수', '일')}${row('minutes', '운동 시간', '분')}${row('alignment', '정렬 지수', '점')}${row('camera', '카메라 인정률', '%')}</tbody>
-    </table>
+    <dl aria-label="전월 동일 기간 비교">
+      ${row('days', '운동 일수', '일')}${row('minutes', '운동 시간', '분')}${row('alignment', '정렬 지수', '점')}${row('camera', '카메라 인정률', '%')}
+    </dl>
     <h3>개선된 동작</h3><p>${gain}</p>
     <h3>다음 집중 부위</h3><p>${focus ? `<b>${REGIONS[focus.region]}</b> · ${move ? `${xName(move.id, move.lv)}의 평균 자세 점수가 ${move.score}점이에요.` : '이번 달 단련한 부위 중 운동 시간이 가장 짧아요.'}` : '이번 달 운동을 마치면 알려 드려요.'}</p>
     <details class="how" ${stFold('month')}><summary>어떻게 비교하나요?</summary>
@@ -1358,7 +1374,7 @@ function monthlyCard() {
     </details>
   </section>`;
 }
-// 기록 탭: 정렬 지수 추세(세 가지 점수 · 다음 체크) · 바로 투어 · 숫자 셋 · 월간 운동 리포트 · 최근 운동(세 줄, 그다음은 '더 보기') · 최근 4주.
+// 기록 탭: 성장 그래프 · 세 가지 점수 · 바로 투어 · 숫자 셋 · 월간 운동 리포트 · 근육 지도 · 최근 운동 · 운동 달력.
 //   그 아래 접힌 한 줄 '자세한 기록'에 목적별 비중 · 단련 부위(0분인 부위는 뺀다) · 자세 점수 추세 · 동작별 기록.
 //   설정에는 자주 바꾸는 것만 두고, 기록을 내보내고 지우는 줄은 접힌 '기록 관리 · 백업 · 지우기'에. 차례는 그대로 설정 → 맺음말 → 도감(맨 끝, 접힌 채)
 // 접힌 줄을 펼쳤는지(stOpen)는 탭을 새로 열 때 잊는다(route). 같은 탭 안에서 다시 그릴 때(시트를 닫음 · 출생 연도)는 펼친 그대로
@@ -1366,6 +1382,108 @@ let stOpen = {};
 const stFold = (k, force) => `data-st="${k}"${stOpen[k] || force ? ' open' : ''}`;
 // 설정의 '기록 백업' 줄 아래 작은 글: 마지막으로 내보내거나 불러온 날 (없으면 적지 않는다)
 const bkLine = () => { const bk = S.demo ? 0 : SC.bkAt(S, Date.now()); return bk ? `마지막 백업 ${md(ymd(new Date(bk)))}` : ''; };
+// 성장 그래프는 같은 종류의 최근 측정값만 잇는다. 기록 사이의 간격은 경과일이 아니라 측정 순서다.
+const TREND = { alignment: '정렬 지수', form: '자세 점수', minutes: '운동 시간', camera: '인정률' };
+function growthPlot(key) {
+  const series = key === 'alignment' ? S.checks : S.history;
+  const points = [], end = today();
+  for (let i = series.length - 1; i >= 0 && points.length < 8; i--) {
+    const e = series[i];
+    if (e.date > end || (key !== 'alignment' && !didWork(e))) continue;
+    let value;
+    if (key === 'alignment') value = SC.alignIndex(e);
+    else if (key === 'form') value = formOf(e);
+    else if (key === 'minutes') value = e.dur > 0 ? Math.round(e.dur / 60) : null;
+    else if (e.cam) {
+      const measured = e.holes.filter(SC.measuredCamera);
+      if (measured.length) value = Math.round(SC.camRate(measured) * 100);
+    }
+    if (Number.isFinite(value)) points.unshift({ date: md(e.date), value });
+  }
+  const unit = key === 'minutes' ? '분' : key === 'camera' ? '%' : '점';
+  const n = points.length;
+  if (!n) return `<p class="growth-empty">${key === 'alignment' ? '첫 주간 체크로 정렬 지수를 남겨 보세요.' : key === 'minutes' ? '첫 운동을 마치면 시간이 표시돼요.' : '카메라 코치로 운동하면 측정값이 쌓여요.'}</p>`;
+  const last = points[n - 1], delta = last.value - points[0].value;
+  const change = delta ? (delta > 0 ? '+' : '') + delta + (unit === '%' ? '%p' : unit) : '같음';
+  const max = key === 'minutes' ? Math.ceil(Math.max(10, ...points.map(p => p.value)) / 10) * 10 : 100;
+  const xy = points.map(({ value }, i) => [n === 1 ? 155 : Math.round(32 + i * 241 / (n - 1)), 97 - Math.round(86 * value / max)]);
+  const path = xy.map(p => p.join(' ')).join(' L');
+  return `<div class="growth-value"><strong>${last.value}<small>${unit}</small></strong>
+      <span>${n === 1 ? '첫 측정' : `최근 ${n}회 · ${change}`}</span></div>
+    <svg class="growth-line" viewBox="0 0 290 124" role="img" aria-label="${TREND[key]} · ${points.map(p => p.date + ' ' + p.value + unit).join(', ')}">
+      <defs><linearGradient id="growthFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--vial)" stop-opacity=".32"/><stop offset="1" stop-color="var(--vial)" stop-opacity="0"/></linearGradient></defs>
+      ${[0, 1, 2].map(i => `<g transform="translate(0 ${11 + 43 * i})"><path d="M32 0H276" stroke="#ffffff32" stroke-dasharray="3 4"/><text y="4">${max - max / 2 * i}</text></g>`).join('')}
+      ${n > 1 ? `<path d="M${path}V97H32Z" fill="url(#growthFill)"/><path d="M${path}" stroke="var(--vial)" stroke-linejoin="round" stroke-width="2.5" fill="none"/>` : ''}
+      ${xy.map(([x, y], i) => `<g><circle cx="${x}" cy="${y}" r="${i === n - 1 ? 5 : 3.25}" stroke="var(--vial)" stroke-width="2" fill="${i === n - 1 ? 'var(--vial)' : '#151713'}"/>
+        ${i === 0 || i === n - 1 || (i % 2 === 0 && i < n - 2) ? `<text x="${x}" y="118" text-anchor="middle">${points[i].date}</text>` : ''}</g>`).join('')}
+    </svg>`;
+}
+function dayDetail(date, day) {
+  const check = S.checks.filter(c => c.date === date).pop();
+  const checkLine = check ? `<p>주간 체크 · 정렬 지수 ${SC.alignIndex(check)}점</p>` : '';
+  const summary = day ? `${day.entries.length}회 · ${day.seconds ? Math.round(day.seconds / 60) + '분' : '시간 미측정'}` : '운동 기록 없음';
+  return `<h3>${md(date)}<span>${summary}</span></h3>${checkLine}${!day ? '' : day.entries.map(e => {
+    const form = formOf(e), items = e.holes.filter(h => !h.skip && h.d < 2 && Object.prototype.hasOwnProperty.call(EX, h.id));
+    return `<div class="day-session"><b>${LEVELS[SC.lvKey(e.lv)].name} · ${e.dur ? mmss(e.dur) : '시간 미측정'}${e.partial || e.cut ? ' · 중간 종료' : ''}</b>
+      <span>${form == null ? '자세 미측정' : '평균 자세 ' + form + '점'}</span></div>
+      ${items.map(h => `<p class="day-motion"><span>${xName(h.id, e.lv)}</span><span>${h.form == null ? '–' : h.form + '점'}</span></p>`).join('')}`;
+  }).join('')}`;
+}
+function heatCalendar() {
+  const start = ago(27), end = today(), { dates } = SC.trainingLog(S.history, start, end, didWork);
+  const active = Object.keys(dates).sort(), selected = stOpen.date >= start && stOpen.date <= end ? stOpen.date : active[active.length - 1] || end;
+  const offset = (dayOff(-27).getDay() + 6) % 7;
+  const buttons = Array.from({ length: 28 }, (_, i) => {
+    const date = SC.shift(start, i), day = dates[date], seconds = day && day.seconds;
+    const minutes = Math.round((seconds || 0) / 60);
+    const heat = !day ? 0 : !seconds ? 'unknown' : minutes >= 30 ? 3 : minutes >= 10 ? 2 : 1;
+    const label = !day ? '운동 없음' : seconds ? minutes + '분' : '시간 미측정';
+    return `<button data-log-date="${date}" data-heat="${heat}" aria-controls="dayDetail" aria-pressed="${selected === date}" aria-label="${md(date)} · ${label}"${i === 0 ? ` style="grid-column:${offset + 1}"` : ''}${date === end ? ' aria-current="date"' : ''}>${Number(date.slice(8))}</button>`;
+  }).join('');
+  return `<div class="heat-period"><b>${active.length}일 운동</b>${md(start)} – ${md(end)}</div>
+    <div class="heat-grid">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<span>${d}</span>`).join('')}${buttons}</div>
+    <div class="heat-scale">${['휴식', '10분 미만', '10분+', '30분+'].map((v, i) => `<span><i data-heat="${i}"></i>${v}</span>`).join('')}${active.some(date => !dates[date].seconds) ? '<span><i data-heat="unknown"></i>미측정</span>' : ''}</div>
+    <div id="dayDetail" aria-live="polite">${dayDetail(selected, dates[selected])}</div>`;
+}
+function musclePanel() {
+  const end = today(), month = stOpen.period === 'month', start = month ? end.slice(0, 8) + '01' : monday();
+  const { load, byRegion } = SC.trainingLog(S.history, start, end, didWork);
+  const active = stOpen.region || Object.keys(load).sort((a, b) => load[b] - load[a])[0] || 'abs';
+  const moves = Object.values(byRegion[active] || {}).sort((a, b) => b.seconds - a.seconds);
+  const duration = seconds => seconds < 60 ? seconds + '초' : Math.round(seconds / 60) + '분';
+  return `<div class="muscle-head"><h2>근육 지도</h2>
+    <div role="group" aria-label="단련 기간"><button data-period="week" aria-pressed="${!month}">이번 주</button><button data-period="month" aria-pressed="${month}">이번 달</button></div></div>
+    <p class="muscle-hint">${md(start)} – ${md(end)} · 부위를 눌러 보세요.</p>
+    ${bodyMap(load, active)}
+    <div class="muscle-keys">${Object.keys(REGIONS).map(r => `<button data-muscle="${r}" aria-pressed="${r === active}" aria-controls="muscleDetail">${REGIONS[r]}<small>${load[r] ? duration(load[r]) : '–'}</small></button>`).join('')}</div>
+    <div id="muscleDetail" aria-live="polite"><h3>${REGIONS[active]}<span>${duration(load[active] || 0)}</span></h3>
+      ${moves.map(m => `<p class="day-motion"><span>${xName(m.id, m.lv)} · ${m.count}회</span><span>${duration(m.seconds)}</span></p>`).join('') || '<p>이 기간에 단련한 기록이 없어요.</p>'}
+    </div><p class="muscle-hint">끝낸 동작의 계획 시간에 부위별 사용 비중을 적용한 값이에요.</p>`;
+}
+// 패널 안에서만 갱신한다. 날짜나 부위를 바꿔도 다른 카드의 펼침 상태와 스크롤 위치는 그대로다.
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-log-date],[data-trend],[data-period],[data-muscle],[data-body-region]');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.logDate) {
+    stOpen.date = d.logDate;
+    for (const b of document.querySelectorAll('[data-log-date]')) b.setAttribute('aria-pressed', b === el);
+    const { dates } = SC.trainingLog(S.history, d.logDate, d.logDate, didWork);
+    $('#dayDetail').innerHTML = dayDetail(d.logDate, dates[d.logDate]);
+  } else if (d.trend) {
+    stOpen.trend = d.trend;
+    for (const b of document.querySelectorAll('[data-trend]')) b.setAttribute('aria-pressed', b === el);
+    $('#growthGraph h2').textContent = TREND[d.trend] + ' 추세';
+    $('#growthPlot').innerHTML = growthPlot(d.trend);
+  } else {
+    const focus = document.activeElement === el;
+    if (d.period) stOpen.period = d.period;
+    else stOpen.region = d.muscle || d.bodyRegion;
+    $('#muscleMap').innerHTML = musclePanel();
+    if (focus) $(d.period ? `[data-period="${d.period}"]` : `[data-muscle="${stOpen.region}"]`).focus({ preventScroll: true });
+    announce($('#muscleDetail h3').textContent);
+  }
+});
 function statsView() {
   const wk = regionLoad(ago(6), today()), prev = regionLoad(ago(13), ago(7));
   const maxR = Math.max(1, ...Object.values(wk), ...Object.values(prev));
@@ -1378,11 +1496,7 @@ function statsView() {
     if (x.form != null) r.best = Math.max(r.best || 0, x.form);
   }
   const perRows = Object.entries(per).sort((a, b) => b[1].n - a[1].n).slice(0, 10);
-  const byDate = {};
-  for (const h of S.history) if (didWork(h)) { const g = SC.goalSec(h); byDate[h.date] = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; }
-  const start = -27 - ((dayOff(-27).getDay() + 6) % 7), cells = [];
-  for (let i = start; i <= 0; i++) { const d = dayOff(i), k = ymd(d); cells.push(`<div class="${byDate[k] || ''}${i === 0 ? ' today' : ''}">${d.getDate()}</div>`); }
-  const ch = S.checks.slice(-8);
+  const trend = stOpen.trend || (S.checks.length || !S.history.length ? 'alignment' : 'minutes');
   // 가장 최근 체크의 세 가지 점수와 처음 체크보다 달라진 만큼, 다음 체크 날짜 (v7.2: 홈의 큰 카드에 있던 것. 홈에는 수평계 한 줄만 남았다)
   const c = lastCheck(), sc = SC.checkScores(c), first = S.checks[0], idx = SC.alignIndex(c), d0 = first && first !== c ? SC.alignIndex(first) : null;
   // 수평계의 뜻: 홈의 한 줄에는 방향 글자가 없어서 여기에 한 번 적는다 — 방울이 어디에 있고(벽 테스트 결과) 어느 쪽이 무슨 뜻인지
@@ -1390,11 +1504,14 @@ function statsView() {
   const round = h => { const f = formOf(h), g = SC.goalSec(h), top = GKEYS.slice().sort((a, b) => g[b] - g[a])[0]; return `<div><div><b>${md(h.date)} · ${minLabel(h.min)} · ${GOALS[top]} 중심</b><span>${LEVELS[SC.lvKey(h.lv)].name} · ${topRegions(h.load).join(' · ') || '–'}</span></div><div class="sc2"><b>${h.holes.filter(x => x.d < 2).length}/${h.holes.length}</b><span>${!h.holes.some(x => x.d < 2) ? '건너뜀' : h.partial || h.cut ? '중간 종료' : h.cam ? '카메라 인정 ' + Math.round((h.vr || 0) * 100) + '%' : f != null ? '자세 ' + f + '점' : '완료'}</span></div></div>`; };
   const [sv, row] = streakOr(); // 첫 숫자: 연속 일수(이틀부터) 또는 이번 주 목표
   const rounds = recent.slice().reverse(), used = Object.keys(REGIONS).filter(r => Math.round((wk[r] || 0) / 60) || Math.round((prev[r] || 0) / 60)); // 두 주 모두 0분인 부위는 줄을 만들지 않는다
-  return `<h1 style="margin-top:14px">기록</h1>
-  <section class="card"><h2>정렬 지수 추세</h2>
-  ${ch.length ? `<div class="trend">${ch.map(c => { const v = SC.alignIndex(c), s = SC.checkScores(c); return `<div><b>${v}</b><span class="tri">${GKEYS.map(g => `<i class="${g}" style="height:${s[g] || 0}%"></i>`).join('')}</span><small>${md(c.date)}</small></div>`; }).join('')}</div>
-  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]}</span>`).join('')}</div>
-  <h3 class="sub3">최근 체크 ${md(c.date)}${d0 != null ? `<small>처음(${md(first.date)})${idx === d0 ? '과 같아요' : `보다 ${idx > d0 ? '+' : ''}${idx - d0}`}</small>` : ''}</h3>
+  return `<h1 class="growth-title">성장 기록<small>${md(today())} 기준</small></h1>
+  <section class="card" id="growthGraph">
+    ${trend === 'alignment' ? '<h2>정렬 지수 추세</h2>' : `<h2>${TREND[trend]} 추세</h2>`}
+    <div id="growthPlot" aria-live="polite">${growthPlot(trend)}</div>
+    <div role="group" aria-label="그래프 항목">${Object.entries(TREND).map(([k, label]) => `<button data-trend="${k}" aria-pressed="${trend === k}" aria-controls="growthPlot">${label}</button>`).join('')}</div>
+  </section>
+  <section class="card check-growth">
+  ${c ? `<h3 class="sub3">최근 체크 ${md(c.date)}${d0 != null ? `<small>처음(${md(first.date)})${idx === d0 ? '과 같아요' : `보다 ${idx > d0 ? '+' : ''}${idx - d0}`}</small>` : ''}</h3>
   <div class="gw sco">${GKEYS.map(g => `<div><span>${GOALS[g]}</span><i><em class="${g}" style="width:${sc[g] || 0}%"></em></i><b>${sc[g] ?? '–'}</b></div>`).join('')}</div>${tilt}` : '<p class="note">주간 체크를 하면 정렬 지수가 쌓여요.</p>'}
   <div class="ckrow"><button class="btn ghost" data-check>주간 체크하기</button>${c ? `<span>${checkDue() ? '이번 주 체크가 아직이에요' : `다음 체크 ${md(SC.shift(c.date, 7))}`}</span>` : ''}</div>
   <details class="how"><summary>정렬 지수는 어떻게 계산하나요?</summary><p>주간 체크 세 가지(벽 테스트 = 골반 정렬, 앉아서 회전 = 유연성, 골반 말고 플랭크 = 하체·코어)를 각각 좋음 90 · 보통 65 · 부족 35점으로 바꿔 평균 낸 값이에요. 자가 체크라 대략적인 추세로 봐 주세요. 세 가지를 모두 골랐을 때 하나가 한 단계 오르면 지수가 8~10쯤 올라요. 단계 안에서 좋아진 것은 지수에 안 보여요.</p></details>
@@ -1406,21 +1523,21 @@ function statsView() {
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
   ${monthlyCard()}
+  <section class="card" id="muscleMap">${musclePanel()}</section>
   <section class="card"><h2>최근 운동</h2>
   <div class="rounds">${rounds.slice(0, 3).map(round).join('') || '<p class="note">아직 운동 기록이 없어요.</p>'}</div>
   ${rounds.length > 3 ? `<details class="fold2" ${stFold('more')}><summary><span class="c">더 보기</span><span class="o">접기</span></summary><div class="rounds">${rounds.slice(3).map(round).join('')}</div></details>` : ''}
   </section>
-  <section class="card"><h2>최근 4주</h2>
-  <div class="cal">${['월', '화', '수', '목', '금', '토', '일'].map(d => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
-  <div class="legend">${GKEYS.map(g => `<span><i class="${g}"></i>${GOALS[g]} 중심</span>`).join('')}</div>
+  <section class="card" id="trainingCalendar"><h2>최근 4주</h2>
+  ${heatCalendar()}
   </section>
   <details class="card libd std" ${stFold('det')}><summary><h2>자세한 기록</h2></summary><div class="stb">
   <section><h3>목적별 비중 · 이번 주</h3>
   ${goalWeek() || '<p class="note">이번 주 기록이 없어요.</p>'}
   </section>
   <section><h3>단련 부위 · 이번 주 vs 지난주</h3>
-  ${used.length ? `<div class="bm bmb">${bodyMap(wk)}<div class="bars rg">${used.map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
-    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div></div>` : '<p class="note">최근 2주 기록이 없어요.</p>'}
+  ${used.length ? `<div class="bars rg">${used.map(r => `<div><span>${REGIONS[r]}</span><span class="pair"><i style="width:${(wk[r] || 0) / maxR * 100}%"></i><i class="prev" style="width:${(prev[r] || 0) / maxR * 100}%"></i></span><em>${Math.round((wk[r] || 0) / 60)}분</em></div>`).join('')}
+    <div class="legend"><span><i style="background:var(--hot)"></i>이번 주</span><span><i style="background:var(--line)"></i>지난주</span></div></div>` : '<p class="note">최근 2주 기록이 없어요.</p>'}
   </section>
   <section><h3>자세 점수 추세</h3>
   ${recent.some(h => formOf(h) != null) ? `<div class="fbars">${recent.map(h => { const f = formOf(h); return `<div><i style="height:${f || 2}%" class="${f == null ? 'none' : f >= 85 ? 'g' : f >= 60 ? 'm' : 'b'}"></i><b>${f ?? '–'}</b><small>${md(h.date).replace(/^0/, '')}</small></div>`; }).join('')}</div>` : '<p class="note">카메라 코치를 켜고 운동하면 자세 점수가 쌓여요.</p>'}

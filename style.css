@@ -58,9 +58,9 @@ svg{display:block}
 .rh p{font-size:14px;color:var(--soft)}
 .mix{display:flex;overflow:hidden;gap:2px}
 .mix i{display:flex;align-items:center;justify-content:center;font-style:normal;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;min-width:0}
-.mix .pelvis,.gw em.pelvis,.tri .pelvis,.legend .pelvis,.cal .pelvis{background:var(--pelvis)}
-.mix .mobility,.gw em.mobility,.tri .mobility,.legend .mobility,.cal .mobility{background:var(--mobility)}
-.mix .strength,.gw em.strength,.tri .strength,.legend .strength,.cal .strength{background:var(--strength)}
+.mix .pelvis,.gw em.pelvis,.legend .pelvis{background:var(--pelvis)}
+.mix .mobility,.gw em.mobility,.legend .mobility{background:var(--mobility)}
+.mix .strength,.gw em.strength,.legend .strength{background:var(--strength)}
 .why{margin:10px 0 0;padding:0;list-style:none}
 .why li{position:relative}
 .why li::before{content:"";position:absolute;left:2px;border-radius:50%}
@@ -139,12 +139,7 @@ svg{display:block}
 .cgrow p{margin:0;font-size:14px}
 
 /* 기록 */
-.trend{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:end}
-.trend>div{display:flex;flex-direction:column;align-items:center;gap:4px}
-.trend>div>b{font-size:18px}
-.tri{display:flex;gap:2px;align-items:flex-end;height:110px;width:100%;max-width:48px}
-.tri i{flex:1;border-radius:3px 3px 0 0;min-height:3px}
-.trend small,.fbars small{font-size:12px;color:var(--soft)}
+.fbars small{color:var(--soft)}
 .legend{display:flex;gap:14px;font-size:13px;color:var(--soft);margin-top:8px;flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
 .how{font-size:14px;color:var(--soft)}
@@ -152,7 +147,6 @@ svg{display:block}
 .bars div{display:grid;grid-template-columns:7em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px;margin-bottom:8px}
 .bars em{font-style:normal;text-align:right;color:var(--soft);white-space:nowrap}
 .bars.rg div{grid-template-columns:5.6em minmax(0,1fr) 2.8em;margin-bottom:6px}
-@media (max-width:359px){.bmb{grid-template-columns:minmax(0,1fr)}.bmb .body{max-width:180px;margin:0 auto}} /* 좁은 화면(글자를 키운 화면): 몸 지도 아래에 막대를 둔다. 나란히 두면 막대 줄이 화면 밖으로 밀린다 */
 .pair{display:flex;flex-direction:column;gap:2px}
 .pair i{display:block;height:8px;border-radius:4px;background:var(--hot)}
 .pair i.prev{background:var(--line)}
@@ -170,11 +164,6 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 td+td,th+th{white-space:nowrap}
 th{color:var(--soft);font-weight:500;font-size:13px}
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.cal div{aspect-ratio:1;background:var(--card);display:grid;place-items:center;font-size:12px;color:var(--soft)}
-.cal .hd{background:none;aspect-ratio:auto}
-.cal .pelvis,.cal .mobility,.cal .strength{color:#fff}
-.cal .today{outline:2px solid var(--ink);outline-offset:1px}
 .set{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .set .st{font-size:13px;color:var(--soft);text-align:right}
 .set small.st{display:block;text-align:left}
@@ -382,7 +371,6 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 /* 기록 */
 .rounds>div{border-bottom:1px solid var(--line)}
 .rounds>div:last-child{border-bottom:0}
-.cal div{border-radius:10px}
 .set{border-bottom:1px solid var(--line);padding:14px 0}
 .set:last-of-type{border-bottom:0}
 #birthYear{border-radius:12px;background:var(--card);border:0;padding:8px 10px}
@@ -712,23 +700,99 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .ckrow span{font-size:13px;color:var(--soft)}
 .how{margin-top:4px}
 .how summary{min-height:0;padding:12px 0} /* 누르는 자리 44px */
+/* 성장 기록 */
+.growth-title,.growth-value,.heat-period,.muscle-head,#dayDetail h3,#muscleDetail h3,.day-session,.day-motion{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.growth-title{margin:16px 0 0;letter-spacing:-.045em}
+.growth-title small,.muscle-hint,.heat-period{font-size:13px;font-weight:530;color:var(--soft);letter-spacing:0}
+#view[data-r=stats]{font-variant-numeric:tabular-nums}
+#view[data-r=stats] .card:not(.tour):not(#growthGraph){background:var(--surface);border:1px solid var(--line);box-shadow:none}
+#view[data-r=stats] .nums{gap:0;background:var(--surface);border-radius:20px;padding:16px 0;text-align:center}
+#view[data-r=stats] .nums div{background:none;padding:0 2px;border-radius:0}
+#view[data-r=stats] .nums div+div{border-left:1px solid var(--line)}
+#view[data-r=stats] .nums b{font-size:clamp(19px,5.8vw,27px)}
+#growthGraph{background:#171914;color:#fffef8;padding:20px 18px 12px;border-radius:24px}
+#growthGraph h2{font-size:15px;letter-spacing:-.01em;color:#e1e4d8;margin-bottom:4px}
+.growth-value{align-items:center}
+.growth-value strong{font-size:50px;font-weight:740;line-height:1.12;letter-spacing:-.055em}
+.growth-value small{font-size:17px;font-weight:600;margin-left:5px}
+.growth-value span{font-size:13px;color:var(--vial);font-weight:650}
+.growth-line{width:100%;max-height:190px;margin:4px auto 10px}
+.growth-line text{font-size:12px;fill:#bec3b4}
+.growth-empty{padding:24px 0;color:#eaeee1;font-weight:650}
+#growthGraph [role=group]{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #ffffff28;padding-top:8px}
+#growthGraph button,.muscle-head button{font-size:13px;font-weight:650;min-height:44px;padding:0 3px;border-radius:14px;color:#bec3b4}
+#growthGraph button[aria-pressed=true]{color:var(--vial);background:#ffffff0d}
+.check-growth .sub3{padding:0;border:0;margin:0;flex-wrap:wrap}
+.check-growth .gw em{background:var(--ink)}
+.check-growth .gw i{height:5px}
+.check-growth .how{margin-bottom:-8px}
+.check-growth .how[open]{margin-bottom:0}
 /* 월간 운동 리포트 */
 #monthlyReport .note{margin-top:0}
-#monthlyReport table{table-layout:fixed;font-variant-numeric:tabular-nums;margin-top:6px}
-#monthlyReport :is(th,td){padding:9px 1px;white-space:normal}
-#monthlyReport th:first-child{width:32%;font-weight:650}
-#monthlyReport :is(th+th,td){text-align:right}
-#monthlyReport :is(th,td):nth-child(2){padding-right:6px}
-#monthlyReport td:nth-child(3){background:var(--card);padding-right:6px}
-#monthlyReport th:nth-child(3){padding-right:6px;color:var(--ink);font-weight:750}
-#monthlyReport td:last-child{font-size:13px}
+#monthlyReport dl{display:grid;grid-template-columns:1fr 1fr;margin:14px 0 0;border-block:1px solid var(--line)}
+#monthlyReport [data-metric]{padding:12px 0}
+#monthlyReport [data-metric]:nth-child(n+3){border-top:1px solid var(--line)}
+#monthlyReport [data-metric]:nth-child(even){padding-left:10px;border-left:1px solid var(--line)}
+#monthlyReport dt{font-size:13px;font-weight:620}
+#monthlyReport dd{margin:0}
+#monthlyReport dd b{font-size:clamp(24px,7vw,32px);letter-spacing:-.045em;line-height:1.35}
+#monthlyReport dd small{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;color:var(--soft);font-size:12px}
+#monthlyReport dd span{font-weight:690;color:var(--ink)}
+#monthlyReport dd .rise{background:var(--vial);color:#1b210f;padding:0 4px;border-radius:5px}
 #monthlyReport h3{font-size:15px;margin:16px 0 5px}
 #monthlyReport p{font-size:14px;color:var(--soft)}
-#monthlyReport p b{white-space:nowrap;color:var(--blue)}
+#monthlyReport p b{white-space:nowrap;color:var(--ink)}
 #monthlyReport .how{margin-bottom:-10px}
 #monthlyReport .how[open]{margin-bottom:0}
 #monthlyReport p+p{margin-top:8px}
-@media (max-width:359px){#monthlyReport table{font-size:13px}}
+/* 날짜별 운동량 */
+.heat-period{margin:6px 0 12px}
+.heat-period b{color:var(--ink);font-weight:680}
+.heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.heat-grid span{font-size:12px;color:var(--soft)}
+.heat-grid button{padding:0;min-height:40px;border-radius:10px;font-size:13px;font-weight:660}
+[data-heat="0"]{background:var(--card)}
+[data-heat="1"]{background:#e4efb9;color:#182008}
+[data-heat="2"]{background:#b6d755;color:#182008}
+[data-heat="3"]{background:#445d13;color:white}
+[data-heat="unknown"]{background:var(--card);border:1px dashed var(--soft)}
+.heat-grid button[aria-current]{text-decoration:underline;text-underline-offset:3px}
+.heat-grid button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--surface);outline:2px solid var(--ink)}
+.heat-scale{display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:12px;color:var(--soft);font-size:12px}
+.heat-scale i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+#dayDetail,#muscleDetail{margin-top:16px;border-top:1px solid var(--line);padding-top:14px;font-size:14px}
+#dayDetail h3,#muscleDetail h3{font-size:17px;margin-bottom:10px}
+#dayDetail p,#muscleDetail p{color:var(--soft)}
+.day-session{margin:14px 0 5px;font-size:13px;flex-wrap:wrap}
+.day-motion{padding:3px 0}
+.day-motion span:last-child{flex:none;color:var(--ink);font-weight:630}
+/* 근육 지도 */
+.anatomy .contour{stroke:var(--surface);stroke-width:1;fill:none}
+.anatomy .rg{stroke:var(--surface);stroke-width:1}
+.muscle-head{align-items:center;flex-wrap:wrap;margin:-6px 0 6px}
+.muscle-head h2{margin:0}
+.muscle-head [role=group]{display:flex;background:var(--card);border-radius:15px}
+.muscle-head button{color:var(--soft);padding:0 11px}
+.muscle-head button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+#muscleMap .anatomy{background:#191b16;border-radius:18px;margin:14px auto;padding:12px 0;max-height:338px;--surface:#191b16}
+#muscleMap .sil{fill:#565a50}
+#muscleMap .rg{fill:var(--vial);cursor:pointer}
+#muscleMap .lit{stroke:#fff;stroke-width:1.6}
+#muscleMap text{fill:#eff1e7;font-size:14px;font-weight:650}
+.muscle-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.muscle-keys button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;background:var(--card);border-radius:12px;font-size:13px;font-weight:660;padding:4px}
+.muscle-keys small{color:var(--soft);font-size:12px;font-weight:500}
+.muscle-keys button[aria-pressed=true]{color:#141610;background:var(--vial)}
+.muscle-keys button[aria-pressed=true] small{color:#394519}
+#muscleDetail+.muscle-hint{margin-top:12px}
+@media(max-width:359px){
+  #growthGraph{padding-inline:12px}
+  #growthGraph button{font-size:12px;padding-inline:0}
+  .heat-grid{gap:4px}
+  .heat-scale{gap:4px 7px}
+  .muscle-head button{padding-inline:8px}
+  #monthlyReport [data-metric]:nth-child(even){padding-left:6px}
+}
 /* 카드 안의 접힌 줄: 최근 운동의 '더 보기' · 설정의 '기록 관리 · 백업 · 지우기' */
 .fold2{border-top:1px solid var(--line)}
 .fold2 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-size:15px;font-weight:700}
@@ -746,8 +810,6 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .stb h3{font-size:16px;margin-bottom:10px}
 .stb .note{margin-top:0}
 .stb .gw{margin-top:0}
-.stb .bmb{grid-template-columns:minmax(0,1fr);gap:12px} /* 몸 지도 아래에 막대: 나란히 두면 막대 칸이 30px쯤밖에 안 남는다 */
-.stb .bmb .body{max-width:170px;margin:0 auto}
 .set>.btn,.set .acts .btn{flex:none;white-space:nowrap} /* 좁은 화면에서 '되돌리기' · '지우기'가 두 줄로 갈리지 않게 (글 쪽이 줄을 바꾼다) */
 /* 한 번 더 묻는 동안의 긴 글('한 번 더 누르면 초기화')은 폭 350px 아래에서 띄어쓰기에서 줄을 바꾼다(v7.2 재검토): 한 줄로 두면 버튼이 줄을 다 차지해 왼쪽 글이 낱말 가운데서 갈렸다 */
 @media (max-width:349px){.set>.btn[data-sure],.set .acts .btn[data-sure]{flex:0 1 auto;white-space:normal;word-break:keep-all}}

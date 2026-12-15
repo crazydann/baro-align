@@ -374,6 +374,21 @@ const good = () => Object.assign(SC.fresh(), { level: 'hard', cam: true, min: 10
     ok(SC.pick3('', '', eddy) === eddy && SC.pick3('', yuna, eddy) === yuna && SC.pick3(eddy, '', eddy) === '' && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(app) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(app), '두 탭의 고른 목소리: 바꾼 쪽의 값 (건드리지 않은 탭이 다른 탭에서 고른 목소리를 자동으로 되돌리지 않는다)'); }
 }
 
+/* 성장 기록 · 날짜별 운동과 근육 지도 */
+{
+  const d = '2027-01-02', prev = '2026-12-31';
+  const make = (date, level, dur, id = 'bridge') => SC.makeEntry(date, { level, min: 5, steps: [{ id, sets: 2, sec: 30 }] }, [{ d: 0, form: 70, v: 30 }], dur, 0, true);
+  const history = [make(prev, 'normal', 175), make(d, 'normal', 164), make(d, 'easy', 126), make(d, 'hard', 100), make(d, 'normal', 12), make('2027-01-03', 'easy', 307)];
+  history[1].holes.push({ ...history[1].holes[0], d: 2 }, { ...history[1].holes[0], skip: true });
+  const before = JSON.stringify(history), did = e => Gf.ballsFor(e) > 0, log = SC.trainingLog(history, '2027-01-01', d, did);
+  ok(same(Object.keys(log.dates), [d]) && log.dates[d].entries.length === 3 && log.dates[d].seconds === 390, '운동 달력은 하루 여러 회의 운동 시간을 합산하고 앞날·기간 밖·몇 초 만에 넘긴 기록은 제외');
+  ok(log.load.glute === 180 && log.load.ham === 120 && log.load.abs === 60, '근육 지도는 끝낸 동작의 단련 비중만 합산하고 건너뜀과 못 끝냄은 제외');
+  ok(log.byRegion.glute.bridge.count === 2 && log.byRegion.glute.bridge.seconds === 120 && log.byRegion.glute['bridge@hard'].seconds === 60, '기본 동작은 모으고 하드의 한 발 브릿지는 별도 표시');
+  const both = make(d, 'easy', 180, 'hipFlexor');
+  ok(same(SC.trainingLog([both], d, d, did).load, both.load) && before === JSON.stringify(history), '좌우 동작의 시간은 기존 부위별 기록과 같고 화면 계산은 원본을 그대로 둔다');
+  ok(!SC.measuredCamera({ id: 'bridge', v: 0, form: null, d: 0 }) && SC.measuredCamera({ id: 'bridge', v: 0, form: 70, d: 0 }), '인정률 그래프에서 미측정과 실제 0%를 구분');
+}
+
 /* 월간 운동 리포트 */
 {
   const hole = (form, v, id = 'bridge', sec = 40) => ({ id, sets: 1, sec, form, v, d: 0 });

@@ -1557,6 +1557,7 @@
   /* 월간 운동 리포트. 시작일 기준으로 오늘까지와 지난달 같은 날짜까지(짧은 달은 말일까지)를 견준다.
    * 운동한 날의 기준은 기록 탭에서 넘긴다. 예전 기록의 dur 0은 시간을 모르므로 계획 시간으로 채우지 않는다.
    * 카메라를 중간에 끈 뒤 시간대로 끝내도 cam은 켜진 채로 v 0이 남는다. 자세 점수도 인정 시간도 없으면 미측정이다. */
+  const measuredCamera = h => done(h) && isNum(h.v, 0, 36000) && (h.v > 0 || isNum(h.form, 0, 100));
   function monthlyReport(s, today, did = e => e.holes.some(done)) {
     if (s.demo) return null;
     const first = today.slice(0, 8) + '01', last = shift(first, -1);
@@ -1575,7 +1576,7 @@
           if (!done(h)) continue;
           completed.push(h);
           const scored = isNum(h.form, 0, 100);
-          if (e.cam && isNum(h.v, 0, 36000) && (h.v > 0 || scored)) camera.push(h);
+          if (e.cam && measuredCamera(h)) camera.push(h);
           if (!scored || EX[h.id].retired) continue;
           const key = moveKey(h.id, e.lv);
           if (!moves.has(key)) moves.set(key, { id: h.id, lv: lvKey(e.lv), scores: [] });
@@ -1606,7 +1607,30 @@
     return { current: now.metrics, previous: prev.metrics, comparable, improved: improved.slice(0, 2),
       focus: region ? { region, move: weak } : null };
   }
-  Object.assign(SC, { monthlyReport });
+  // 날짜별 운동과 근육 지도를 같은 운동 기준으로 묶는다. 달력은 실제 시간, 부위는 기존 loadOf의 기여도별 환산 시간이다.
+  function trainingLog(history, from, to, did) {
+    const dates = {}, load = {}, byRegion = {};
+    for (const e of history) {
+      if (e.date < from || e.date > to || !did(e)) continue;
+      const day = dates[e.date] || (dates[e.date] = { entries: [], seconds: 0 });
+      day.entries.push(e);
+      if (e.dur > 0) day.seconds += e.dur;
+      for (const h of e.holes) {
+        if (!done(h)) continue;
+        const key = moveKey(h.id, e.lv);
+        for (const [r, sec] of Object.entries(loadOf([h]))) {
+          if (!sec) continue;
+          load[r] = (load[r] || 0) + sec;
+          const moves = byRegion[r] || (byRegion[r] = {});
+          const m = moves[key] || (moves[key] = { id: h.id, lv: lvKey(e.lv), count: 0, seconds: 0 });
+          m.count++;
+          m.seconds += sec;
+        }
+      }
+    }
+    return { dates, load, byRegion };
+  }
+  Object.assign(SC, { monthlyReport, trainingLog, measuredCamera });
 
   /* ---------- 백업 알림 (v7.2) ----------
    * 기록은 이 기기에만 있다. 마지막으로 백업을 내보낸 때(S.bk)를 적어 두고, 오래됐으면 결과 화면에 조용한 한 줄로 알린다(어디에 보여 줄지는 app.js):
