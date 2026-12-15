@@ -1,0 +1,187 @@
+// 선택적 이용 통계 검사 — node tests/portfolio.test.js. 실제 네트워크와 계정을 쓰지 않는다.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), vm = require('node:vm');
+const modulePath = require.resolve('../vendor/account/portfolio.js');
+const portfolio = require(modulePath);
+const uid = 'demoSharedMember01';
+const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1';
+const project = { projectKey: 'only-this-app', region: 'US' };
+const open = 'service_opened', complete = 'workout_completed';
+
+function fixture(settings = project, location = {}, storage = new Map()) {
+  const calls = [], auth = { current: uid };
+  const env = {
+    location: { origin: 'https://crazydann.github.io', pathname: '/baro-align/', hash: '#invite=private', ...location },
+    navigator: { onLine: true },
+    matchMedia: () => ({ matches: false }),
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key)
+    },
+    fetch: async (url, request) => {
+      calls.push({ url, ...request, body: JSON.parse(request.body) });
+      return { ok: true };
+    }
+  };
+  const member = () => auth.current;
+  return { client: portfolio.create(settings, member, env), member, auth, storage, env, calls };
+}
+
+async function check() {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(modulePath, 'utf8'), { window });
+  assert.equal(window.BaroPortfolio.create().configured, false);
+  assert.equal(await portfolio.userId(uid), expected);
+  assert.notEqual(await portfolio.userId(uid.toLowerCase()), expected);
+  for (const invalid of ['private@example.test', null, '', ' ' + uid, uid + '\n', 'x'.repeat(129), [uid]]) {
+    await assert.rejects(portfolio.userId(invalid));
+  }
+  console.log('ok   브라우저와 Node 모듈 지원 · 공통 UID의 대소문자 보존과 SHA-256 예시 일치');
+
+  for (const f of [fixture({}), fixture({ projectKey: '', region: 'EU' }), fixture({ ...project, projectKey: ' ' }),
+    fixture({ ...project, projectKey: 'AIzaFirebaseKey' }), fixture({ ...project, region: 'unknown' }),
+    fixture({ ...project, region: 'constructor' }), fixture(project, { origin: 'http://localhost' }),
+    fixture(project, { pathname: '/golfer_maker/' }), fixture(project, { pathname: '/baro-align/tests/' })]) {
+    let reads = 0;
+    f.env.localStorage.getItem = () => { reads++; return 'yes'; };
+    assert.equal(f.client.configured, false);
+    assert.equal(f.client.isEnabled(), false);
+    assert.equal(f.client.setConsent(true), false);
+    assert.equal(await f.client.record(open), false);
+    assert.equal(reads + f.storage.size + f.calls.length, 0);
+  }
+  console.log('ok   미설정 키, Firebase 키, 잘못된 리전, 개발 환경과 다른 서비스에서는 저장소 조회나 전송 없음');
+
+  {
+    const { auth, client, storage, calls } = fixture();
+    storage.set('gm-usage-v1-' + uid, 'yes');
+    assert.equal(client.configured, true);
+    for (auth.current of [null, undefined, 'private@example.test', { uid }]) {
+      assert.equal(client.setConsent(true), false);
+      assert.equal(await client.record(open), false);
+    }
+    auth.current = uid;
+    for (const value of ['yes', 1, 'true', 'false', {}, null]) assert.equal(client.setConsent(value), false);
+    assert.equal(client.isEnabled(), false);
+    assert.equal(await client.record(complete), false);
+    assert.equal(client.setConsent(true), true);
+    assert.equal(client.isEnabled(), true);
+    assert.equal(fixture(project, {}, storage).client.isEnabled(), true);
+    assert.equal(fixture({ ...project, region: 'EU' }, {}, storage).client.isEnabled(), false);
+    assert.equal(fixture({ ...project, projectKey: 'another-app' }, {}, storage).client.isEnabled(), false);
+    assert.equal(fixture().client.isEnabled(), false);
+    auth.current = 'anotherMember';
+    assert.equal(client.isEnabled(), false);
+    assert.equal(await client.record(complete), false);
+    assert.equal(client.setConsent(true), true);
+    assert.equal(client.setConsent(false), true);
+    auth.current = uid;
+    assert.equal(client.isEnabled(), true);
+    assert.deepEqual(calls, []);
+    assert.equal(client.setConsent(false), true);
+    assert.deepEqual([...storage], [['gm-usage-v1-' + uid, 'yes']]);
+  }
+  console.log('ok   회원별 · 기기별 명시적 동의만 적용 · 다른 앱의 동의와 분리 · 소급 전송 없음');
+
+  {
+    const { client, env, calls } = fixture(project, { pathname: '/baro-align/index.html' });
+    client.setConsent(true);
+    const start = Date.now();
+    assert.deepEqual(await Promise.all([client.record(open), client.record(open)]), [true, false]);
+    client.setConsent(true);
+    assert.equal(await client.record(open), false);
+    for (const name of ['unknown', 'golfer_created', 'constructor', [complete]]) assert.equal(await client.record(name), false);
+    env.navigator.standalone = true;
+    assert.equal(await client.record(complete, { email: 'member@example.test', hash: env.location.hash, form: 80 }), true);
+    env.navigator.standalone = false;
+    env.matchMedia = query => ({ matches: query === '(display-mode: standalone)' });
+    assert.equal(await client.record(complete), true);
+    assert.equal(calls.length, 3);
+    const ids = new Set();
+    for (const [i, call] of calls.entries()) {
+      assert.equal(call.url, 'https://api2.amplitude.com/2/httpapi');
+      assert.equal(call.method, 'POST');
+      assert.equal(call.credentials, 'omit');
+      assert.equal(call.referrerPolicy, 'no-referrer');
+      assert.equal(call.redirect, 'error');
+      assert.deepEqual(call.headers, { 'Content-Type': 'application/json' });
+      const { time, insert_id } = call.body.events[0];
+      assert(Number.isSafeInteger(time) && time >= start && time <= Date.now());
+      assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+      ids.add(insert_id);
+      assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
+        user_id: expected, event_type: i ? complete : open, time, insert_id,
+        event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser' }
+      }] });
+    }
+    assert.equal(ids.size, calls.length);
+    assert.doesNotMatch(JSON.stringify(calls), /demoSharedMember01|member@|invite|device_id|form|github\.io/);
+  }
+  console.log('ok   앱 시작 한 번 · 운동 완료별 고유 UUID · 지정한 Amplitude 프로젝트 한 곳에 공통 필드만 전송');
+
+  {
+    const { client, auth, env, calls, storage } = fixture();
+    client.setConsent(true);
+    const pending = client.record(complete);
+    client.setConsent(false);
+    client.setConsent(true);
+    assert.equal(await pending, false);
+    const signedOut = client.record(complete);
+    client.reset();
+    assert.equal(await signedOut, false);
+    const switched = client.record(complete);
+    auth.current = 'anotherMember';
+    client.setConsent(true);
+    assert.equal(await switched, false);
+    const otherTab = fixture(project, {}, storage);
+    auth.current = uid;
+    const revoked = client.record(complete);
+    otherTab.client.setConsent(false);
+    assert.equal(await revoked, false);
+    client.setConsent(true);
+    const disconnected = client.record(complete);
+    env.navigator.onLine = false;
+    assert.equal(await disconnected, false);
+    assert.equal(await client.record(complete), false);
+    assert.deepEqual(calls, []);
+    env.navigator.onLine = true;
+    let aborted = false;
+    env.fetch = async (_, request) => {
+      client.setConsent(false);
+      aborted = request.signal.aborted;
+      return { ok: true };
+    };
+    assert.equal(await client.record(complete), false);
+    assert.equal(aborted, true);
+  }
+  console.log('ok   해시 계산 중 동의 철회 · 로그아웃 · 계정 전환 · 다른 탭의 철회 · 오프라인 감지 · 전송 중 취소');
+
+  {
+    const { client, calls, env, storage } = fixture({ ...project, region: 'EU' });
+    const fail = () => { throw Error('unavailable'); };
+    const offline = portfolio.create(project, fail, env);
+    assert.equal(offline.isEnabled(), false);
+    assert.equal(await offline.record(complete), false);
+    client.setConsent(true);
+    assert.equal(await client.record(complete), true);
+    assert.equal(calls[0].url, 'https://api.eu.amplitude.com/2/httpapi');
+    env.fetch = fail;
+    assert.equal(await client.record(complete), false);
+    env.fetch = async () => ({ ok: false });
+    assert.equal(await client.record(complete), false);
+    env.localStorage.removeItem = fail;
+    assert.equal(client.setConsent(false), false);
+    assert.equal(client.isEnabled(), false);
+    assert.equal(await client.record(complete), false);
+    env.localStorage.getItem = env.localStorage.setItem = fail;
+    assert.equal(client.setConsent(true), false);
+    assert.equal(client.isEnabled(), false);
+    assert.equal(await client.record(open), false);
+    assert.equal(calls.length, 1);
+    assert.equal(storage.size, 1);
+  }
+  console.log('ok   EU 전송 경로 · 저장소와 통신 오류 시 중단 · 재전송 대기열을 저장하지 않음');
+}
+check().catch(error => { console.error(error); process.exitCode = 1; });
