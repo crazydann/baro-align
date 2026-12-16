@@ -129,6 +129,10 @@
       }
     },
     "vendor/account/account.js": {
+      "id:baroEngagement": {
+        "count": 1,
+        "exclude": "화면 실험·가이드·설문 동의와 철회 자체는 추적하지 않음"
+      },
       "id:baroReplay": {
         "count": 1,
         "exclude": "리플레이 동의 선택은 추적하지 않음"

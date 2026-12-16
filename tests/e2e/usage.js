@@ -46,15 +46,45 @@ async function verify(browser) {
   // 홈의 시간 선택과 시트의 재렌더를 운동 시작이나 완료로 집계하지 않는다.
   await page.goto(base);
   await tap('#view [data-min="5"]');
+  await page.setViewportSize({ width: 320, height: 568 });
   await tap('#settingsLink');
   await tap('#accountOpen');
   await page.locator('#baroForm').waitFor();
+  const engagement = page.getByRole('checkbox', { name: '화면 실험·가이드·설문' });
+  assert(await page.locator('#sheetBody').evaluate(el => el.scrollWidth <= el.clientWidth));
   assert.equal(events.length, 0);
   assert(await page.locator('#baroReplay').isDisabled());
+  assert(await engagement.isDisabled());
+  assert(!await engagement.isChecked());
+
+  // 오프라인에서도 세 항목을 따로 선택하고 철회할 수 있다. 통계 재동의는 이전 선택을 복구하지 않는다.
+  await ctx.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await tap('#baroUsage');
+  assert(await engagement.isEnabled());
+  assert(!await engagement.isChecked());
+  await engagement.tap();
+  assert(await engagement.isChecked());
+  assert(!await page.locator('#baroReplay').isChecked());
+  await tap('#baroReplay');
+  assert(await engagement.isChecked());
+  await engagement.tap();
+  assert(!await engagement.isChecked());
+  assert(await page.locator('#baroReplay').isChecked());
+  await engagement.tap();
+  await tap('#baroUsage');
+  assert(await engagement.isDisabled());
+  assert(!await engagement.isChecked());
+  assert(await page.locator('#baroReplay').isDisabled());
+  assert.equal(events.length, 0);
+  await ctx.setOffline(false);
+  await page.waitForFunction(() => navigator.onLine);
   await tap('#baroUsage');
   assert(await page.locator('#baroUsage').isChecked());
   assert(!await page.locator('#baroReplay').isChecked());
+  assert(!await engagement.isChecked());
   await tap('#sheetBody [data-close]');
+  await page.setViewportSize({ width: 390, height: 844 });
   await tap('#tabs [data-r="home"]');
   await page.locator('#view [data-start]').waitFor();
   await page.reload();
