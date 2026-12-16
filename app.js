@@ -6,9 +6,9 @@ const $ = s => document.querySelector(s);
 let KEY = 'baro.v1';
 const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v8.9): 설정 맨 아래 맺음말에 '바로 v8.9 (37)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+// 지금 어느 판인지(v8.10): 설정 맨 아래 맺음말에 '바로 v8.10 (38)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.9', sw: 37 };
+const VER = { name: 'v8.10', sw: 38 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -145,8 +145,6 @@ function save() {
 // 예시 기록에서 내 기록으로: 설정·캐릭터·투어는 이어 간다 (운동 시작, '예시 기록 끄기', 첫 주간 체크가 모두 같은 목록)
 const keepPrefs = () => SC.prefsOf(S);
 function realStart() { if (S.demo) S = Object.assign(fresh(), keepPrefs()); }
-// 바로 투어(골프 게임)와 상태 공유
-Golf.attach({ state: () => S, save: () => save(), sound: () => S.sound, refresh: () => { tourClosed(); if (!P) route(); }, toWorkout: () => { if (location.hash !== '#home') location.hash = '#home'; else route(); window.scrollTo(0, 0); } });
 let recCache = null;
 // 목표 비중: 출생 연도로 나이에 맞춘 추천 비중 (모르면 기본 비중)
 const target = () => SC.targetFor(S.profile.birth, new Date().getFullYear());
@@ -999,9 +997,16 @@ async function sendFile(name, text, type) {
 //   적어 둔 때는 뒤로 가지 않는다(v7.4): 답이 없던 먼저 공유가 나중에 한 내보내기보다 늦게 끝나면 먼저 누른 때로 되돌아갔다. 파일에 적는 값은 저마다 누른 때 그대로
 async function exportBackup() {
   if (S.demo) return 'none';
+  if (sending && Date.now() - sending < SEND_HOLD) return 'cancel'; // 진행 중에 다시 누른 탭은 취소로 집계하지 않는다.
   const now = Date.now(), how = await sendFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S, bk: now } }), 'application/json');
   if (how === 'shared' || how === 'saved') { S.bk = Math.max(SC.bkAt(S, Date.now()), now); save(); }
+  backupResult(how);
   return how;
+}
+function backupResult(how) {
+  if (how === 'cancel') void usage.record('backup_cancelled');
+  else if (how === 'fail') void usage.record('backup_failed');
+  else void usage.record('backup_finished');
 }
 const SENT = { shared: '내보냈어요', saved: '내보냈어요', fail: '이 화면에선 저장할 수 없어요', none: '아직 내 기록이 없어요' }; // 버튼에 적는 결과 ('cancel'은 그대로 둔다)
 
@@ -1751,6 +1756,7 @@ function route() {
   try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
   v.innerHTML = html;
   if (v.dataset.r !== r) { // 탭을 바꿀 때만 부드럽게 올라오며 나타남 (같은 화면을 다시 그릴 땐 그대로)
+    reportSeen = recoverySeen = false;
     v.dataset.r = r; v.classList.add('enter'); clearTimeout(v._t); v._t = setTimeout(() => v.classList.remove('enter'), 700);
     if (window.scrollY) window.scrollTo(0, 0);
     const inSettings = r === 'settings';
@@ -1763,7 +1769,28 @@ function route() {
   }
   if ($('#exerciseQuery')) $('#exerciseQuery').value = libraryQuery;
   renderTop(); syncInert(); figScan(); heroPaint();
+  // 같은 탭을 다시 그려도 화면에 실제 들어온 첫 카드만 집계한다. 기록 내용은 읽지 않는다.
+  if (views) {
+    views.disconnect();
+    const card = r === 'stats' ? $('#growthGraph') : $('#view [data-interrupted]');
+    if (card) views.observe(card);
+  }
 }
+let reportSeen = false, recoverySeen = false;
+function recoveryViewed() {
+  if (recoverySeen) return;
+  recoverySeen = true;
+  void usage.record('workout_recovery_viewed');
+}
+const views = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected || document.hidden || target.closest('[inert]')) continue;
+    if (target.id === 'growthGraph' && !reportSeen) {
+      reportSeen = true;
+      void usage.record('progress_report_viewed');
+    } else if (target.hasAttribute('data-interrupted')) recoveryViewed();
+  }
+}) : null;
 // 운동 화면 · 투어 · 시트가 화면을 덮는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 한다 (키보드로 밑의 '시작'이 다시 눌리던 문제 · 시트 밑의 화면을 탭 키가 돌던 문제)
 function syncInert() { const a = $('.app'); if (a) a.inert = !$('#play').hidden || tourOpen() || !$('#sheet').hidden; }
 // 투어 열기: 오류가 나도 닫을 수 없는 빈 화면이 남지 않게 하고, 화면 읽기·키보드 초점을 투어로 옮긴다
@@ -1779,6 +1806,7 @@ function openTour() {
   }
   g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', '바로 투어');
   syncInert();
+  void usage.record('baro_tour_entered');
   const f = g.querySelector('button'); if (f) try { f.focus({ preventScroll: true }); } catch (e) {}
 }
 // 투어가 닫혔다(Golf의 refresh): 밑의 앱을 다시 쓸 수 있게 하고 초점을 투어 카드로 돌려준다. 그 사이 다른 탭이 저장한 것이 있으면 받아들인다
@@ -1867,6 +1895,8 @@ function startSession(r, draft) {
   if (P.camMode && (!draft || draft.camOn)) camStart();
   wake(true);
   retick();
+  if (draft) void usage.record('workout_resumed');
+  else void usage.record('workout_started');
 }
 // 1초 눈금을 지금부터 다시 센다 (운동을 시작할 때, 그리고 카메라가 시작 자세를 알아본 순간: 그때부터 '삼, 이, 일'이 꼭 1초씩 간다)
 function retick() { clearInterval(timer); timer = setInterval(tick, 1000); tickAt = performance.now(); }
@@ -2200,6 +2230,10 @@ function rateResult(d, skip, auto) {
 function rate(d, skip, auto) {
   if (!P || P.phase !== 'rate') return;
   P.res.push(rateResult(d, skip, auto));
+  if (!skip) {
+    if (auto) void usage.record('workout_feedback_advanced');
+    else void usage.record('workout_feedback_resolved');
+  }
   P.cres = null; clearAuto();
   if (P.i + 1 >= P.r.steps.length) return finish();
   saveDraft();
@@ -2241,18 +2275,32 @@ async function recoverDraft(action) {
       (action && +(action.continueWorkout || action.endWorkout) !== S.draft.t0)) {
     dropPlay(); route(); return;
   }
-  if (action && action.continueWorkout && SC.canResume(S.draft)) return startSession(S.draft.r, S.draft);
+  if (action && action.continueWorkout && SC.canResume(S.draft)) {
+    startSession(S.draft.r, S.draft);
+    recoveryResolved();
+    return;
+  }
   const e = SC.draftEntry(S.draft), n = S.draft.res.length;
   myT0 = S.draft.t0;
   delete S.draft;
-  if (!SC.recorded(S.history, myT0)) {
+  const freshEntry = !SC.recorded(S.history, myT0);
+  if (freshEntry) {
     e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
     addEntry(S.history, e);
     notice = `지난 운동을 ${n}번째 동작까지 기록했어요`;
   }
-  save(); recCache = null; dropPlay();
+  const saved = save(); recCache = null; dropPlay();
+  // 앱 재실행 시 자동 처리되는 예전 임시 저장본은 사용자 선택으로 간주하지 않는다.
+  if (action && freshEntry && saveOutcome(saved, e)) recoveryResolved();
   if (action && !$('#sheet').hidden) closeSheet();
   else if (!P && !tourOpen()) route();
+}
+function recoveryResolved() { void usage.record('workout_recovery_resolved'); }
+function saveOutcome(saved, entry) {
+  if (!saved) void usage.record('workout_save_failed');
+  else if (entry.partial || entry.cut) void usage.record('workout_partial_saved');
+  else Account.completed();
+  return saved;
 }
 function progChanges(e, before) {
   const changes = [];
@@ -2277,12 +2325,13 @@ function finish() {
   delete S.draft;
   addEntry(S.history, e); const saved = save(); dropPlay();
   if (saved) askPersist();
-  if (saved) Account.completed();
+  saveOutcome(saved, e);
   const unanswered = e.holes.flatMap((h, i) => h.pending ? [i] : []);
   P.phase = 'done'; P.result = { e, f: formOf(e), before, changes, unanswered, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
+  if (!document.hidden && !$('#play').hidden && $('#play .res')) void usage.record('workout_result_viewed');
 }
 // 바로 투어 보상: 공·코인·오른 능력치
 const STAT_NAME = { dist: '비거리', acc: '정확도', stab: '안정감' };
@@ -2300,7 +2349,7 @@ function savePartial() {
   e.started = P.t0;
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   delete S.draft;
-  addEntry(S.history, e); save();
+  addEntry(S.history, e); saveOutcome(save(), e);
 }
 // 직접 저장하기 전까지 기록은 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
 function askPersist() {
@@ -2335,7 +2384,13 @@ function introRedo(pre = '') {
   if (pre || t) say(pre && t ? pre + '. ' + t : pre || t);
 }
 // 일시정지 · 계속 (버튼 · 스페이스). 멈추면 하던 말도 멈춘다: 멈춰 있는 동안에는 아무것도 말하지 않고, 이어 가면 세트 시계가 섰던 자리에서 세기도 이어진다
-function togglePause() { P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); unstall(); if (P.paused) { introMark(); Voice.stop(); if (P.cue) P.cue.heard = null; } else { resync(); introRedo(); } updPlay(); }
+function togglePause() {
+  P.paused = !P.paused; P.autoPaused = false; P.resume = 0; resetSeen(); unstall();
+  if (P.paused) { introMark(); Voice.stop(); if (P.cue) P.cue.heard = null; }
+  else { resync(); introRedo(); }
+  updPlay();
+  void usage.record('workout_pause_changed');
+}
 // 운동 중에 그림을 눌렀다: 일시정지 버튼을 누른 것처럼 멈추고, 단계별 보기를 운동 화면 위에 연다.
 // 닫으면 3초를 세고 운동이 이어진다(closeSheet). 누르기 전에 이미 직접 멈춰 둔 운동이면 닫아도 멈춘 채다. 카메라는 그대로 켜 둔다(멈춘 동안에는 인정이 쌓이지 않는다)
 function playLearn() {
@@ -2352,6 +2407,7 @@ function playLearn() {
     ${lrnView(h.id, P.lv, P.side)}
     <div class="go2 stick"><button class="btn big" data-close>${P.viewHold ? '이어서 하기' : '운동으로 돌아가기'}</button></div>`);
   $('#play').inert = true; // 보는 동안 밑의 운동 화면은 누를 수도 초점을 줄 수도 없게
+  guideViewed();
   const b = $('#sheetBody .close'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
 }
 
@@ -2439,6 +2495,7 @@ function restBreath(elapsed) {
 function extendRest() {
   if (!P || P.phase !== 'rest') return;
   P.left += 10; P.total += 10;
+  void usage.record('workout_rest_extended');
   updTimer(); announce(`휴식 10초 추가 · ${P.left}초 남았어요`);
 }
 // 남은 시간 원. 카메라가 이끄는 반복 세트는 시간이 아니라 인정된 횟수/목표를 보여 주고(큰 숫자와 같은 값), 원은 남은 횟수만큼 남는다
@@ -2839,6 +2896,7 @@ function rateAfter(t) {
   r.changes = progChanges(e, r.before);
   r.seen = recCache = null;
   r.saved = save();
+  if (r.saved) void usage.record('workout_feedback_updated');
   for (const b of t.parentElement.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === t));
   status.textContent = r.saved ? `${xName(e.holes[i].id, e.lv)} · ${t.textContent} 저장했어요` : '저장 공간을 확인해 주세요. 체감을 저장하지 못했어요.';
   const adj = SC.adjustText(seenAdj().map(([id, a, b]) => [xName(id, e.lv), a, b]));
@@ -2939,6 +2997,18 @@ function sure(t, ask) {
   setTimeout(() => { if (t.dataset.sure === k) { delete t.dataset.sure; t.textContent = t.dataset.was; } }, SURE.MAX);
   return false;
 }
+// 성공한 조작의 종류만 보낸다. 설정값, 선택한 동작, 검색어, 체감과 기록은 넘기지 않는다.
+function routineChanged(before, after) {
+  if (before !== after) void usage.record('routine_selection_changed');
+}
+function suggestionResolved() { void usage.record('routine_suggestion_resolved'); }
+function discoveryUsed() { void usage.record('library_discovery_used'); }
+function guideViewed() {
+  if (!document.hidden && !$('#sheet').hidden && $('#sheetBody .lrn')) void usage.record('demo_guide_viewed');
+}
+function guideUsed() { void usage.record('demo_control_used'); }
+function navigated() { void usage.record('workout_navigation_applied'); }
+function caddieChanged() { void usage.record('baro_tour_caddie_changed'); }
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
@@ -2952,16 +3022,24 @@ document.addEventListener('click', async e => {
     else location.replace('#home'); // 설정 주소로 바로 들어왔을 때는 앱 밖으로 나가지 않는다.
     return;
   }
-  if (d.min) { S.min = +d.min; save(); keepFocus(t, route); return; }
+  if (d.min) {
+    const before = S.min;
+    S.min = +d.min; save(); routineChanged(before, S.min);
+    keepFocus(t, route); return;
+  }
   if (d.lv) { // 난이도 바꾸기: 홈은 다시 그리고, 시트 안에서는 보던 시트(운동 안내 또는 루틴, 보던 위치 그대로)를 다시 그림
-    S.level = okLevel(d.lv); save(); announce(`${LEVELS[S.level].name} · ${lvDesc(S.level)}`);
+    const before = S.level;
+    S.level = okLevel(d.lv); save(); routineChanged(before, S.level);
+    announce(`${LEVELS[S.level].name} · ${lvDesc(S.level)}`);
     keepFocus(t, () => { if ($('#sheet').hidden) route(); else if (d.ex) exSheet(d.ex, d.back); else { routineTop = $('#sheetBody').scrollTop; routineSheet(true); } });
     return;
   }
   if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); figRefresh(); return; } // 안내 캐릭터도 바로 바뀐다 (펼쳐 둔 도감)
   if (d.mode) { // 동작 구성 바꾸기: 추천을 새로 짠다(홈으로 가면 바로 그 구성). 직접 골랐으니 '단순으로 바뀌었어요' 알림도 거둔다
     if (SC.backToSimple(S, d.mode)) SC.keepUp(S, today()); // 하드에서 일반 → 단순으로 직접 돌아왔다: '일반 구성으로 넓혀 볼까요?'는 4주 동안 묻지 않는다 (v7.2. 이지 · 보통의 난이도 알림은 막지 않는다)
+    const before = S.mode;
     S.mode = okMode(d.mode); delete S.tip; save(); recCache = null; pickRadio(t);
+    routineChanged(before, S.mode);
     const el = $('#modeD'); if (el) el.textContent = MODES[S.mode].desc;
     if (libOpen) libFill(); // 펼쳐 둔 도감의 순서와 '기본' 표시
     announce(`${MODES[S.mode].name} · ${MODES[S.mode].desc}`); return;
@@ -2971,41 +3049,43 @@ document.addEventListener('click', async e => {
     const pv = t.closest('.lrn')?.querySelector('.pv');
     if (pv) pv.scrollIntoView({ block: 'nearest' });
   }
-  if (d.lstep) { lrnPick(t); return; }
+  if (d.lstep) { lrnPick(t); guideUsed(); return; }
   if ('freeze' in d) {
     const L = t.closest('.lrn');
     if (L.dataset.step) lrnSet(L, null);
     else if (L.dataset.frozen) { delete L.dataset.frozen; t.textContent = '정지'; }
     else { L.dataset.frozen = '1'; t.textContent = '재생'; }
-    animKick(); return;
+    animKick(); guideUsed(); return;
   }
   if ('compare' in d || 'example' in d) {
     const L = t.closest('.lrn');
     compareMode(L, 'example' in d || !L.classList.contains('comparing'), +d.example || 0);
     // 비교를 켜면 그림 아래에 실수 설명이 생긴다. 작은 화면에서도 두 그림과 조작 버튼을 함께 볼 수 있게 한다.
     if ('compare' in d) L.querySelector('.pv').scrollIntoView({ block: 'start' });
+    guideUsed();
     return;
   }
   if ('muscles' in d) {
     highlightMuscles = !highlightMuscles;
     t.setAttribute('aria-pressed', highlightMuscles);
     t.closest('.lrn').querySelector('.muscle-label').hidden = !highlightMuscles;
-    animKick(); return;
+    animKick(); guideUsed(); return;
   }
   if ('lslow' in d) { // 천천히: 절반 속도. 다음에 여는 익히기 화면에도 그대로 (줄 어디를 눌러도 바뀐다)
     lrnSlow = !lrnSlow; t.setAttribute('aria-checked', lrnSlow);
     const L = t.closest('.lrn'); if (L) { if (lrnSlow) L.dataset.slow = 1; else delete L.dataset.slow; }
+    guideUsed();
     return;
   }
   if (d.learn) { // 새 동작 미리 익히기: 홈이나 루틴에서 들어올 때는 어디서 왔는지(루틴이면 보던 위치도) 기억하고 천천히 보여 준다. 넘길 때 키보드 초점은 다음(마지막에서는 시작) 버튼에
     if (d.from) { learnFrom = d.from; if (d.from === 'routine') routineTop = $('#sheetBody').scrollTop; lrnSlow = true; }
     const had = document.activeElement === t;
-    learnSheet(+d.learn);
+    learnSheet(+d.learn); guideViewed();
     if (had) { const b = $('#sheetBody .go2 .btn.big'); if (b) b.focus({ preventScroll: true }); }
     return;
   }
   if ('uncaddie' in d && S.golf) {
-    delete S.golf.caddie; save();
+    delete S.golf.caddie; save(); caddieChanged();
     if ($('#sheet').hidden) route();
     else { routineTop = 0; routineSheet(true); }
     announce('캐디 추천을 취소했어요. 원래 루틴으로 돌아왔어요.'); return;
@@ -3015,10 +3095,12 @@ document.addEventListener('click', async e => {
     if (!await takeWorkout()) return;
     if (S.draft) { // 새 루틴이 아직 선택하지 않은 임시 기록을 덮지 않도록 한다
       dropPlay();
-      if (SC.canResume(S.draft)) openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
+      if (SC.canResume(S.draft)) {
+        openSheet(`<button class="close" data-close aria-label="닫기">닫기</button>
         <h2>중단한 운동이 있어요</h2>${interruptedCard(S.draft)}
         <p class="note">새로 시작하려면 먼저 지난 운동을 여기까지 기록해 주세요.</p>`);
-      else await recoverDraft();
+        recoveryViewed();
+      } else await recoverDraft();
       return;
     }
     if ('planstart' in d) S.min = S.plan.min;
@@ -3026,17 +3108,22 @@ document.addEventListener('click', async e => {
     if (S.golf && S.golf.caddie && r.steps.some(h => h.id === S.golf.caddie)) { delete S.golf.caddie; save(); }
     startSession(r); return;
   }
-  if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); return; }
+  if (d.ex) { if (d.back) routineTop = $('#sheetBody').scrollTop; exSheet(d.ex, d.back); guideViewed(); return; }
   if (d.camCheck) { cameraCheck(d.camCheck); return; }
   if (d.checkBack === 'camQuick') { closeSheet(); return; }
   if (d.checkBack === 'camSheet') { routineSheet(true); $('#camSheetCheck')?.focus({ preventScroll: true }); return; }
-  if ('routine' in d) { routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : ''); return; }
-  if (d.goal) { exerciseGoal = d.goal; pickRadio(t); refreshExercises(); return; }
-  if (t.id === 'savedOnly') { savedOnly = !savedOnly; t.setAttribute('aria-pressed', savedOnly); refreshExercises(); return; }
+  if ('routine' in d) {
+    routineSheet(t.classList.contains('back'), document.activeElement === t ? d.routine : '');
+    if (!document.hidden && $('#sheetBody .rtitle')) void usage.record('routine_previewed');
+    return;
+  }
+  if (d.goal) { exerciseGoal = d.goal; pickRadio(t); refreshExercises(); discoveryUsed(); return; }
+  if (t.id === 'savedOnly') { savedOnly = !savedOnly; t.setAttribute('aria-pressed', savedOnly); refreshExercises(); discoveryUsed(); return; }
   if (d.favorite && LIB.includes(d.favorite)) {
     const ids = new Set(S.favorites), on = !ids.has(d.favorite);
     if (on) ids.add(d.favorite); else ids.delete(d.favorite);
     S.favorites = [...ids]; save();
+    void usage.record('library_favorite_changed');
     if (savedOnly) {
       const index = [...document.querySelectorAll('[data-favorite]')].indexOf(t);
       refreshExercises();
@@ -3046,7 +3133,7 @@ document.addEventListener('click', async e => {
     announce(EX[d.favorite].name + (on ? ' 즐겨찾기에 추가했어요' : ' 즐겨찾기에서 뺐어요'));
     return;
   }
-  if (d.libf) { libF = d.libf; keepFocus(t, libFill); return; }
+  if (d.libf) { libF = d.libf; keepFocus(t, libFill); discoveryUsed(); return; }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
@@ -3075,12 +3162,12 @@ document.addEventListener('click', async e => {
     case 'tipFull': S.mode = 'full'; delete S.tip; save(); recCache = null; announce(`${MODES.full.name} · ${MODES.full.desc}`); route(); break; // 알림에서 바로 예전 구성으로
     case 'upYes': { // 쉬워졌어요 → 올리기: 난이도(또는 동작 구성)를 바꾸고 그 동작들의 시간 조절을 처음으로. 초점은 바뀐 난이도 칸으로
       const o = SC.levelUp(S, today()); if (!o) { route(); break; }
-      SC.takeUp(S, o, today()); save(); recCache = null;
+      SC.takeUp(S, o, today()); save(); recCache = null; suggestionResolved();
       announce(o.kind === 'level' ? `${LEVELS[S.level].name} · ${lvDesc(S.level)}` : `${MODES[S.mode].name} · ${MODES[S.mode].desc}`); route();
       const b = $('#view .seg.lv .on'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
       break;
     }
-    case 'upNo': SC.keepUp(S, today()); save(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
+    case 'upNo': SC.keepUp(S, today()); save(); suggestionResolved(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
     case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
@@ -3089,14 +3176,14 @@ document.addEventListener('click', async e => {
       S.checks.push({ date: today(), ...draftCheck }); draftCheck = null; save(); closeSheet(); break;
     }
     case 'quit':
-      if (P.quit) { savePartial(); exitPlay(); }
+      if (P.quit) { void usage.record('workout_exit_selected'); savePartial(); exitPlay(); }
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': togglePause(); break;
     case 'restMore': extendRest(); break;
     case 'figBtn': case 'figBtn2': playLearn(); break;
-    case 'skip': if (P.phase === 'work') P.vdone += setCred(); P.phase = 'rate'; P.cres = null; rate(2, true); break; // 하던 세트에서 인정된 것까지 더해 둔다 (rate가 건너뛴 운동의 기록에 남긴다)
-    case 'next': case 'bigGo': tickPart(); P.left = 0; advance(true); retick(); break; // 누른 때부터 1초씩: 세트의 첫 1초가 짧아지지 않고, 세트 시계와 남은 시간이 나란히 간다
+    case 'skip': if (P.phase === 'work') P.vdone += setCred(); P.phase = 'rate'; P.cres = null; navigated(); rate(2, true); break; // 하던 세트에서 인정된 것까지 더해 둔다 (rate가 건너뛴 운동의 기록에 남긴다)
+    case 'next': case 'bigGo': tickPart(); P.left = 0; advance(true); navigated(); retick(); break; // 누른 때부터 1초씩: 세트의 첫 1초가 짧아지지 않고, 세트 시계와 남은 시간이 나란히 간다
     case 'home': exitPlay(); location.hash = '#home'; break;
     case 'rateHold': P.rateHold = true; renderRate(); break;
     case 'camQuick': S.cam = !S.cam; save(); keepFocus(t, route); break;
@@ -3121,6 +3208,8 @@ document.addEventListener('click', async e => {
       const txt = ics();
       if (!txt) { t.textContent = '요일을 먼저 골라 주세요'; break; }
       const ok = await saveFile('baro-plan.ics', txt, 'text/calendar');
+      if (ok) void usage.record('calendar_export_finished');
+      else void usage.record('calendar_export_failed');
       t.textContent = ok ? '캘린더 파일을 저장했어요' : '이 화면에선 저장할 수 없어요';
       break;
     }
@@ -3128,6 +3217,7 @@ document.addEventListener('click', async e => {
       const want = !(S.plan.notify && canNotify());
       if (want && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
       S.plan.notify = want && canNotify(); S.notified = ''; save();
+      void usage.record('reminder_change_finished');
       t.setAttribute('aria-checked', S.plan.notify);
       const pt = $('#permTxt'); if (pt) pt.textContent = permText();
       if (want && !S.plan.notify) announce(permText()); // 켜려 했는데 꺼진 채다: 화면 읽기 프로그램에는 달라진 것이 없어 조용하므로 까닭(옆의 글)을 읽어 준다
@@ -3136,7 +3226,11 @@ document.addEventListener('click', async e => {
     case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
     case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
     case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); if (S.voice) say('음성 안내를 켰어요'); else Voice.stop(); break;
-    case 'voxTry': if (!P) { clearTimeout(audioOff); releaseAudio(); } Voice.sample(SC.VOX.SAMPLE); break; // 들어 보기: 음성 안내가 꺼져 있어도, 누른 그 자리에서 고른 목소리로. 방금 낸 비프음 뒤에 오디오를 놓는 일(3초 뒤: 하던 말도 멈춘다)은 지금 해 둔다 — 들려주는 말이 중간에 끊기지 않게
+    case 'voxTry':
+      if (!P) { clearTimeout(audioOff); releaseAudio(); }
+      Voice.sample(SC.VOX.SAMPLE);
+      void usage.record('voice_preview_requested');
+      break;
     case 'backupOut': case 'bkNow': { // 설정의 '내보내기' · 결과 화면의 백업 한 줄(bkNow: 내보내고 나면 그 줄은 결과만 알리고 더 눌리지 않는다)
       const how = await exportBackup();
       if (!SENT[how]) break; // 공유 시트를 그냥 닫음: 그대로
@@ -3171,6 +3265,7 @@ document.addEventListener('click', async e => {
 // 목소리 선택 칸에서 초점이 떠났다: 고르는 중에 목록이 왔었으면(voxLate) 이제 채운다. 초점이 옮겨 간 뒤에 하도록 한 박자 미룬다
 document.addEventListener('focusout', e => { if (e.target && e.target.id === 'voxSel' && voxLate) setTimeout(voxFill, 0); });
 document.addEventListener('change', e => {
+  if (e.target.id === 'exerciseQuery') discoveryUsed(); // 글자마다 보내지 않고 입력 확정 시 한 번
   if (e.target.id === 'planTime' && /^\d\d:\d\d$/.test(e.target.value)) { S.plan.time = e.target.value; S.notified = ''; save(); }
   // 출생 연도: 이번 주에 이미 운동을 했으면 단순 구성에는 다음 주 월요일부터 쓴다(그 주의 루틴이 주중에 바뀌지 않게: SC.setBirth). 일반 구성과 기록 탭의 목표선은 바로 바뀐다
   if (e.target.id === 'birthYear') { const y = +e.target.value; S.profile = SC.setBirth(S.profile, y >= 1930 && y <= 2015 ? y : null, today(), !S.demo && S.history.some(h => h.date >= monday())); save(); recCache = null; route(); }
@@ -3197,16 +3292,17 @@ async function importBackup(file, input) {
     const r = SC.readState(d, Golf.clean);
     if (!r) throw new Error('형식');
     const m = r.state;
-    if (!prev.demo && prev.history.length && !confirm(`지금 기록(${prev.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?${r.dropped ? `\n(읽을 수 없는 기록 ${r.dropped}개는 빠져요)` : ''}`)) return;
+    if (!prev.demo && prev.history.length && !confirm(`지금 기록(${prev.history.length}회)을 백업 기록(${m.history.length}회)으로 바꿀까요?${r.dropped ? `\n(읽을 수 없는 기록 ${r.dropped}개는 빠져요)` : ''}`)) return backupResult('cancel');
     if (!m.profile.gender) m.profile.gender = prev.profile.gender; // 백업에 캐릭터가 없으면 지금 것
     SC.importMode(m, d, prev); // 동작 구성이 없는 옛 백업: 지금 고른 구성 그대로. 알림은 결과가 단순일 때만(처음 쓰는 기기라면 단순으로 바뀌었다고 알린다)
     m.demo = false; delete m.draft;
     m.bk = Date.now(); // 불러온 파일이 곧 오늘의 백업이다 (결과 화면의 '백업한 지 N일'은 오늘부터 센다)
     S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
     try { homeView(); statsView(); settingsView(); } finally { dry = false; }
-    save(); route();
+    const saved = save(); route();
+    backupResult(saved ? 'saved' : 'fail');
     notice = r.dropped ? `백업에서 읽을 수 없는 기록 ${r.dropped}개는 빼고 불러왔어요` : `백업을 불러왔어요 · 운동 ${m.history.length}회 · 주간 체크 ${m.checks.length}회`; renderTop();
-  } catch (e) { S = prev; recCache = null; tell('바로 백업 파일이 아니에요'); }
+  } catch (e) { S = prev; recCache = null; tell('바로 백업 파일이 아니에요'); backupResult('fail'); }
   finally { input.value = ''; }
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
@@ -3353,6 +3449,17 @@ const Account = BaroAccount.create({
     switchProfile();
     S = next; lastRaw = raw; recCache = null; markSynced();
     route();
+  }
+});
+const usage = Account.usage;
+// 바로 투어(골프 게임)와 상태 공유
+Golf.attach({
+  state: () => S, save: () => save(), sound: () => S.sound, usage, caddieChanged,
+  refresh: () => { tourClosed(); if (!P) route(); },
+  toWorkout: () => {
+    if (location.hash !== '#home') location.hash = '#home'; else route();
+    window.scrollTo(0, 0);
+    void usage.record('baro_tour_workout_selected');
   }
 });
 route();

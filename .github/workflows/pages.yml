@@ -47,12 +47,13 @@ jobs:
             node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Verify sender, consent and negative cases
-        run: node --test product-standards/*.test.mjs
+        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs
       - name: Verify recorded actions using isolated browser taps
         run: |
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.55.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
 
   test:
     runs-on: ubuntu-24.04
@@ -90,6 +91,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: tests/e2e
       - run: node tests/e2e/smoke.js
+      - run: node tests/e2e/usage.js
 
   accounts:
     runs-on: ubuntu-24.04
@@ -195,3 +197,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: tests/e2e
       - run: node tests/e2e/published.js
+      - run: node product-standards/live-config.mjs

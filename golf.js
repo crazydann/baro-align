@@ -990,7 +990,10 @@ window.Golf = (() => {
       const before = { coins: G.coins, closet: G.closet, look: G.look };
       if (!wear(G, k, v, !mine)) return;
       const saved = host.save();
-      if (saved) sfx('chime', 'par');
+      if (saved) {
+        void host.usage.record('baro_tour_outfit_changed');
+        sfx('chime', 'par');
+      }
       else Object.assign(G, before); // 저장 실패 시 첫 구매 차감도 취소한다.
       closet(k, v, `[data-g="swatch"][data-v="${v}"]`, saved ? '적용했어요' : '저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.');
     };
@@ -1119,7 +1122,8 @@ window.Golf = (() => {
     const g = gender(), d = gearGain(G.stats, Object.assign({}, G.clubs, { [k]: lv + 1 }), g) - gearGain(G.stats, G.clubs, g); // 이 한 단계로 줄어드는 타수
     ask({ t: `${x.name} Lv ${lv} → ${lv + 1}`, b: `<b>${gearStep(k, lv)}</b><br>예상 타수 약 −${d.toFixed(2).replace(/0$/, '')}타`, n: `코인 ${cost}개를 써요 · 남는 코인 ${G.coins - cost}개`, yes: '올리기', ic: k, lv: lv + 1 }, () => {
       if (!upgrade(G, k)) return home(true);
-      host.save(); sfx('chime', 'par'); home(true);
+      if (host.save()) void host.usage.record('baro_tour_club_upgraded');
+      sfx('chime', 'par'); home(true);
       // 화면을 새로 그렸으니 포커스를 같은 줄로 돌려준다 (다음 값 버튼, 못 누르면 그 줄)
       const row = $(`#golf .ggear[data-k="${k}"]`), btn = row && row.querySelector('.gup:not(:disabled)'); if (row) { row.classList.add('new'); try { (btn || row).focus({ preventScroll: true }); } catch (e) {} }
     });
@@ -1143,12 +1147,20 @@ window.Golf = (() => {
       ${G.caddie ? `<button class="gbtn ghost sm" data-g="caddie" data-k="${G.caddie}" aria-pressed="true">${SC.EX[G.caddie].name} 담기 취소</button>` : ''}
     </section>`;
   }
-  function fiveStart(k) {
+  // 플레이 화면을 다시 그리거나 다음 샷으로 넘어갈 때는 새로운 회차를 만들지 않는다.
+  function playOpened(resumed) {
+    if (resumed) void host.usage.record('baro_tour_play_resumed');
+    else void host.usage.record('baro_tour_play_started');
+  }
+  function playFinished() { void host.usage.record('baro_tour_play_finished'); }
+  function shotTaken() { void host.usage.record('baro_tour_shot_taken'); }
+  function fiveStart(k, nextShot = false) {
     if (!fiveKeys.includes(k)) return;
     const shots = fiveOf(k).shots, n = shots.length, round = fiveRound(k, n, gender());
     if (n) round.last = `${n}타째 · ${shotLabel(k, shots[n - 1])}`;
     drill = { k, n, round };
     play();
+    if (!nextShot) playOpened(n > 0);
   }
   function fiveResult(k, r) {
     leave();
@@ -1566,6 +1578,8 @@ window.Golf = (() => {
     const pen = res.to.lie === 'water' || res.to.lie === 'ob';
     const k = drill && drill.k, result = k ? recordFive(G, k, h, res) : roundShot(R, h, from, c, power, res, pen);
     host.save();
+    shotTaken();
+    if (k && result.done) playFinished();
     const end = res.holed ? { x: h.dx, y: h.len } : res.to, ground = [[from.x, from.y]];
     let over = false;
     const done = silent => {
@@ -1573,7 +1587,7 @@ window.Golf = (() => {
       if (k) {
         if (silent) return;
         if (result.done) return fiveResult(k, result);
-        after = true; return fiveStart(k);
+        after = true; return fiveStart(k, true);
       }
       const { msg, toast } = result;
       delete R.pend;
@@ -1632,7 +1646,7 @@ window.Golf = (() => {
     R.mull = (R.mull || 0) + 1; R.last = '멀리건 · 같은 자리에서 다시 쳐요'; host.save(); play();
   }
   // 탭인도 그 자리를 누른 탭으로 적어 둔다(beat): 바로 그 자리에 뜨는 홀 결과의 버튼이 같은 손가락의 다음 탭을 받지 않게
-  function tapIn(e) { const R = RD(); if (!hasBall() || holeDone(R) || tooSoon(e)) return; beat.tap(when(e), e && e.clientX, e && e.clientY, RHYTHM); useBall(); R.cur++; R.putts++; R.last = '탭인'; sfx('cup'); holeOut(); }
+  function tapIn(e) { const R = RD(); if (!hasBall() || holeDone(R) || tooSoon(e)) return; beat.tap(when(e), e && e.clientX, e && e.clientY, RHYTHM); useBall(); R.cur++; R.putts++; R.last = '탭인'; shotTaken(); sfx('cup'); holeOut(); }
 
   // 홀 아웃 → 결과
   const NAMEOF = d => ({ '-3': '앨버트로스', '-2': '이글', '-1': '버디', 0: '파', 1: '보기', 2: '더블 보기', 3: '트리플 보기' }[d] || (d < -3 ? '홀인원' : `+${d}`));
@@ -1690,11 +1704,15 @@ window.Golf = (() => {
     </section>`;
   }
   function finish() {
-    if (cmp) { compFinish(G, todayStr()); host.save(); return compResult(true); } // 대회는 주간 기록으로
+    if (cmp) {
+      const result = compFinish(G, todayStr()); host.save();
+      if (result) playFinished();
+      return compResult(true);
+    }
     const R = G.round, total = R.strokes.reduce((s, x) => s + x, 0), course = courseOf(R.course), par = parOf(course), P = me(R), tip = caddie(R.stats, P.stats);
     SC.scene = course.id;
     G.rounds = (G.rounds || []).concat([{ date: todayStr(), course: course.id, g: rg(R), holes: R.strokes.length, total, par, strokes: R.strokes, mull: R.mull || 0 }]).slice(-50);
-    G.round = null; host.save(); killStage(); sfx('ambient', false); sfx('chime', total - par <= 0 ? 'great' : 'par');
+    G.round = null; host.save(); playFinished(); killStage(); sfx('ambient', false); sfx('chime', total - par <= 0 ? 'great' : 'par');
     const d = total - par, top = best() === total, tone = roundTone(total, par, top, expStrokes(P.stats, P.clubs, P.gender)); // 그림·리본의 기분
     $('#golf').innerHTML = `${tone === 'great' ? confetti() : ''}<div class="gin gfin ${tone}${into('round')}"><div class="gbar"><button class="gx" data-g="home">투어</button><b>라운드 결과</b><span class="gballs">${BALL()}<b>${ballsTxt()}</b></span></div>
       <div class="ghero">${SCN()}
@@ -1709,14 +1727,18 @@ window.Golf = (() => {
   /* ---------- 주말 대회 (V6 3.5) ---------- */
   function compBegin() {
     const R = compStart(G, todayStr(), { stats: G.stats, clubs: G.clubs, gender: gender() }); if (!R) return home(true);
-    cmp = true; host.save(); play();
+    cmp = true; host.save(); play(); playOpened(false);
   }
   function compResume() {
     const was = G.comp && !G.comp.done ? G.comp.round : null;
     sync(); const c = G.comp; if (!c || c.done || !c.round) { home(true); if (was && !G.comp) overAsk(was); return; } // 투어 홈을 열어 둔 채 주말이 지났으면 미완료로 닫혔다고 알려 준다
-    cmp = true; const R = c.round; settlePend(R);
-    if (holeDone(R)) return R.strokes.length >= LINKS.holes.length ? finish() : nextHole();
-    play();
+    cmp = true; resumePlay(c.round);
+  }
+  function resumePlay(r) {
+    settlePend(r);
+    if (holeDone(r) && r.strokes.length >= courseOf(r.course).holes.length) return finish();
+    if (holeDone(r)) nextHole(); else play();
+    if (ui) playOpened(true);
   }
   // 대회 결과: 타수와 주간 운동 점수를 '지난주의 나'와 나란히. 순위표의 줄은 나중에 친구 기록이 들어갈 자리
   // wid를 주면 그 주의 결과(지난 기록 다시 보기). 주가 끝나기 전에는 운동 점수가 뒤져 있어도 진 것으로 치지 않는다(일요일 밤에 확정)
@@ -1785,7 +1807,7 @@ window.Golf = (() => {
     if (a === 'caddie' && SC.CADDIE.includes(t.dataset.k)) {
       const id = t.dataset.k;
       if (G.caddie === id) delete G.caddie; else G.caddie = id;
-      host.save();
+      host.save(); host.caddieChanged();
       if (t.closest('.ghome')) return home(true);
       t.setAttribute('aria-pressed', G.caddie === id);
       t.textContent = caddieText(id);
@@ -1807,10 +1829,10 @@ window.Golf = (() => {
     if (a === 'stage') { if (ui && ui.phase === 'flight' && stage) stage.fast(); return; }
     if (a === 'workout') { close(); return host.toWorkout(); }
     if (a === 'new') { // 치던 라운드가 있으면 투어의 확인 창으로 묻는다(뜬 직후의 탭을 받지 않는 창). 어디까지 쳤는지는 대회 알림 줄과 같은 말로, 아직 한 타도 안 쳤으면 그 줄은 뺀다
-      const go = () => { cmp = false; G.round = newRound(selectedCourse().id, todayStr(), gender()); host.save(); play(); }, r = G.round, rs = r && resumeOf(r), n = r ? compSum(r) : 0;
+      const go = () => { cmp = false; G.round = newRound(selectedCourse().id, todayStr(), gender()); host.save(); play(); playOpened(false); }, r = G.round, rs = r && resumeOf(r), n = r ? compSum(r) : 0;
       return r ? ask({ t: `${selectedCourse().name}에서 새로 시작할까요?`, b: `치던 ${courseOf(r.course).name} 라운드는 사라져요${rs && rs.done ? '<br>18홀 · 결과를 아직 안 봤어요' : n ? `<br>${n}타 · ${whereAt(r)}` : ''}`, yes: '새로 시작' }, go) : go();
     }
-    if (a === 'resume') { cmp = false; const r = G.round; if (!r) return home(); settlePend(r); if (holeDone(r)) return r.strokes.length >= courseOf(r.course).holes.length ? finish() : nextHole(); return play(); }
+    if (a === 'resume') { cmp = false; return G.round ? resumePlay(G.round) : home(); }
     if (a === 'next') return nextHole();
     if (a === 'finish') return finish();
     if (a === 'tapin') return tapIn(e);

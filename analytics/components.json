@@ -117,5 +117,22 @@
       "listener:submit": 1
     }
   },
-  "reviewed": {}
+  "reviewed": {
+    "vendor/amplitude/client.js": {
+      "listener:click": {
+        "count": 1,
+        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+      },
+      "listener:change": {
+        "count": 1,
+        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+      }
+    },
+    "vendor/account/account.js": {
+      "id:baroReplay": {
+        "count": 1,
+        "exclude": "리플레이 동의 선택은 추적하지 않음"
+      }
+    }
+  }
 }

@@ -1,102 +1,58 @@
-// 바로얼라인의 선택적 이용 통계. 공개 수집 키와 리전을 설정하기 전에는 동의도 조회하지 않는다.
+// 승인한 화면과 조작 ID만 허용한다. 입력값과 운동 데이터에는 접근하지 않는다.
 'use strict';
 (function (root) {
-  const endpoints = {
-    US: 'https://api2.amplitude.com/2/httpapi',
-    EU: 'https://api.eu.amplitude.com/2/httpapi'
-  };
-  const validUid = uid => typeof uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid);
-
-  // 골퍼 메이커와 같은 UTF-8 바이트로 계산한다. 로그인이나 회원 확인에는 쓰지 않는다.
-  async function userId(uid, webCrypto = globalThis.crypto) {
-    if (!validUid(uid)) throw Error('identity');
-    const input = new TextEncoder().encode('portfolio:v1:golfer-maker-mvp:' + uid);
-    const hash = await webCrypto.subtle.digest('SHA-256', input);
-    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  const client = typeof module === 'undefined' ? root.ProductUsage : require('../amplitude/client.js')
+  const product = {
+    service: 'baro-align', path: '/baro-align/',
+    events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
+      standalone_opened auth_started cloud_save_failed cloud_save_started cloud_save_finished restore_finished
+      workout_started workout_completed workout_exit_selected backup_finished routine_previewed
+      routine_selection_changed routine_suggestion_resolved library_discovery_used library_favorite_changed
+      demo_guide_viewed demo_control_used voice_preview_requested workout_pause_changed workout_rest_extended
+      workout_navigation_applied workout_recovery_viewed workout_recovery_resolved workout_partial_saved
+      workout_result_viewed workout_feedback_resolved progress_report_viewed reminder_change_finished
+      calendar_export_finished baro_tour_entered baro_tour_play_started baro_tour_play_finished
+      baro_tour_outfit_changed baro_tour_caddie_changed baro_tour_workout_selected workout_resumed
+      workout_feedback_advanced workout_feedback_updated workout_save_failed backup_cancelled backup_failed
+      calendar_export_failed baro_tour_play_resumed baro_tour_shot_taken baro_tour_club_upgraded screen_exited
+      client_error_observed`.split(/\s+/)),
+    actions: new Set(`data:cam-check data:check data:check-back data:ck data:close data:compare data:continue-workout data:day
+      data:end-workout data:ex data:example data:favorite data:freeze data:gender data:goal data:golf data:late
+      data:learn data:libf data:log-date data:lslow data:lstep data:lv data:min data:mode data:muscle data:muscles
+      data:period data:plan data:planstart data:plead data:pmin data:rate data:routine data:start data:trend
+      data:uncaddie id:backupIn id:backupOut id:bigGo id:bkNow id:camBtn id:camQuick id:camSheet id:checkAgain
+      id:demoClear id:figBtn id:figBtn2 id:gSwing id:home id:icsBtn id:lostDel id:lostOut id:next id:pause id:quit
+      id:rateHold id:reloadApp id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
+      id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
+      id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
+      section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR
+      tour:caddie tour:close tour:closet tour:club tour:course tour:cpast tour:cresult tour:cresume tour:cstart
+      tour:dno tour:dyes tour:five tour:gender tour:home tour:intro tour:mull tour:new tour:part tour:pick
+      tour:resume tour:sfx tour:stage tour:swatch tour:swing tour:test tour:up tour:wear tour:workout`.split(/\s+/)),
+    screens: new Set(['home','exercises','stats','settings','account','sheet','tour','workout','round','closet']),
+    safePage: location => !location.hash || ['#home','#settings','#exercises','#stats'].includes(location.hash),
+    screen(doc) {
+      if (doc.querySelector('#sheet:not([hidden])')) return doc.getElementById('accountPanel') ? 'account' : 'sheet'
+      if (doc.querySelector('#play:not([hidden])')) return 'workout'
+      const tour = doc.querySelector('#golf:not([hidden])')
+      if (tour) return tour.querySelector('#gSwing') ? 'round' : tour.querySelector('[data-g=wear]') ? 'closet' : 'tour'
+      return doc.getElementById('view')?.dataset.r || 'home'
+    },
+    action(el) {
+      if (el.closest('#accountPanel')) return
+      if (el.dataset.r) return 'route:' + el.dataset.r
+      if (el.dataset.g) return 'tour:' + el.dataset.g
+      if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
+      if (el.matches('summary')) return 'section:' + el.closest('[data-st]')?.dataset.st
+      // Attribute name only. Neither the exercise nor its rating is sent.
+      return el.getAttributeNames().filter(n => n.startsWith('data-'))
+        .map(n => 'data:' + n.slice(5)).find(k => product.actions.has(k))
+    },
   }
-
-  function create(config, currentMember, env = root) {
-    const { projectKey = '', region = '' } = config || {};
-    const configured = typeof projectKey === 'string' && /^[a-zA-Z0-9_-]+$/.test(projectKey) && !projectKey.startsWith('AIza') &&
-      (region === 'US' || region === 'EU') && env?.location?.origin === 'https://crazydann.github.io' &&
-      (env.location.pathname === '/baro-align/' || env.location.pathname === '/baro-align/index.html');
-    // 운동 기록, 백업, 계정 동기화와 분리한다. 같은 출처의 다른 앱에 동의했더라도 별도로 선택한다.
-    const key = uid => 'baro.usage.v1.' + uid;
-    // 프로젝트 혹은 데이터 리전이 바뀌면 이전 동의를 이어받지 않는다.
-    const consent = configured ? 'yes:' + region + ':' + projectKey : null;
-    const blocked = new Set(), sending = new Set();
-    let opened = null, generation = 0;
-
-    function account() {
-      if (!configured) return null;
-      try {
-        const uid = currentMember();
-        return validUid(uid) ? uid : null;
-      } catch { return null; }
-    }
-    function permitted(uid) {
-      try { return !!uid && !blocked.has(uid) && env.localStorage.getItem(key(uid)) === consent; }
-      catch { return false; }
-    }
-    function cancel() {
-      generation++;
-      for (const request of sending) request.abort();
-      sending.clear();
-    }
-    function reset() {
-      opened = null;
-      cancel();
-    }
-    function setConsent(allow) {
-      const uid = account();
-      if (!uid || typeof allow !== 'boolean') return false;
-      if (!allow) {
-        // 브라우저가 저장소 지우기를 거부해도 이 페이지에서는 즉시 중단한다.
-        blocked.add(uid);
-        cancel();
-      }
-      try {
-        if (allow) env.localStorage.setItem(key(uid), consent);
-        else env.localStorage.removeItem(key(uid));
-        if ((env.localStorage.getItem(key(uid)) === consent) !== allow) return false;
-        blocked.delete(uid);
-        return true;
-      } catch { return false; }
-    }
-
-    // 회원과 동의를 해시 계산 전후로 확인한다. 실패한 이벤트는 저장하거나 재시도하지 않는다.
-    async function record(name) {
-      const opening = name === 'service_opened';
-      if (!opening && name !== 'workout_completed') return false;
-      const uid = account();
-      if (!permitted(uid) || (opening && opened === uid)) return false;
-      const revision = generation, time = Date.now();
-      let request;
-      try {
-        if (!env.navigator.onLine) return false;
-        if (opening) opened = uid;
-        const webCrypto = env.crypto || globalThis.crypto;
-        const id = await userId(uid, webCrypto);
-        if (revision !== generation || account() !== uid || !permitted(uid) || !env.navigator.onLine) return false;
-        const standalone = env.navigator.standalone || env.matchMedia?.('(display-mode: standalone)').matches;
-        const event = {
-          user_id: id, event_type: name, time, insert_id: webCrypto.randomUUID(),
-          event_properties: { service: 'baro-align', schema_version: 1, display_mode: standalone ? 'standalone' : 'browser' }
-        };
-        request = new AbortController();
-        sending.add(request);
-        const response = await env.fetch(endpoints[region], {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-          signal: request.signal, body: JSON.stringify({ api_key: projectKey, events: [event] })
-        });
-        return response.ok === true && !request.signal.aborted;
-      } catch { return false; }
-      finally { sending.delete(request); }
-    }
-    return { configured, isEnabled: () => permitted(account()), setConsent, record, reset };
+  function create(config, currentMember, env = root, guestReady) {
+    return client.create(product, config, currentMember, env, guestReady)
   }
-  const api = { create, userId };
-  if (root) root.BaroPortfolio = api;
-  if (typeof module !== 'undefined') module.exports = api;
-})(typeof window === 'undefined' ? null : window);
+  const api = { create, userId: client.userId }
+  if (root) root.BaroPortfolio = api
+  if (typeof module !== 'undefined') module.exports = api
+})(typeof window === 'undefined' ? null : window)
