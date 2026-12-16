@@ -118,7 +118,8 @@ async function check() {
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
         user_id: unlinked, event_type: i ? complete : open, time, insert_id, device_id, session_id,
-        event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser' }
+        event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser',
+          entry_type: 'unmarked', visitor_type: 'member' }
       }] });
     }
     assert.equal(ids.size, calls.length);

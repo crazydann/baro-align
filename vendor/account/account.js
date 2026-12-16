@@ -191,12 +191,11 @@ window.BaroAccount = (() => {
     }
 
     function privacyInvite() {
-      return '<section id="baroInvite" class="account-box account-privacy amp-private" aria-label="선택 참여"' +
+      return '<section id="baroInvite" class="account-privacy amp-private" aria-label="이용 통계 공유 선택"' +
         (consent.pending(usage) ? '' : ' hidden') + '>' +
-        '<b>바로를 함께 개선해 주세요</b>' +
-        '<p class="account-note" role="status">화면 이동과 버튼 사용 기록으로 불편한 점을 찾아요. 참여하지 않아도 모든 기능을 이용할 수 있어요.</p>' +
+        '<div><b>이용 통계 공유</b><small>참여는 선택이에요</small></div>' +
         '<div class="account-actions">' + button('InviteSetup', '참여 설정') +
-          button('InviteDecline', '공유 안 함') + '</div></section>';
+          button('InviteDecline', '공유 안 함') + '</div><p role="status"></p></section>';
     }
 
     function privacyChoices() {

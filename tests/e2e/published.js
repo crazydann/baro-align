@@ -169,7 +169,9 @@ async function accountPreview({ page }, base) {
 
   if (base === LIVE) {
     // 실제 분석 요청 없이 새 게스트의 확인과 거절을 검증한다.
-    await page.locator('#baroInviteSetup').tap();
+    const launch = page.locator('#baroInviteSetup');
+    assert(await launch.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await launch.tap();
     const dialog = page.locator('#consent-center');
     assert.equal(await dialog.locator('input:checked').count(), 0);
     await dialog.locator('[data-consent=all]').tap();
