@@ -191,10 +191,12 @@ async function verify(browser) {
 
   assert(!JSON.stringify(events).includes(marker));
   assert(!JSON.stringify(events).includes('test@example.com'));
-  const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id']);
+  const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id', 'entry_type', 'visitor_type']);
   for (const event of events) {
     assert.equal(event.user_id, undefined);
     assert.equal(event.event_properties.service, 'baro-align');
+    assert.equal(event.event_properties.visitor_type, 'guest');
+    assert.equal(event.event_properties.entry_type, 'unmarked');
     for (const prop of Object.keys(event.event_properties)) assert(allowed.has(prop), prop);
   }
   assert.equal(new Set(events.map(e => e.insert_id)).size, events.length);

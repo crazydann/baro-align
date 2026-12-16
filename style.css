@@ -1282,7 +1282,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .rec .strip div{padding-top:3px;padding-bottom:5px}
   .top{padding-top:2px;margin-bottom:0}
 }
-@media (max-height:699px), (max-width:389px) and (max-height:720px){
+@media (max-height:799px){
   .home-plan .rec{display:flex;flex-direction:column}
   .home-plan .rec .rh,.home-plan .rec .caddie-note{order:-3}
   .home-plan .rec .workout-prefs{order:-2}
