@@ -160,7 +160,7 @@ GitHub Actions에서 처음 돈 결과다(앱은 v7.0 그대로, 확인만 더�
 
 ## 11. v8.8 통합 계정과 공개 사이트 검사
 
-- `accounts`와 `webkit`은 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/049339ef6d35f8c2bbafeb4a266147b6f49c8115/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
+- `accounts`와 `webkit`은 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/f3bb4d54242ff93c30c3346446decbeb59a50f0f/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
 - Firebase CLI 15.40.0의 공식 Linux 실행 파일을 SHA-256으로 확인하고 Java 21에서 데모 프로젝트만 실행한다. 회원 테스트에는 실제 SDK와 데모 인증 메일 코드, 모의 Google 계정, 별도 브라우저 두 개를 쓴다. 공통 UID와 로그인 분리, 가입·인증·비밀번호 변경, 동의 전 쓰기 차단, 기록 병합, 계정 전환, 서버 기록 삭제, 오프라인 재실행을 확인한다.
 - `tests/e2e/google.js`는 Chrome과 WebKit에서 실제 Firebase SDK에 모의 네트워크 응답을 제공한다. iPhone 홈 화면 방식의 창 열기와 재시도, 팝업 차단, 취소, 시트 닫기, 오프라인 전환과 시간 초과를 검사한다. WebKit은 Playwright Core가 지정한 버전을 사용한다. 실제 iOS 홈 화면의 창 전환과 개인 Google 계정 승인은 실기기에서 별도로 확인한다.
 - `tests/e2e/accounts.js`는 Auth 에뮬레이터의 Google 응답을 보류하고, 취소한 뒤 응답이 도착해도 영구 로그인과 기록 저장이 일어나지 않는지 확인한다.

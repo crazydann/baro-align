@@ -5,6 +5,7 @@ const fs = require('node:fs'), vm = require('node:vm');
 const modulePath = require.resolve('../vendor/account/portfolio.js');
 const portfolio = require(modulePath);
 const uid = 'demoSharedMember01';
+const unlinked = '1c4db275c7f97929702a41752b21ff67eb64bafd91dd09cf50ffa16ae4a7acbe'
 const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1';
 const project = { projectKey: 'only-this-app', region: 'US' };
 const open = 'service_opened', complete = 'workout_completed';
@@ -116,7 +117,7 @@ async function check() {
       assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
-        user_id: expected, event_type: i ? complete : open, time, insert_id, device_id, session_id,
+        user_id: unlinked, event_type: i ? complete : open, time, insert_id, device_id, session_id,
         event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser' }
       }] });
     }

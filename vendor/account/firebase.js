@@ -1,5 +1,5 @@
 // Load only when the user opens the account feature. Auth is shared with
-// Golfer Maker, but the browser session and all documents belong to Baro.
+// Golfer Maker. Only analytics choices are shared, workouts stay in Baro.
 import {
   initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, updateCurrentUser,
   browserPopupRedirectResolver, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
@@ -67,6 +67,22 @@ function snapshot(snap) {
   return { version, revision, count, payload, updatedAt: updatedAt.toMillis() };
 }
 
+const consentVersion = '20261216';
+function consentChoice({ golf, baro, link } = {}) {
+  if (![golf, baro].every(level => [0, 1, 3, 5, 7].includes(level)) ||
+      typeof link !== 'boolean' || (link && (!golf || !baro))) throw error('consent/invalid');
+  return { golf, baro, link };
+}
+
+function consentSnapshot(snap) {
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  const { version, revision, updatedAt } = data;
+  if (version !== consentVersion || !Number.isSafeInteger(revision) || revision < 1 ||
+      typeof updatedAt?.toMillis !== 'function') throw error('consent/invalid');
+  return { ...consentChoice(data), revision, time: Math.floor(updatedAt.toMillis()) };
+}
+
 // No Firebase User, credential, token, document reference or raw server error
 // is exposed to the page. ready resolves after the initial onUser notification.
 export function connect(firebaseConfig, onUser, emulator = false) {
@@ -118,7 +134,8 @@ export function connect(firebaseConfig, onUser, emulator = false) {
           !uid || uid.includes('/')) throw error('records/identity');
     }
     check();
-    const ref = doc(db, 'services', APP, collection, uid);
+    const ref = collection === 'analyticsConsents'
+      ? doc(db, collection, uid) : doc(db, 'services', APP, collection, uid);
     const result = await operation(ref, check);
     check();
     return result;
@@ -236,6 +253,30 @@ export function connect(firebaseConfig, onUser, emulator = false) {
     },
     enrolled(uid) {
       return access(uid, 'members', async ref => (await getDoc(ref)).exists());
+    },
+    readConsent() {
+      return access(current()?.uid, 'analyticsConsents', async ref => consentSnapshot(await getDoc(ref)));
+    },
+    saveConsent(expectedRevision, value) {
+      const uid = current()?.uid;
+      const choice = consentChoice(value ?? {});
+      const revision = expectedRevision + 1;
+      if (!Number.isSafeInteger(revision) || revision < 1) throw error('consent/invalid');
+      return access(uid, 'analyticsConsents', async (ref, check) => {
+        await runTransaction(db, async tx => {
+          check();
+          const previous = consentSnapshot(await tx.get(ref));
+          check();
+          if ((previous?.revision ?? 0) !== expectedRevision) throw error('consent/conflict');
+          const next = { ...choice, version: consentVersion, revision, updatedAt: serverTimestamp() };
+          tx.set(ref, next);
+          tx.set(doc(db, 'analyticsConsents', uid, 'receipts', String(revision)), next);
+        });
+        check();
+        const saved = consentSnapshot(await getDoc(ref));
+        if (saved?.revision !== revision) throw error('consent/conflict');
+        return saved;
+      });
     },
     join(uid) {
       return access(uid, 'members', (ref, check) => runTransaction(db, async tx => {
