@@ -89,6 +89,9 @@ async function run(browser, scenario) {
     };
 
     await page.goto(site);
+    // The Google sign-in flow must also work for visitors who decline analytics.
+    await page.locator('#consent-center[open] [data-consent="decline"]').click();
+    await page.locator('#consent-center').waitFor({ state: 'hidden' });
     await page.click('#settingsLink');
     await page.click('#accountOpen');
     await enabled('Google');

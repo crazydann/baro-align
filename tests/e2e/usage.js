@@ -45,16 +45,28 @@ async function verify(browser) {
 
   // 홈의 시간 선택과 시트의 재렌더를 운동 시작이나 완료로 집계하지 않는다.
   await page.goto(base);
-  const center = page.locator('#consent-center');
+  const center = page.locator('#consent-center[open]');
   const feature = key => page.locator('[data-choice="baro:' + key + '"]');
   const stats = feature('stats'), replay = feature('replay'), engagement = feature('engage');
-  const action = key => tap('#consent-center [data-consent="' + key + '"]');
-  assert(await page.locator('#baroInvite').isVisible());
-  assert(!await center.isVisible());
-  await tap('#baroInviteSetup');
-  assert(await center.isVisible());
-  assert(!await stats.isChecked());
+  const both = center.locator('[data-choice=both]'), link = center.locator('[data-choice=link]');
+  const accept = center.locator('[data-consent=accept]');
+  const action = key => center.locator('[data-consent="' + key + '"]').tap();
+  await center.waitFor();
+  assert.equal(await center.locator('input:checked').count(), 0);
+  assert(await accept.isDisabled());
+  await both.tap();
+  assert(await link.isEnabled() && !await link.isChecked());
+  await link.tap();
+  assert(await link.isChecked());
+  await stats.tap();
+  assert(!await both.isChecked() && await link.isDisabled() && !await link.isChecked());
   await action('close');
+  await center.waitFor({ state: 'hidden' });
+  assert(await page.locator('#baroInvite').isVisible());
+  await tap('#baroInviteSetup');
+  assert.equal(await center.locator('input:checked').count(), 0);
+  await action('close');
+  await center.waitFor({ state: 'hidden' });
   await tap('#baroInviteDecline');
   assert(!await page.locator('#baroInvite').isVisible());
   await tap('#view [data-min="5"]');
@@ -71,6 +83,7 @@ async function verify(browser) {
   await page.fill('#baroEmail', 'test@example.com');
   await tap('#baroUsage');
   assert(!await stats.isChecked());
+  await action('options');
   assert(await replay.isDisabled());
   assert(await engagement.isDisabled());
   await stats.tap();
@@ -84,11 +97,15 @@ async function verify(browser) {
   assert(!await engagement.isChecked());
   assert(await replay.isChecked());
   await engagement.tap();
+  // 두 앱에서 이 앱만으로 돌아오면 선택에서 빠진 앱의 상세 항목도 해제된다.
+  await both.tap();
+  const golfReplay = center.locator('[data-choice="golf:replay"]');
+  const golfEngage = center.locator('[data-choice="golf:engage"]');
+  await golfReplay.tap();
+  await golfEngage.tap();
   await stats.tap();
-  assert(await engagement.isDisabled());
-  assert(!await engagement.isChecked());
-  assert(await replay.isDisabled());
-  assert(!await replay.isChecked());
+  assert(await golfReplay.isDisabled() && !await golfReplay.isChecked());
+  assert(await golfEngage.isDisabled() && !await golfEngage.isChecked());
   await page.keyboard.press('Escape');
   await center.waitFor({ state: 'hidden' });
   assert.equal(await page.inputValue('#baroEmail'), 'test@example.com');
@@ -106,10 +123,11 @@ async function verify(browser) {
   await stats.tap();
   assert(!await replay.isChecked());
   assert(!await engagement.isChecked());
-  await action('next');
-  assert(await page.locator('[data-consent="accept"]').isDisabled());
+  assert(await accept.isDisabled());
   await action('age');
+  assert(await accept.isDisabled());
   await action('overseas');
+  assert(await accept.isEnabled());
   assert.equal(events.length, 0);
   await action('accept');
   await center.waitFor({ state: 'hidden' });
@@ -119,6 +137,7 @@ async function verify(browser) {
   await tap('#tabs [data-r="home"]');
   await page.locator('#view [data-start]').waitFor();
   await page.reload();
+  assert(!await center.isVisible());
   assert(!await page.locator('#baroInvite').isVisible());
   await tap('#view [data-min="10"]');
   await tap('#view [data-min="5"]');
@@ -191,11 +210,12 @@ async function verify(browser) {
 
   assert(!JSON.stringify(events).includes(marker));
   assert(!JSON.stringify(events).includes('test@example.com'));
-  const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id', 'entry_type', 'visitor_type']);
+  const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id', 'entry_type', 'visitor_type', 'identity_scope']);
   for (const event of events) {
     assert.equal(event.user_id, undefined);
     assert.equal(event.event_properties.service, 'baro-align');
     assert.equal(event.event_properties.visitor_type, 'guest');
+    assert.equal(event.event_properties.identity_scope, 'guest_app');
     assert.equal(event.event_properties.entry_type, 'unmarked');
     for (const prop of Object.keys(event.event_properties)) assert(allowed.has(prop), prop);
   }
