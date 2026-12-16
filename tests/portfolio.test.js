@@ -87,6 +87,45 @@ async function check() {
   }
   console.log('ok   회원별 · 기기별 명시적 동의만 적용 · 다른 앱의 동의와 분리 · 소급 전송 없음');
 
+  // Hold the SDK boot notification until the original screen or consent may be gone.
+  for (const mode of ['member', 'stats-only', 'private-url', 'hidden', 'offline', 'switched', 'revoked']) {
+    const { client, env, auth } = fixture(project, { hash: '#home' });
+    let frame, bridge, ready = false, seen = 0;
+    env.document = { querySelector: () => null, getElementById: () => null };
+    env.MutationObserver = class { observe() {} disconnect() {} };
+    env.requestAnimationFrame = next => { frame = next; return 1; };
+    env.cancelAnimationFrame = () => { frame = null; };
+    env.ProductEngagement = { start(options) {
+      bridge = options;
+      return { get ready() { return ready; }, forward() {}, visible() {} };
+    } };
+    if (mode === 'private-url') env.location.search = '?test=1';
+    client.setConsent(true);
+    if (mode !== 'stats-only') client.setEngagement(true);
+    client.activate();
+    client.onMemberGuideView('home', () => { seen++; });
+    frame();
+    if (mode === 'stats-only' || mode === 'private-url') {
+      assert.equal(bridge, undefined);
+      assert.equal(seen, 0);
+      continue;
+    }
+    await client.record(complete); // 같은 회원 ID의 비동기 계산을 기다린다.
+    assert.ok(bridge);
+    assert.equal(seen, 0);
+    if (mode === 'hidden') env.document.hidden = true;
+    if (mode === 'offline') env.navigator.onLine = false;
+    if (mode === 'switched') auth.current = 'anotherMember';
+    if (mode === 'revoked') client.setEngagement(false);
+    ready = true;
+    bridge.onReady();
+    frame?.();
+    bridge.onReady();
+    frame?.();
+    assert.equal(seen, mode === 'member' ? 1 : 0, mode);
+  }
+  console.log('ok   가이드 준비 시점에 회원·공유 범위·화면·온라인 상태를 다시 확인하고 한 번만 실행');
+
   {
     const { client, env, calls } = fixture(project, { pathname: '/baro-align/index.html' });
     client.setConsent(true);

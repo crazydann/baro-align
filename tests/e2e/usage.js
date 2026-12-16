@@ -1,4 +1,4 @@
-// 합성 게스트의 행동과 실제 HTTP 페이로드를 검사한다. 모든 요청은 이 프로세스에서 처리한다.
+// 합성 게스트와 회원의 행동, 실제 HTTP 페이로드를 검사한다. 모든 요청은 이 프로세스에서 처리한다.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,8 +11,9 @@ const origin = 'https://crazydann.github.io', base = origin + '/baro-align/';
 const endpoint = 'https://api2.amplitude.com/2/httpapi';
 const key = 'baro.v1';
 const marker = 'PrivateSearch321';
+const firstHome = 'first_login_home_viewed';
 
-async function verify(browser) {
+async function fixture(browser) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', locale: 'ko-KR', timezoneId: 'Asia/Seoul'
@@ -42,6 +43,11 @@ async function verify(browser) {
     assert.deepEqual(errors, []);
     for (const [name, n] of Object.entries(expected)) assert.equal(count(name), n, name);
   }
+  return { ctx, page, tap, events, expectCounts };
+}
+
+async function verify(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
 
   // 홈의 시간 선택과 시트의 재렌더를 운동 시작이나 완료로 집계하지 않는다.
   await page.goto(base);
@@ -220,12 +226,153 @@ async function verify(browser) {
     for (const prop of Object.keys(event.event_properties)) assert(allowed.has(prop), prop);
   }
   assert.equal(new Set(events.map(e => e.insert_id)).size, events.length);
+  await expectCounts({ [firstHome]: 0 });
   console.log('ok   모바일 게스트 동의, 루틴, 중단·부분 저장·복구·완료, 도감, 투어, 민감정보 제외');
+  await ctx.close();
+}
+
+// Firebase와 CDN만 대체한다. 가입 화면, 참여 설정, G&S 전달·대기열은 배포 코드를 거친다.
+async function verifyFirstHome(browser, scenario) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const script = body => ({ body, contentType: 'text/javascript' });
+  await page.route(base + 'vendor/account/firebase.js', route => route.fulfill(script(`
+    export function connect(_, observe) {
+      const user = { uid: 'SyntheticBaro01', email: 'tester@example.test', verified: true };
+      let current = sessionStorage.signedIn ? user : null;
+      return {
+        current: () => current, ready: Promise.resolve().then(() => observe(current)),
+        login() { sessionStorage.signedIn = '1'; observe(current = user); },
+        logout() { delete sessionStorage.signedIn; observe(current = null); },
+        enrolled: () => !!sessionStorage.joined,
+        join() { sessionStorage.joined = '1'; return ${scenario !== 'other-device'}; },
+        readConsent: () => JSON.parse(sessionStorage.receipt || 'null') ||
+          (${scenario === 'syncing'} ? { golf: 1, baro: 0, link: false, revision: 1 } : null),
+        async saveConsent(revision, value) {
+          if (${scenario === 'syncing'}) await new Promise(resolve => { window.finishSync = resolve; });
+          const next = { ...value, revision: revision + 1 };
+          sessionStorage.receipt = JSON.stringify(next);
+          return next;
+        }
+      };
+    }
+  `)));
+  await page.route('https://cdn.amplitude.com/script/*.experiment.js', route => route.fulfill(script(
+    'window.webExperiment = { setConsentStatus() {}, trackEvent() {} };')));
+  await page.route('https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz', route => route.fulfill(script(`
+    window.guideEvents = [];
+    window.engagement = {
+      boot: () => window.finishBoot ? undefined : new Promise(resolve => { window.finishBoot = resolve; }),
+      forwardEvent: event => window.guideEvents.push(event),
+      shutdown() {}
+    };
+  `)));
+  async function login() {
+    await page.fill('#baroEmail', 'tester@example.test');
+    await page.fill('#baroPassword', 'SyntheticPass');
+    await tap('#baroLogin');
+  }
+  async function backHome() {
+    await tap('#sheetBody [data-close]');
+    await tap('#tabs [data-r="home"]');
+    await page.locator('#view [data-start]').waitFor();
+  }
+  const waitForView = (screen, count = 1) => page.waitForFunction(([screen, count]) =>
+    window.guideEvents.filter(e => e.event_type === 'screen_viewed' &&
+      e.event_properties.screen_id === screen).length >= count, [screen, count]);
+  async function finishBoot(previous = 0) {
+    await page.waitForFunction(() => !!window.finishBoot);
+    await assertDelivery(previous, 0);
+    if (scenario === 'left-home') {
+      await tap('#tabs [data-r="exercises"]');
+      await page.locator('#exerciseQuery').waitFor();
+    }
+    await page.evaluate(() => window.finishBoot());
+    if (scenario === 'left-home') {
+      await waitForView('exercises');
+      await tap('#tabs [data-r="home"]');
+      await waitForView('home', 2);
+    } else await waitForView('home');
+    // SDK가 준비된 뒤 화면 관찰과 전달이 일어날 프레임까지 확인한다.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  }
+  async function assertDelivery(expected, local = expected) {
+    await expectCounts({ [firstHome]: expected });
+    const forwarded = await page.evaluate(name => window.guideEvents.filter(e => e.event_type === name), firstHome);
+    assert.equal(forwarded.length, local);
+    for (const e of forwarded) assert.equal(e.event_properties.service, 'baro-align');
+    for (const e of events.filter(e => e.event_type === firstHome)) {
+      assert.equal(e.event_properties.service, 'baro-align');
+      assert.equal(e.event_properties.visitor_type, 'member');
+      assert.match(e.user_id, /^[a-f0-9]{64}$/);
+    }
+    assert.doesNotMatch(JSON.stringify([events, forwarded]), /SyntheticBaro01|tester@|SyntheticPass/);
+  }
+
+  await page.goto(base);
+  await tap('[data-consent=decline]');
+  await tap('#settingsLink');
+  await tap('#accountOpen');
+  await login();
+  await tap('#baroJoin');
+  await page.locator('#baroCompare').waitFor();
+  if (scenario === 'declined') {
+    await tap('#baroDecline');
+    await backHome();
+    await tap('#settingsLink');
+    await tap('#accountOpen');
+    assert.equal(events.length, 0);
+  }
+  await tap('#baroUsage');
+  await tap('[data-choice="baro:stats"]');
+  await tap('[data-consent=options]');
+  await tap('[data-choice="baro:engage"]');
+  for (const action of ['age', 'overseas', 'accept']) await tap('[data-consent=' + action + ']');
+  const syncing = scenario === 'syncing';
+  await expectCounts({ service_opened: syncing ? 0 : 1, [firstHome]: 0 });
+  assert.equal(await page.evaluate(() => !!window.guideEvents), false);
+  await backHome();
+  if (syncing) {
+    await page.waitForFunction(() => !!window.finishSync);
+    assert.equal(events.length, 0);
+    await page.evaluate(() => window.finishSync());
+    await expectCounts({ service_opened: 1 });
+  }
+  await finishBoot();
+  if (syncing) {
+    await assertDelivery(1);
+    console.log('ok   골퍼 메이커의 기존 동의가 있어 회원 동기화가 늦어져도 첫 홈에서 확인 후 한 번만 안내');
+  } else if (scenario === 'new') {
+    await assertDelivery(1);
+    await tap('#view [data-min="5"]');
+    await tap('#settingsLink');
+    await tap('#accountOpen');
+    await tap('#baroLogout');
+    await login();
+    await page.locator('#baroCompare').waitFor();
+    await backHome();
+    await waitForView('home', 2);
+    await expectCounts({ service_opened: 2 });
+    await assertDelivery(1);
+    await page.reload();
+    await finishBoot(1);
+    await assertDelivery(1, 0);
+    console.log('ok   신규 회원 첫 홈에서 HTTP·G&S 각 1회, 재로그인과 새로고침 중복 없음');
+  } else {
+    await assertDelivery(0);
+    console.log('ok   ' + ({
+      declined: '첫 홈 이후 참여한 회원에게 가입 안내 소급 없음',
+      'other-device': '다른 기기에서 먼저 가입한 회원에게 가입 안내 중복 없음',
+      'left-home': 'G&S 준비 중 도감으로 이동한 뒤 홈에 돌아와도 가입 안내 없음'
+    })[scenario]);
+  }
   await ctx.close();
 }
 
 (async () => {
   const executablePath = process.env.SMOKE_CHROME || process.env.CHROME_BIN;
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
-  try { await verify(browser); } finally { await browser.close(); }
+  try {
+    await verify(browser);
+    for (const scenario of ['declined', 'other-device', 'left-home', 'syncing', 'new']) await verifyFirstHome(browser, scenario);
+  } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

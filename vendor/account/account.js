@@ -40,6 +40,7 @@ window.BaroAccount = (() => {
     const configured = !!(config?.firebase?.appId && config.firebase.apiKey);
     let api, loading, user = null, member = null, screen = 'login', status = '', email = '';
     let busy = false, epoch = 0, comparison = null, panel = null, google = null;
+    let firstLoginAt = null;
     const appleHome = navigator.standalone === true ||
       (matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(navigator.userAgent));
     const active = () => !!panel?.isConnected;
@@ -263,6 +264,7 @@ window.BaroAccount = (() => {
     }
 
     function observe(next) {
+      firstLoginAt = null;
       if (next) stopGoogle();
       const changed = user?.uid !== next?.uid;
       if (changed) { usage.clearGuest(); email = ''; }
@@ -324,9 +326,10 @@ window.BaroAccount = (() => {
         case 'Join': {
           const uid = account(), id = epoch;
           if (!uid || member !== false) fail('records/identity');
-          await api.join(uid);
+          const created = await api.join(uid);
           if (id !== epoch || uid !== account()) return;
           member = true;
+          if (created && active()) firstLoginAt = Date.now();
           usage.activate();
           status = '가입했어요. 아직 운동 기록은 전송하지 않았어요.';
           return;
@@ -414,8 +417,21 @@ window.BaroAccount = (() => {
       else if (account() && member === null) void checkMember(epoch);
     }
 
+    // Only the page that created this Baro membership can use the first home.
+    // Consume it even without consent. Never replay it after a later opt-in.
+    function homeShown() {
+      if (firstLoginAt === null) return;
+      const elapsed = Date.now() - firstLoginAt;
+      firstLoginAt = null;
+      if (elapsed < 0 || elapsed >= 1800000 || !member || !account()) return;
+      const home = $('#view .home-shell');
+      usage.onMemberGuideView('home', () => {
+        if (home?.isConnected) void usage.record('first_login_home_viewed');
+      });
+    }
     function start() {
-      window.addEventListener('offline', () => { stopGoogle(); comparison = null; draw(); });
+      window.addEventListener('pagehide', () => { firstLoginAt = null; });
+      window.addEventListener('offline', () => { firstLoginAt = null; stopGoogle(); comparison = null; draw(); });
       window.addEventListener('online', () => {
         draw();
         if (user && !busy) runRefresh();
@@ -430,7 +446,7 @@ window.BaroAccount = (() => {
       });
       try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, privacyInvite, decline, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, usage, privacyInvite, decline, homeShown, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
   }
   return { create };

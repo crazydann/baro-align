@@ -6,9 +6,9 @@ const $ = s => document.querySelector(s);
 let KEY = 'baro.v1';
 const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v8.13): 설정 맨 아래 맺음말에 '바로 v8.13 (41)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+// 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.15', sw: 43 };
+const VER = { name: 'v8.16', sw: 44 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -1771,6 +1771,7 @@ function route() {
   }
   if ($('#exerciseQuery')) $('#exerciseQuery').value = libraryQuery;
   renderTop(); syncInert(); figScan(); heroPaint();
+  if (r === 'home' && !v.closest('[inert]') && v.querySelector('[data-start]')) Account.homeShown();
   // 같은 탭을 다시 그려도 화면에 실제 들어온 첫 카드만 집계한다. 기록 내용은 읽지 않는다.
   if (views) {
     views.disconnect();

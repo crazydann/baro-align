@@ -361,11 +361,15 @@ const ProductUsage = (() => {
         verified = { uid, revision: remote.revision }
         attempt.revision = remote.revision
         activate()
+        if (attempt.guideView && session?.uid === uid && current(session)) {
+          session.guideView = attempt.guideView
+        }
         announce()
       } catch {
         // Current production rules may not yet include the private receipt path.
         // Leave a pending receipt for retry. Never upload a deferred event.
       } finally {
+        attempt.guideView = null
         sync = null
         if (!unchanged() || lastSync !== attempt) void reconcile(account())
       }
@@ -386,7 +390,12 @@ const ProductUsage = (() => {
         env.document.head.append(script)
       })
     }
+    function cancelGuideView() {
+      if (session) session.guideView = null
+      if (sync) sync.guideView = null
+    }
     function stopEngagement() {
+      cancelGuideView()
       const active = experience
       experience = null
       // The visual tag is a singleton. Never transfer a previous player's
@@ -397,10 +406,25 @@ const ProductUsage = (() => {
     // An opt-in never expands the eligible URLs or gives a campaign access to the
     // login, invitation, settings, camera, records or recording screens.
     const publicScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
-    function eligible(s) {
-      return current(s) && region === 'US' && (permission(s.uid) & ENGAGE) !== 0 &&
-        Date.now() - s.last < 1800000 && !env.opener && !env.document.hidden && safePage() &&
+    function guideAllowed(uid) {
+      return region === 'US' && (permission(uid) & ENGAGE) !== 0 &&
+        !env.opener && !env.document.hidden && safePage() &&
         !env.document.querySelector('#consent-center[open]') && publicScreen(screen(env.document))
+    }
+    function eligible(s) {
+      return current(s) && Date.now() - s.last < 1800000 && guideAllowed(s.uid)
+    }
+    // An existing Golf receipt can still be syncing when the member returns
+    // home. Only this already opted-in view can wait for its own verification.
+    function onMemberGuideView(id, recordView) {
+      const uid = account()
+      if (!uid || uid === guest || !online() || !guideAllowed(uid) || screen(env.document) !== id) return
+      if (session?.active && current(session)) {
+        session.guideView = { id, recordView }
+        observeView()
+      } else if (sync?.uid === uid && !authorized(uid)) {
+        sync.guideView = { id, recordView }
+      }
     }
     async function syncEngagement(s) {
       if (experience && experience.session !== s) stopEngagement()
@@ -424,6 +448,7 @@ const ProductUsage = (() => {
         }
         active.sdk = sdk.start({
           service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed,
+          onReady: observeView,
           signal: active.controller.signal,
           emit(event) { if (allowed()) void deliver(event.event_type, undefined, { active, event }) },
         })
@@ -576,6 +601,14 @@ const ProductUsage = (() => {
           void usage.record('screen_viewed')
         }
         void syncEngagement(s)
+        const view = s.guideView
+        if (view) {
+          if (id !== view.id || !eligible(s) || experience?.session !== s) s.guideView = null
+          else if (experience.sdk?.ready) {
+            s.guideView = null
+            view.recordView()
+          }
+        }
       })
     }
     function activate() {
@@ -615,7 +648,7 @@ const ProductUsage = (() => {
       isEnabled: consent, consent, replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record }
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record, onMemberGuideView }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
@@ -662,7 +695,11 @@ const ProductUsage = (() => {
       env.addEventListener('pagehide', stopEngagement)
       env.addEventListener('pageshow', activate)
       env.document.addEventListener('visibilitychange', () => {
-        if (env.document.hidden) { experience?.sdk?.visible(false); return }
+        if (env.document.hidden) {
+          cancelGuideView()
+          experience?.sdk?.visible(false)
+          return
+        }
         const prior = session
         activate()
         if (prior && prior === session) void usage.record('session_resumed')

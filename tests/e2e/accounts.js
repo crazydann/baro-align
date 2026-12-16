@@ -342,6 +342,24 @@ async function run(browser, base) {
   assert.deepEqual(writes, [docKey('members', uid), docKey('workouts', uid), docKey('workouts', uid)]);
   assert.deepEqual(errors, []);
   console.log('ok   오프라인에서 서비스 워커로 다시 열기 · 회원 설정 복원 후 로그아웃하면 비회원 기록으로 복귀');
+
+  // 앞서 가입하지 않은 Google 계정으로 같은 가입 요청이 두 번 도착한 경우를 검증한다.
+  await click(first, 'baroGoogle');
+  await visible(first, 'baroJoin');
+  const created = await first.evaluate(async () => {
+    const { connect } = await import('./vendor/account/firebase.js');
+    const api = connect(window.BaroConfig.firebase, () => {}, true);
+    try {
+      await api.ready;
+      const { uid } = api.current();
+      return [await api.join(uid), await api.join(uid)];
+    } finally { api.close(); }
+  });
+  assert.deepEqual(created, [true, false]);
+  assert.equal(writes.filter(key => key === docKey('members', google)).length, 1);
+  assert.equal(await read('workouts', google), null);
+  assert.deepEqual(errors, []);
+  console.log('ok   바로 가입을 확정한 요청만 신규 회원으로 판정 · 두 번째 가입 요청에는 쓰기 없음');
 }
 
 async function main() {

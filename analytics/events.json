@@ -18,6 +18,7 @@
     {"name": "update_applied", "status": "planned", "group": "공통", "trigger": "재실행 후 기존 버전과 새 버전이 다름", "proposedProperties": ["previous_version", "release"], "guard": "신규 설치 제외"},
     {"name": "auth_screen_viewed", "status": "planned", "group": "계정", "trigger": "회원 로그인 선택 화면 표시", "proposedProperties": ["entry_point", "intent"], "guard": "사전 동의한 범위에서만"},
     {"name": "auth_started", "status": "defined", "group": "계정", "trigger": "인증 요청 또는 제공자 창 열기 시도", "proposedProperties": ["method", "intent"], "guard": "시도당 1회. 이메일 주소 제외"},
+    {"name": "first_login_home_viewed", "status": "defined", "group": "계정", "trigger": "바로 신규 회원 등록 직후 첫 홈에서 회원 통계와 가이드 동의를 확인하고 가이드 SDK가 준비됨", "proposedProperties": ["service"], "guard": "가입을 확정한 세션에서 최대 한 번. 미동의, 재로그인, 다른 기기, 뒤늦은 동의 제외. 실제 모달 노출은 SDK 신호로 구분"},
     {"name": "auth_finished", "status": "planned", "group": "계정", "trigger": "로그인 응답 결과 확정", "proposedProperties": ["method", "outcome", "error_group", "duration_ms"], "guard": "취소·오류·미인증 구분. 가입과 구분"},
     {"name": "verification_requested", "status": "planned", "group": "계정", "trigger": "인증 메일 요청에 대한 응답 수신", "proposedProperties": ["resend", "outcome"], "guard": "메일 수신으로 간주 금지"},
     {"name": "email_verified", "status": "planned", "group": "계정", "trigger": "새 인증을 갱신된 토큰에서 확인", "proposedProperties": ["entry_point"], "guard": "이미 인증한 사용자의 로그인은 제외"},

@@ -283,7 +283,10 @@ export function connect(firebaseConfig, onUser, emulator = false) {
         check();
         const before = await tx.get(ref);
         check();
-        if (!before.exists()) tx.set(ref, { version: 1, joinedAt: serverTimestamp() });
+        // Only the committed attempt counts if another device joins first.
+        if (before.exists()) return false;
+        tx.set(ref, { version: 1, joinedAt: serverTimestamp() });
+        return true;
       }));
     },
     read(uid) {

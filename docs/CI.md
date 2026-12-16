@@ -3,16 +3,16 @@
 `main`에 push하면 `.github/workflows/pages.yml`이 아래 순서로 실행된다.
 
 ```
-[(test → smoke), accounts, webkit] → build → deploy → published
+[(test → smoke), accounts, webkit, analytics] → build → deploy → published
 ```
 
 배포 전 검사가 실패하면 사이트는 이전 버전을 유지한다. 배포 후 확인인 published에서 실패하면 배포된 파일을 확인하고 수정하거나 이전 커밋의 배포를 다시 실행한다. 건너뛰는 길은 없다(`if:` · `continue-on-error:`를 붙이면 `tests/platform.test.js`가 실패한다).
 
 ## 1. 계산 시험 (test)
 
-`tests/*.test.js` 아홉 개를 Node에서 실행한다. v8.9에서 판정 314개, 세션 915개, 투어 295개, 기록 148개, 그림 155개, 음성 5개, 운동 기록 비교 11개, 통계 6개, 배포 42개로 총 1,891개다.
+`tests/*.test.js` 아홉 개를 Node에서 실행한다. v8.16에서 판정 314개, 세션 920개, 투어 295개, 기록 148개, 그림 155개, 음성 5개, 운동 기록 비교 11개, 통계 7개, 배포 43개로 총 1,898개다.
 
-**배포할 때 올리는 두 숫자(v8.9).** 배포할 때 `sw.js`의 `baro-vNN`을 올리면 `app.js`의 `VER`(판 이름 · 묶음 번호)도 같이 올린다. 설정 맨 아래의 '바로 v8.9 (37)'이 거기서 나온다. 번호가 다르면 `platform.test.js`가 실패하고, `--fix`는 지문만 맞춘다(이름표는 손으로 올린다). 판 이름(`VER.name`)은 어느 시험도 보지 않는다.
+**배포할 때 올리는 두 숫자(v8.16).** 배포할 때 `sw.js`의 `baro-vNN`을 올리면 `app.js`의 `VER`(판 이름 · 묶음 번호)도 같이 올린다. 설정 맨 아래의 '바로 v8.16 (44)'이 거기서 나온다. 번호가 다르면 `platform.test.js`가 실패하고, `--fix`는 지문만 맞춘다(이름표는 손으로 올린다). 판 이름(`VER.name`)은 어느 시험도 보지 않는다.
 
 ## 2. 브라우저 확인 (smoke)
 
@@ -103,9 +103,9 @@ v7.0 앱을 브라우저에서 실제로 써서 남긴 저장본 한 줄이다(�
 
 `tests/platform.test.js`가 다음을 본다. 일부러 바꿀 때는 같은 커밋에서 시험도 고친다.
 
-- 작업 순서가 [(test → smoke), accounts, webkit] → build → deploy → published.
+- 작업 순서가 [(test → smoke), accounts, webkit, analytics] → build → deploy → published.
 - 워크플로 어디에도 `if:` · `continue-on-error:`가 없음.
-- smoke 작업은 액션 두 개(checkout · setup-node)와 명령 네 줄뿐. 단계를 더하면 실패한다.
+- smoke 작업은 액션 두 개(checkout · setup-node)와 명령 다섯 줄뿐. 단계를 더하면 실패한다.
 - test 작업의 명령은 시험 파일마다 `node tests/<파일>` 한 줄씩.
 - npm · yarn · npx가 없음.
 
@@ -164,7 +164,7 @@ GitHub Actions에서 처음 돈 결과다(앱은 v7.0 그대로, 확인만 더�
 - Firebase CLI 15.40.0의 공식 Linux 실행 파일을 SHA-256으로 확인하고 Java 21에서 데모 프로젝트만 실행한다. 회원 테스트에는 실제 SDK와 데모 인증 메일 코드, 모의 Google 계정, 별도 브라우저 두 개를 쓴다. 공통 UID와 로그인 분리, 가입·인증·비밀번호 변경, 동의 전 쓰기 차단, 기록 병합, 계정 전환, 서버 기록 삭제, 오프라인 재실행을 확인한다.
 - `tests/e2e/google.js`는 Chrome과 WebKit에서 실제 Firebase SDK에 모의 네트워크 응답을 제공한다. iPhone 홈 화면 방식의 창 열기와 재시도, 팝업 차단, 취소, 시트 닫기, 오프라인 전환과 시간 초과를 검사한다. WebKit은 Playwright Core가 지정한 버전을 사용한다. 실제 iOS 홈 화면의 창 전환과 개인 Google 계정 승인은 실기기에서 별도로 확인한다.
 - `tests/e2e/accounts.js`는 Auth 에뮬레이터의 Google 응답을 보류하고, 취소한 뒤 응답이 도착해도 영구 로그인과 기록 저장이 일어나지 않는지 확인한다.
-- `published`는 공개 페이지에서 서비스 워커와 캐시 파일 29개의 SHA-256을 해당 커밋과 비교한다. 320×568 모바일 화면에서 설치 정보와 아이콘, 서비스 워커 범위, 네트워크를 끈 상태의 재실행과 계정 창, 음성 준비를 확인한다. 별도의 임시 Chrome 프로필로 PWA를 설치해 오프라인 독립 창에서 설정 유지와 계정 메뉴를 확인한 뒤 제거한다. 배포된 앱에서 Google·이메일 로그인, 가입 및 비밀번호 재설정 화면을 확인한다. 공개 사이트 검사에서만 Firebase의 공개 프로젝트 설정을 한 번 조회해 프로젝트와 승인 도메인이 일치하는지 확인한다. 운영 계정 생성, 메일 발송, 기록 쓰기는 하지 않는다.
+- `published`는 공개 페이지에서 서비스 워커와 캐시 파일 35개의 SHA-256을 해당 커밋과 비교한다. 320×568 모바일 화면에서 설치 정보와 아이콘, 서비스 워커 범위, 네트워크를 끈 상태의 재실행과 계정 창, 음성 준비를 확인한다. 별도의 임시 Chrome 프로필로 PWA를 설치해 오프라인 독립 창에서 설정 유지와 계정 메뉴를 확인한 뒤 제거한다. 배포된 앱에서 Google·이메일 로그인, 가입 및 비밀번호 재설정 화면을 확인한다. 공개 사이트 검사에서만 Firebase의 공개 프로젝트 설정을 한 번 조회해 프로젝트와 승인 도메인이 일치하는지 확인한다. 운영 계정 생성, 메일 발송, 기록 쓰기는 하지 않는다.
 - 로컬에서 골퍼 메이커 저장소를 같은 상위 폴더에 두고 Java 21과 Firebase CLI, Chrome 및 잠금 파일의 Playwright Core를 설치한 뒤 실행한다.
 
 ```sh
@@ -180,3 +180,10 @@ SMOKE_CHROME=/usr/bin/chromium node tests/e2e/published.js
 Firestore 에뮬레이터가 없는 개발 환경에서는 Auth 에뮬레이터만 켠 뒤 `BARO_AUTH_ONLY=1 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/accounts.js`로 화면을 확인할 수 있다. 이 경우 문서는 메모리에 저장하므로 보안 규칙과 트랜잭션은 검증되지 않는다. 배포 전 CI는 반드시 두 에뮬레이터를 쓴다.
 
 [운영자 설정과 실제 기기 확인](ACCOUNT-8.8.md)에는 웹 앱 설정과 규칙 게시, Google 팝업과 실제 인증 메일 확인 절차가 있다.
+
+## 12. v8.16 첫 로그인 가이드 검사
+
+- `node tests/portfolio.test.js`로 가이드가 준비되는 동안 통계만 허용한 회원, 쿼리 주소, 숨긴 탭, 오프라인, 계정 변경, 동의 철회를 구분한다.
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`는 모바일 브라우저에서 실제 가입·참여 화면과 배포용 SDK 연결 코드를 사용한다. Firebase 응답, CDN 스크립트와 분석 서버는 로컬에서 대체한다. 첫 홈과 가이드 준비가 모두 확인되어야 `first_login_home_viewed`가 HTTP와 G&S에 각각 한 번 전달된다. 다른 기기의 선가입, 늦은 동의, 준비 중 화면 이동, 재로그인, 새로고침, 골퍼 메이커의 기존 동의 동기화 지연도 검사한다.
+- `tests/e2e/accounts.js`에서는 같은 테스트 계정으로 두 번 가입을 요청한다. 첫 요청만 신규 가입을 반환하고 회원 문서가 한 번만 작성되는지 확인한다. CI는 실제 Firebase SDK와 두 에뮬레이터를 사용한다.
+- [내부 시연용 콘솔 설정](camera-stand-guide.md)에서 초안의 모양과 링크를 확인한다. 공개 사이트 검사는 운영 계정 생성, Amplitude 운영 수신 확인, 캠페인 게시를 수행하지 않는다.

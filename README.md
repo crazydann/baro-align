@@ -63,19 +63,22 @@ node tests/portfolio.test.js # 가명 ID, 통계 동의와 전송 제한
 node tests/platform.test.js  # 배포·오프라인: 파일 목록, 서비스 워커 동작, 캐시 지문, 파일 사이 약속, 캐릭터 색, 배포 순서와 설치 규칙, 판 이름표(VER)
 ```
 
-v8.9의 아홉 테스트 묶음에서 1,891개를 확인합니다. 배포 전에는 회원 기능을 Auth와 Firestore 에뮬레이터로 함께 검사하고, 배포 후에는 공개 주소에서 캐시와 오프라인 실행을 확인합니다.
+v8.16의 아홉 테스트 묶음에서 1,898개를 확인합니다. 배포 전에는 회원 기능을 Auth와 Firestore 에뮬레이터로 함께 검사하고, 배포 후에는 공개 주소에서 캐시와 오프라인 실행을 확인합니다.
 
 브라우저 검사에서는 두 화면 크기의 시작 버튼, 운동 도감과 자세 비교, 휴식 연장, 옷장과 추가 코스, 성장 그래프와 근육 지도, 준비물, 운동 후 체감, 월간 리포트, 오프라인 재실행, 예전 기록과 백업, 음성, 카메라 점검, 중단 후 재개, 투어와 캐디 추천, 반복 자세 교정도 확인합니다. [검사 범위와 한계](docs/CI.md)를 참고하세요.
 
-저장소 루트에서 실행합니다. Chrome이 기본 경로에 있으면 마지막 줄의 `SMOKE_CHROME` 지정은 생략해도 됩니다.
+저장소 루트에서 실행합니다. Chrome이 기본 경로에 있으면 두 브라우저 명령의 `SMOKE_CHROME` 지정은 생략해도 됩니다.
 
 ```bash
 (cd tests/e2e && corepack pnpm install --frozen-lockfile)
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/smoke.js
+SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js
 ```
 
+[회원 첫 홈 가이드 설정과 시연 절차](docs/camera-stand-guide.md)에는 Amplitude 콘솔용 프롬프트가 있습니다. [분석 계약](docs/tracking-plan.md)에 따라 회원이 이용 통계와 가이드에 모두 참여한 경우에만 첫 홈에서 실행 조건을 확인합니다.
+
 앱 파일(`index.html`, `*.js`, `*.css` 등)을 고치면 `sw.js`의 캐시 이름 끝 지문이 달라져야 새 버전이 사용자에게 전달됩니다.
-맞지 않으면 `platform.test.js`가 실패하니 **커밋 전에 `node tests/platform.test.js --fix`** 로 맞춥니다(앞부분 `baro-vNN`은 배포할 때 올림. 그때 `app.js`의 `VER`도 같이 올림: 설정 맨 아래의 '바로 v8.9 (37)'이 거기서 나오고, 번호가 `baro-vNN`과 다르면 `platform.test.js`가 실패하며 `--fix`는 지문만 맞춤).
+맞지 않으면 `platform.test.js`가 실패하니 **커밋 전에 `node tests/platform.test.js --fix`** 로 맞춥니다(앞부분 `baro-vNN`은 배포할 때 올림. 그때 `app.js`의 `VER`도 같이 올림: 설정 맨 아래의 '바로 v8.16 (44)'이 거기서 나오고, 번호가 `baro-vNN`과 다르면 `platform.test.js`가 실패하며 `--fix`는 지문만 맞춤).
 운동 설명(`data.js`의 cues)을 고치면 `pose.test.js`의 설명 지문표가 일부러 실패합니다: 그림과 여전히 맞는지 `tests/pose-lab.html?mode=teach&ids=운동id`로 본 뒤 값을 고칩니다.
 
 ## 구조

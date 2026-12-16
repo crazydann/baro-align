@@ -5,7 +5,7 @@
   const product = {
     service: 'baro-align', path: '/baro-align/',
     events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
-      standalone_opened auth_started cloud_save_failed cloud_save_started cloud_save_finished restore_finished
+      standalone_opened auth_started first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed
       routine_selection_changed routine_suggestion_resolved library_discovery_used library_favorite_changed
       demo_guide_viewed demo_control_used voice_preview_requested workout_pause_changed workout_rest_extended
