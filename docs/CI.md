@@ -3,7 +3,7 @@
 `main`에 push하면 `.github/workflows/pages.yml`이 아래 순서로 실행된다.
 
 ```
-[(test → smoke), accounts] → build → deploy → published
+[(test → smoke), accounts, webkit] → build → deploy → published
 ```
 
 배포 전 검사가 실패하면 사이트는 이전 버전을 유지한다. 배포 후 확인인 published에서 실패하면 배포된 파일을 확인하고 수정하거나 이전 커밋의 배포를 다시 실행한다. 건너뛰는 길은 없다(`if:` · `continue-on-error:`를 붙이면 `tests/platform.test.js`가 실패한다).
@@ -12,7 +12,7 @@
 
 `tests/*.test.js` 아홉 개를 Node에서 실행한다. v8.8에서 판정 314개, 세션 911개, 투어 295개, 기록 148개, 그림 155개, 음성 5개, 운동 기록 비교 11개, 통계 6개, 배포 42개로 총 1,887개다.
 
-**배포할 때 올리는 두 숫자(v8.8).** 배포할 때 `sw.js`의 `baro-vNN`을 올리면 `app.js`의 `VER`(판 이름 · 묶음 번호)도 같이 올린다. 기록 탭 아래쪽 맺음말의 '바로 v8.8 (35)'이 거기서 나온다. 번호가 다르면 `platform.test.js`가 실패하고, `--fix`는 지문만 맞춘다(이름표는 손으로 올린다). 판 이름(`VER.name`)은 어느 시험도 보지 않는다.
+**배포할 때 올리는 두 숫자(v8.8).** 배포할 때 `sw.js`의 `baro-vNN`을 올리면 `app.js`의 `VER`(판 이름 · 묶음 번호)도 같이 올린다. 기록 탭 아래쪽 맺음말의 '바로 v8.8 (36)'이 거기서 나온다. 번호가 다르면 `platform.test.js`가 실패하고, `--fix`는 지문만 맞춘다(이름표는 손으로 올린다). 판 이름(`VER.name`)은 어느 시험도 보지 않는다.
 
 ## 2. 브라우저 확인 (smoke)
 
@@ -103,7 +103,7 @@ v7.0 앱을 브라우저에서 실제로 써서 남긴 저장본 한 줄이다(�
 
 `tests/platform.test.js`가 다음을 본다. 일부러 바꿀 때는 같은 커밋에서 시험도 고친다.
 
-- 작업 순서가 [(test → smoke), accounts] → build → deploy → published.
+- 작업 순서가 [(test → smoke), accounts, webkit] → build → deploy → published.
 - 워크플로 어디에도 `if:` · `continue-on-error:`가 없음.
 - smoke 작업은 액션 두 개(checkout · setup-node)와 명령 네 줄뿐. 단계를 더하면 실패한다.
 - test 작업의 명령은 시험 파일마다 `node tests/<파일>` 한 줄씩.
@@ -160,14 +160,19 @@ GitHub Actions에서 처음 돈 결과다(앱은 v7.0 그대로, 확인만 더�
 
 ## 11. v8.8 통합 계정과 공개 사이트 검사
 
-- `accounts`는 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/049339ef6d35f8c2bbafeb4a266147b6f49c8115/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
+- `accounts`와 `webkit`은 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/049339ef6d35f8c2bbafeb4a266147b6f49c8115/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
 - Firebase CLI 15.40.0의 공식 Linux 실행 파일을 SHA-256으로 확인하고 Java 21에서 데모 프로젝트만 실행한다. 회원 테스트에는 실제 SDK와 데모 인증 메일 코드, 모의 Google 계정, 별도 브라우저 두 개를 쓴다. 공통 UID와 로그인 분리, 가입·인증·비밀번호 변경, 동의 전 쓰기 차단, 기록 병합, 계정 전환, 서버 기록 삭제, 오프라인 재실행을 확인한다.
+- `tests/e2e/google.js`는 Chrome과 WebKit에서 실제 Firebase SDK에 모의 네트워크 응답을 제공한다. iPhone 홈 화면 방식의 창 열기와 재시도, 팝업 차단, 취소, 시트 닫기, 오프라인 전환과 시간 초과를 검사한다. WebKit은 Playwright Core가 지정한 버전을 사용한다. 실제 iOS 홈 화면의 창 전환과 개인 Google 계정 승인은 실기기에서 별도로 확인한다.
+- `tests/e2e/accounts.js`는 Auth 에뮬레이터의 Google 응답을 보류하고, 취소한 뒤 응답이 도착해도 영구 로그인과 기록 저장이 일어나지 않는지 확인한다.
 - `published`는 공개 페이지에서 서비스 워커와 캐시 파일 29개의 SHA-256을 해당 커밋과 비교한다. 320×568 모바일 화면에서 설치 정보와 아이콘, 서비스 워커 범위, 네트워크를 끈 상태의 재실행과 계정 창, 음성 준비를 확인한다. 별도의 임시 Chrome 프로필로 PWA를 설치해 오프라인 독립 창에서 설정 유지와 계정 메뉴를 확인한 뒤 제거한다. 배포된 앱에서 Google·이메일 로그인, 가입 및 비밀번호 재설정 화면을 확인한다. 공개 사이트 검사에서만 Firebase의 공개 프로젝트 설정을 한 번 조회해 프로젝트와 승인 도메인이 일치하는지 확인한다. 운영 계정 생성, 메일 발송, 기록 쓰기는 하지 않는다.
 - 로컬에서 골퍼 메이커 저장소를 같은 상위 폴더에 두고 Java 21과 Firebase CLI, Chrome 및 잠금 파일의 Playwright Core를 설치한 뒤 실행한다.
 
 ```sh
 node tests/platform.test.js --fix
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/smoke.js
+SMOKE_CHROME=/usr/bin/chromium node tests/e2e/google.js
+node tests/e2e/node_modules/playwright-core/cli.js install --with-deps webkit
+BARO_WEBKIT=1 node tests/e2e/google.js
 SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/firebase.json --project demo-golfer-maker --only auth,firestore 'node tests/e2e/accounts.js'
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/published.js
 ```

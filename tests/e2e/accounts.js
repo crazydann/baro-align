@@ -267,6 +267,36 @@ async function run(browser, base) {
   await logout(second);
   console.log('ok   두 번째 기기에서 직접 확인한 뒤에만 합치기 · 기기 설정과 투어 보상 유지');
 
+  // 실제 인증 응답이 취소보다 늦게 오더라도 로그인 상태를 바꾸지 않는다.
+  let release;
+  const holdResponse = new Promise(resolve => { release = resolve; });
+  const idp = url => url.origin === AUTH && url.pathname.endsWith('/accounts:signInWithIdp');
+  const started = second.waitForRequest(req => idp(new URL(req.url())));
+  await second.route(idp, async route => {
+    const response = await route.fetch();
+    await holdResponse;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await click(second, 'baroGoogle');
+  await started;
+  await click(second, 'baroCancelGoogle');
+  await visible(second, 'baroLogin');
+  await second.evaluate(async () => {
+    const sdk = await import('./vendor/account/firebase-sdk.js');
+    const helper = sdk.initializeApp(window.BaroConfig.firebase, 'baro-align-google');
+    const auth = sdk.initializeAuth(helper, { persistence: sdk.inMemoryPersistence });
+    let received = false;
+    const stop = sdk.onAuthStateChanged(auth, user => {
+      if (user) received = true;
+      else if (received) { stop(); window.lateGoogleCleared = true; }
+    });
+  });
+  release();
+  await second.waitForFunction(() => window.lateGoogleCleared);
+  assert.equal(await second.evaluate(() => localStorage.getItem('baro.auth.present')), null);
+  await visible(second, 'baroLogin');
+  console.log('ok   취소 뒤 도착한 Google 응답이 로그인 상태를 바꾸지 않음');
+
   await click(second, 'baroGoogle');
   await visible(second, 'baroJoin');
   const google = await uidOf('baro-emulator@example.test');

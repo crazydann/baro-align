@@ -11,6 +11,8 @@ window.BaroAccount = (() => {
     'auth/too-many-requests': '요청이 많아요. 잠시 후 다시 시도해 주세요.',
     'auth/popup-blocked': '팝업을 허용하고 다시 시도하거나 이메일로 로그인해 주세요.',
     'auth/popup-closed-by-user': 'Google 로그인을 취소했어요.',
+    'auth/cancelled-popup-request': 'Google 로그인을 중단했어요.',
+    'auth/web-storage-unsupported': '이 창에서 Google 인증을 완료할 수 없어요. Safari나 Chrome에서 바로를 열어 주세요.',
     'auth/account-exists-with-different-credential': '이 주소로 전에 사용한 방법으로 로그인해 주세요.',
     'auth/operation-not-allowed': '이 로그인 방법을 아직 사용할 수 없어요.',
     'auth/unauthorized-domain': '이 주소에서는 Google 로그인을 사용할 수 없어요.',
@@ -37,7 +39,9 @@ window.BaroAccount = (() => {
     const config = window.BaroConfig;
     const configured = !!(config?.firebase?.appId && config.firebase.apiKey);
     let api, loading, user = null, member = null, screen = 'login', status = '', email = '';
-    let busy = false, epoch = 0, comparison = null, panel = null;
+    let busy = false, epoch = 0, comparison = null, panel = null, google = null;
+    const appleHome = navigator.standalone === true ||
+      (matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(navigator.userAgent));
     const active = () => !!panel?.isConnected;
     const account = () => user?.verified && api?.current()?.uid === user.uid ? user.uid : null;
     const usage = BaroPortfolio.create(config.amplitude, () => member ? account() : null);
@@ -65,6 +69,71 @@ window.BaroAccount = (() => {
           '<div class="account-actions">' + button('Signup', '회원가입', 'account-link') +
           button('Forgot', '비밀번호 찾기', 'account-link') + '</div>') +
         '<button type="button" class="btn ghost" data-close>비회원으로 계속하기</button>';
+    }
+
+    // iPhone 홈 화면에서는 인증용 프레임을 기다리는 동안 첫 탭의 새 창 열기 권한이 사라질 수 있다.
+    // 준비가 끝난 뒤 직접 누른 버튼으로 열고, 창 닫힘 신호가 오지 않아도 다시 시도할 수 있게 한다.
+    function googleView() {
+      const { phase } = google;
+      if (phase === 'commit') return note('선택한 Google 계정을 확인하고 있어요.');
+      let content = '';
+      if (phase === 'ready') content = button('OpenGoogle', 'Google 계정 선택 창 열기', 'big');
+      if (phase === 'retry') {
+        content = button('ReopenGoogle', 'Google 창 다시 열기', 'big') +
+          note(appleHome ? '계속 안 열리면 Safari에서 바로를 열어 주세요. Safari와 홈 화면 앱의 로그인과 기기 기록은 따로 보관될 수 있어요.' :
+            '창이 보이지 않으면 브라우저에서 바로의 팝업을 허용해 주세요.');
+      }
+      return content + button('CancelGoogle', '로그인 취소') +
+        '<button type="button" class="btn account-link" data-close>비회원으로 계속하기</button>';
+    }
+    function stopGoogle() {
+      if (!google) return;
+      clearTimeout(google.timer);
+      google.controller.abort();
+      google = null;
+    }
+    function googleAction(action) {
+      if (google?.phase === 'commit') return;
+      if (action === 'CancelGoogle') {
+        stopGoogle(); status = 'Google 로그인을 취소했어요.'; draw(); return;
+      }
+      if (user || !api || !navigator.onLine) return;
+      stopGoogle();
+      const step = google = { controller: new AbortController(), phase: 'prepare' };
+      function failed(e) {
+        if (google !== step) return;
+        stopGoogle(); status = explain(e); draw();
+      }
+      function launch() {
+        if (google !== step) return;
+        clearTimeout(step.timer);
+        step.phase = 'waiting';
+        status = 'Google 창에서 계정을 선택해 주세요.';
+        step.timer = setTimeout(() => {
+          if (google !== step) return;
+          step.phase = 'retry';
+          status = 'Google 창이 안 보이면 다시 열 수 있어요. 이미 선택했다면 잠시 기다려 주세요.';
+          draw();
+        }, 4000);
+        api.google(step.controller.signal, () => {
+          clearTimeout(step.timer); step.phase = 'commit'; status = ''; draw();
+        }).then(() => {
+          if (google === step) { stopGoogle(); status = ''; draw(); }
+        }, failed);
+        draw();
+      }
+      if (action !== 'Google') { launch(); return; }
+      status = 'Google 로그인 창을 준비하고 있어요.';
+      step.timer = setTimeout(() => failed({ code: 'auth/network-request-failed' }), 10000);
+      api.prepareGoogle().then(() => {
+        if (google !== step) return;
+        clearTimeout(step.timer);
+        if (!appleHome && navigator.userActivation?.isActive !== false) { launch(); return; }
+        step.phase = 'ready';
+        status = '준비됐어요. 아래 버튼을 눌러 Google 창을 열어 주세요.';
+        draw();
+      }, failed);
+      draw();
     }
 
     function compareView() {
@@ -126,7 +195,7 @@ window.BaroAccount = (() => {
       const body = !configured ? note('계정 연결을 준비하고 있어요. 지금처럼 로그인 없이 운동하고, 이 기기에서 기록을 관리할 수 있어요.') +
         '<button class="btn big" data-close>운동으로 돌아가기</button>' :
         !api ? note(loading ? '계정을 확인하고 있어요.' : '지금은 계정을 확인할 수 없어요.') +
-          (loading ? '' : button('Retry','다시 시도')) : user ? signedIn() : guest();
+          (loading ? '' : button('Retry','다시 시도')) : user ? signedIn() : google ? googleView() : guest();
       panel.innerHTML = '<h2 id="accountTitle" tabindex="-1">' + title + '</h2>' +
         '<p id="accountNotice" role="status" aria-live="polite"></p>' + body;
       if (user && $('#accountEmail')) $('#accountEmail').textContent = user.email;
@@ -151,6 +220,7 @@ window.BaroAccount = (() => {
     }
 
     function observe(next) {
+      if (next) stopGoogle();
       const changed = user?.uid !== next?.uid;
       if (changed) { usage.reset(); email = ''; }
       const id = ++epoch;
@@ -198,7 +268,6 @@ window.BaroAccount = (() => {
         case 'Signup': screen = 'signup'; return;
         case 'Forgot': screen = 'reset'; return;
         case 'Back': comparison = null; screen = 'login'; return;
-        case 'Google': await api.google(); return;
         case 'Login': await api.login(email,password); return;
         case 'Create': await api.signup(email,password); status = '인증 메일을 보냈어요.'; return;
         case 'SendReset': await api.resetPassword(email); screen = 'login'; status = '가입한 주소라면 재설정 메일이 도착해요.'; return;
@@ -259,8 +328,10 @@ window.BaroAccount = (() => {
       const pass = $('#baroPassword')?.value;
       const checked = $('#baroConsent')?.checked;
       if ($('#baroEmail')) email = $('#baroEmail').value.trim();
+      if (['Google','OpenGoogle','ReopenGoogle','CancelGoogle'].includes(action)) {
+        googleAction(action); return;
+      }
       busy = true; status = '';
-      // Google 팝업은 탭 동작 안에서 바로 연다.
       const result = doAction(action, pass, checked);
       draw();
       result.catch(e => {
@@ -295,7 +366,7 @@ window.BaroAccount = (() => {
     }
 
     function start() {
-      window.addEventListener('offline', () => { comparison = null; draw(); });
+      window.addEventListener('offline', () => { stopGoogle(); comparison = null; draw(); });
       window.addEventListener('online', () => {
         draw();
         if (user && !busy) runRefresh();
@@ -306,7 +377,7 @@ window.BaroAccount = (() => {
       window.addEventListener('storage', e => { if (e.key === HINT && e.newValue && !api) void load(); });
       try { if (localStorage.getItem(HINT)) void load(); } catch {}
     }
-    return { open, start, label, summary, clear() { panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
       completed() { if (host.linked() && member) void usage.record('workout_completed'); } };
   }
   return { create };

@@ -75,6 +75,8 @@ jobs:
             firebase.json
             firestore.rules
           sparse-checkout-cone-mode: false
+      - name: Check Google popup recovery on mobile Chrome
+        run: node tests/e2e/google.js
       - name: Verify Firebase CLI
         run: |
           curl -fsSL --retry 3 https://github.com/firebase/firebase-tools/releases/download/v15.40.0/firebase-tools-linux -o "$RUNNER_TEMP/firebase"
@@ -95,8 +97,25 @@ jobs:
             exit 1
           }
 
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - name: Install the WebKit build pinned by Playwright Core
+        run: node tests/e2e/node_modules/playwright-core/cli.js install --with-deps webkit
+      - name: Check Google popup recovery in WebKit
+        run: BARO_WEBKIT=1 node tests/e2e/google.js
+
   build:
-    needs: [test, smoke, accounts]
+    needs: [test, smoke, accounts, webkit]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

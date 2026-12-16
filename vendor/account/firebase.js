@@ -1,7 +1,7 @@
 // Load only when the user opens the account feature. Auth is shared with
 // Golfer Maker, but the browser session and all documents belong to Baro.
 import {
-  initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
+  initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, updateCurrentUser,
   browserPopupRedirectResolver, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
   signInWithCredential, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   sendEmailVerification, sendPasswordResetEmail, reload, getIdToken, signOut,
@@ -150,18 +150,48 @@ export function connect(firebaseConfig, onUser, emulator = false) {
     if (closed || auth.currentUser) throw error('records/identity');
   }
 
+  // Firebase prepares its iframe before it opens a window on iOS. Keep that
+  // preparation and any late popup result out of the persistent app session.
+  let popupAuth;
+  function googleAuth() {
+    if (!popupAuth) {
+      const app = initializeApp(options(firebaseConfig, emulator), APP + '-google');
+      popupAuth = initializeAuth(app, {
+        persistence: inMemoryPersistence,
+        ...(!emulator && { popupRedirectResolver: browserPopupRedirectResolver })
+      });
+      popupAuth.languageCode = 'ko';
+      if (emulator) connectAuthEmulator(popupAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    }
+    return popupAuth;
+  }
+
   const actions = {
-    async google() {
+    async prepareGoogle() {
       signedOut();
-      // No imports, setup awaits or reads before requesting the popup.
+      await googleAuth().authStateReady();
+      signedOut();
+    },
+    async google(signal, committing) {
+      signedOut();
+      const helper = googleAuth(), ticket = generation;
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = emulator
-        ? await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({
+        ? await signInWithCredential(helper, GoogleAuthProvider.credential(JSON.stringify({
           sub: 'baro-emulator', email: 'baro-emulator@example.test', email_verified: true
         })))
-        : await signInWithPopup(auth, provider, browserPopupRedirectResolver);
-      ensure(result.user);
+        : await signInWithPopup(helper, provider, browserPopupRedirectResolver);
+      try {
+        signedOut();
+        if (signal.aborted || ticket !== generation || helper.currentUser !== result.user)
+          throw error('auth/cancelled-popup-request');
+        committing();
+        // Firebase validates the shared project and clones the user to Baro.
+        await updateCurrentUser(auth, result.user);
+      } finally {
+        if (helper.currentUser === result.user) void signOut(helper).catch(() => {});
+      }
     },
     async login(email, password) {
       signedOut();
