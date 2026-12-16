@@ -17,7 +17,18 @@
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const T0 = Date.now();
 const SRC = path.resolve(process.env.SMOKE_SRC || path.join(__dirname, '..', '..'));
-let fail = 0; const ok = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m); if (!c) fail++; return !!c; };
+let fail = 0;
+function ok(c, m) {
+  console.log((c ? 'ok  ' : 'FAIL') + ' ' + m);
+  if (!c) {
+    fail++;
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const detail = (STEP + ' — ' + m).split(/[\r\n]/)[0].replace(/https?:\/\/\S+/g, '[URL]').slice(0, 450).replace(/%/g, '%25');
+      console.log('::error file=tests/e2e/smoke.js,title=Mobile smoke::' + detail);
+    }
+  }
+  return !!c;
+}
 let STEP = '준비'; // 지금 하는 일 (끝나지 않고 멈췄을 때 어디서 멈췄는지 적는다)
 // 오류를 한 줄로: 첫 줄(앞의 'page.evaluate: Error: ' 같은 머리말은 뗀다) + 무엇을 기다리다 멈췄는지 + 오류가 난 자리(파일:줄)
 const first = e => {
@@ -1107,7 +1118,7 @@ async function flowH(browser, base) {
 (async () => {
   let dir = null, web = null, browser = null;
   // 어디선가 멈춰도 끝은 난다 (CI의 제한 시간보다 먼저, 어디서 멈췄는지 적고)
-  setTimeout(() => { console.log(`FAIL 3분 안에 끝나지 않았어요 — 멈춘 자리: ${STEP}`); try { if (dir) fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {} process.exit(1); }, 180000).unref();
+  setTimeout(() => { ok(false, '3분 안에 끝나지 않았어요 — 멈춘 자리: ' + STEP); try { if (dir) fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {} process.exit(1); }, 180000).unref();
   try {
     console.log(`소스: ${SRC}`);
     dir = bundle();

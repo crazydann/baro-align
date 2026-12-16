@@ -43,3 +43,20 @@ jobs:
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.55.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - run: node tests/e2e/smoke.js
+      - run: node tests/e2e/usage.js
