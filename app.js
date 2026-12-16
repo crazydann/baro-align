@@ -6,9 +6,9 @@ const $ = s => document.querySelector(s);
 let KEY = 'baro.v1';
 const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나면 새 키 사용)
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
-// 지금 어느 판인지(v8.11): 설정 맨 아래 맺음말에 '바로 v8.11 (39)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
+// 지금 어느 판인지(v8.12): 설정 맨 아래 맺음말에 '바로 v8.12 (40)'으로 적는다. name = 판의 이름 · sw = 서비스 워커 묶음 번호(sw.js의 V = 'baro-vNN-…'의 NN).
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.11', sw: 39 };
+const VER = { name: 'v8.12', sw: 40 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -1189,6 +1189,7 @@ function homeView() {
       <div class="go2">${startBtn()}</div>
     </div>
   </section>
+  ${Account.privacyInvite()}
   </div><aside class="home-records">
   ${weekCard()}
   ${Object.keys(wk).length ? `<section class="card"><h2>최근 7일 단련 부위</h2>
@@ -1666,6 +1667,7 @@ function settingsView() {
   <div class="set"><span>바로 투어 처음부터<small class="st">옷장·코인·클럽·능력치·라운드 기록</small></span><button class="btn ghost" id="tourReset">초기화</button></div>
   </details>
   </div>
+  <div class="account-legal amp-private">${window.ConsentCenter.links()}</div>
   <p class="note">영상은 전송하지 않아요. 운동 기록은 동의한 경우에만 계정에 저장해요.<br>바로 ${VER.name} (${VER.sw})</p>
   </section>`;
 }
@@ -3013,6 +3015,8 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
+  if (t.id === 'baroInviteSetup') { window.ConsentCenter.open(usage); return; }
+  if (t.id === 'baroInviteDecline') { Account.decline(t); return; }
   if (t.id === 'accountOpen') { Account.open(); return; }
   if (t.id === 'settingsLink') {
     if (location.hash !== '#settings') {
@@ -3344,6 +3348,7 @@ document.addEventListener('toggle', e => {
   }
 }, true);
 document.addEventListener('keydown', e => {
+  if ($('#consent-center[open]')) return;
   if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
   // 3칸 선택은 화살표로 옮기고, 옮기면 바로 선택된다 (라디오 버튼과 같은 조작)
   const r = e.target.closest && e.target.closest('[role=radio]');

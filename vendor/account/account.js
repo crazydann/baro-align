@@ -46,6 +46,10 @@ window.BaroAccount = (() => {
     const account = () => user?.verified && api?.current()?.uid === user.uid ? user.uid : null;
     const usage = BaroPortfolio.create(config.amplitude, () => member ? account() : null, window,
       () => !user && !localStorage.getItem(HINT));
+    usage.bindConsentCloud(() => api);
+    const consent = window.ConsentCenter;
+    const legal = () => '<div class="account-legal">' + consent.links() +
+      note('이용 통계 공유는 선택이에요. 공유하지 않아도 가입하고 운동할 수 있어요.') + '</div>';
     const label = () => user ? (member ? '바로 회원' : user.verified ? '공통 계정' : '인증 확인') : '계정 연결';
     function summary() {
       const el = $('#accountOpen');
@@ -58,9 +62,9 @@ window.BaroAccount = (() => {
       const signup = screen === 'signup', reset = screen === 'reset';
       const mode = reset ? '비밀번호 재설정' : signup ? '이메일 가입' : '이메일 로그인';
       return (reset ? note('가입에 사용한 이메일로 재설정 링크를 요청하세요.') :
-        signup ? note('새 공통 계정을 만들고 이메일을 인증하세요. 골퍼 메이커에 이미 가입했다면 로그인해 주세요.') :
+        signup ? note('새 공통 계정을 만들고 이메일을 인증하세요. 골퍼 메이커에 이미 가입했다면 로그인해 주세요.') + legal() :
           note('골퍼 메이커와 같은 계정으로 로그인하세요. 로그인만으로 운동 기록을 보내지 않아요.') +
-          button('Google', 'Google로 계속하기') + '<div class="account-divider">또는</div>') +
+          legal() + button('Google', 'Google로 계속하기') + '<div class="account-divider">또는</div>') +
         '<form id="baroForm"><label>이메일<input id="baroEmail" type="email" autocomplete="email" inputmode="email" autocapitalize="none" required maxlength="254" placeholder="name@example.com"></label>' +
         (reset ? '' : '<label>비밀번호<input id="baroPassword" type="password" required autocomplete="' +
           (signup ? 'new-password" minlength="6" placeholder="6자 이상' : 'current-password') + '"></label>') +
@@ -174,7 +178,7 @@ window.BaroAccount = (() => {
         html += button('Refresh','가입 상태 다시 확인');
       } else if (!member) {
         html += note('바로 회원으로 가입하면 공통 계정의 ID와 가입 시각을 저장해요. 운동 기록은 따로 동의할 때만 연결돼요.') +
-          button('Join','바로 회원으로 가입','big');
+          legal() + button('Join','바로 회원으로 가입','big');
       } else if (comparison) {
         html += compareView();
       } else {
@@ -186,37 +190,48 @@ window.BaroAccount = (() => {
       return html + button('Logout','로그아웃','account-link');
     }
 
+    function privacyInvite() {
+      return '<section id="baroInvite" class="account-box account-privacy amp-private" aria-label="선택 참여"' +
+        (consent.pending(usage) ? '' : ' hidden') + '>' +
+        '<b>바로를 함께 개선해 주세요</b>' +
+        '<p class="account-note" role="status">화면 이동과 버튼 사용 기록으로 불편한 점을 찾아요. 참여하지 않아도 모든 기능을 이용할 수 있어요.</p>' +
+        '<div class="account-actions">' + button('InviteSetup', '참여 설정') +
+          button('InviteDecline', '공유 안 함') + '</div></section>';
+    }
+
     function privacyChoices() {
       if (!usage.available() || comparison || google || screen !== 'login') return '';
-      return '<section class="account-box" aria-label="분석 설정"><b>이용 통계 공유 · 선택</b>' +
-        note('서비스 개선을 위해 화면 이동, 버튼 조작, 운동 시작·완료 여부와 세션 ID를 Amplitude(미국)에 보내요.') +
-        note(usage.isGuest() ? '이 탭에서만 적용돼요. 로그인하거나 탭을 닫으면 비회원 공유가 끝나요.' :
-          '이 기기에서 이 계정에 적용돼요. 골퍼 메이커에서도 별도로 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.') +
-        '<label class="account-consent"><input type="checkbox" id="baroUsage">이용 통계 공유</label>' +
-        note('통계를 켜면 아래 두 항목을 각각 선택할 수 있어요. 통계를 끄면 둘 다 꺼져요.') +
-        '<label class="account-consent"><input type="checkbox" id="baroReplay">세션 리플레이 공유</label>' +
-        note('모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정·운동 진행 화면은 가려요.') +
-        '<label class="account-consent"><input type="checkbox" id="baroEngagement" aria-describedby="baroEngagementInfo">화면 실험·가이드·설문</label>' +
-        '<p class="account-note" id="baroEngagementInfo">화면 조작에 따라 배정된 버전과 가이드·설문에서 고른 답을 Amplitude(미국)에 보내요. 직접 입력한 글자와 운동 정보는 제외해요.</p>' +
+      return '<section class="account-box account-privacy" aria-label="분석 설정">' +
+        '<b>이용 통계 공유 · 선택</b><p class="account-note" role="status" id="baroUsageStatus"></p>' +
+        '<div class="account-actions">' + button('Usage', '참여 설정') + button('Decline', '공유 안 함') + '</div>' +
         '<p id="baroExperimentReload" class="account-note" role="status" hidden>이 탭을 새로고침하면 화면 실험이 다시 적용돼요.</p>' +
-        note('영상과 음성은 보내지 않아요. 언제든 끌 수 있고 앱 이용에 영향이 없어요.') + '</section>';
+        (user ? consent.links() : '') + '</section>';
+    }
+
+    function decline(button) {
+      if (!consent.decline(usage)) {
+        button.closest('.account-privacy').querySelector('[role="status"]').textContent =
+          '선택을 저장하지 못했어요. 이 기기의 저장 공간과 계정을 확인해 주세요.';
+      }
     }
 
     function syncPrivacyChoices() {
-      const stats = $('#baroUsage');
-      if (!stats) return;
-      const replay = $('#baroReplay'), engagement = $('#baroEngagement');
-      stats.checked = usage.isEnabled();
-      stats.disabled = busy;
-      replay.disabled = engagement.disabled = busy || !stats.checked;
-      replay.checked = stats.checked && usage.replayEnabled();
-      engagement.checked = stats.checked && usage.engagementEnabled();
+      const pending = consent.pending(usage);
+      const invite = $('#baroInvite');
+      if (invite) invite.hidden = !pending;
+      const settings = $('#baroUsage');
+      if (!settings) return;
+      const decline = $('#baroDecline');
+      settings.disabled = decline.disabled = busy || !usage.available();
+      decline.hidden = !pending;
+      $('#baroUsageStatus').textContent = pending ? '공유 여부를 선택해 주세요. 언제든 변경할 수 있어요.' :
+        usage.isEnabled() ? '이용 통계를 공유하고 있어요.' : '이용 통계를 공유하지 않아요.';
       $('#baroExperimentReload').hidden = !usage.experimentNeedsReload?.();
     }
 
     function draw() {
       summary();
-      if (!active()) return;
+      if (!active()) { syncPrivacyChoices(); return; }
       const offline = navigator.onLine === false;
       const title = user ? (comparison ? '운동 기록 연결' : user.verified ? '바로 계정' : '이메일 인증') :
         screen === 'signup' ? '회원가입' : screen === 'reset' ? '비밀번호 찾기' : '바로 계정';
@@ -380,10 +395,12 @@ window.BaroAccount = (() => {
     function open() {
       comparison = null; screen = 'login'; status = ''; email = '';
       host.open('<button class="close" data-close aria-label="닫기">닫기</button>' +
-        '<section id="accountPanel" role="region" aria-labelledby="accountTitle"></section>');
+        '<section id="accountPanel" class="amp-private" role="region" aria-labelledby="accountTitle"></section>');
       panel = $('#accountPanel');
       panel.addEventListener('click', e => {
         const el = e.target.closest('button[id]');
+        if (el?.id === 'baroUsage') return consent.open(usage);
+        if (el?.id === 'baroDecline') return decline(el);
         if (el && el.type !== 'submit') run(el.id.slice(4));
       });
       panel.addEventListener('submit', e => {
@@ -392,16 +409,6 @@ window.BaroAccount = (() => {
       });
       panel.addEventListener('change', e => {
         if (e.target.id === 'baroConsent') $('#baroUpload').disabled = !e.target.checked;
-        const { id, checked } = e.target;
-        if (id === 'baroUsage' || id === 'baroReplay' || id === 'baroEngagement') {
-          const ok = id === 'baroUsage' ? usage.setConsent(checked) :
-            id === 'baroReplay' ? usage.setReplay(checked) : usage.setEngagement(checked);
-          usage.activate();
-          // Do not rebuild the login form or lose the user's scroll position.
-          syncPrivacyChoices();
-          status = ok ? '' : messages['records/local'];
-          $('#accountNotice').textContent = status;
-        }
       });
       draw();
       if (configured && !api) void load();
@@ -417,10 +424,14 @@ window.BaroAccount = (() => {
       async function runRefresh() {
         try { await api.refresh(); } catch (e) { status = explain(e); draw(); }
       }
-      window.addEventListener('storage', e => { if (e.key === HINT && e.newValue && !api) void load(); });
+      window.addEventListener('consentchange', syncPrivacyChoices);
+      window.addEventListener('storage', e => {
+        if (e.key === HINT && e.newValue && !api) void load();
+        syncPrivacyChoices();
+      });
       try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, usage, privacyInvite, decline, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
   }
   return { create };

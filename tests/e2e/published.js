@@ -167,6 +167,21 @@ async function accountPreview({ page }, base) {
   assert.equal(firebase.appId, '1:653777966785:web:2a48cabbdcf7a8b455a640');
   assert.ok(/^AIza[\w-]{35}$/.test(firebase.apiKey), '웹 앱 API 키 형식을 확인하세요');
 
+  if (base === LIVE) {
+    // 실제 분석 요청 없이 새 게스트의 확인과 거절을 검증한다.
+    await page.locator('#baroInviteSetup').tap();
+    const dialog = page.locator('#consent-center');
+    assert.equal(await dialog.locator('input:checked').count(), 0);
+    await dialog.locator('[data-consent=all]').tap();
+    await dialog.locator('[data-consent=next]').tap();
+    assert.match(await dialog.innerText(), /미국/);
+    assert.match(await dialog.innerText(), /30일/);
+    assert(await dialog.locator('[data-consent=accept]').isDisabled());
+    await dialog.locator('[data-consent=decline]').tap();
+    await page.locator('#baroInvite').waitFor({ state: 'hidden' });
+    console.log('ok  공개 주소의 게스트 통계 안내와 거절');
+  }
+
   // 운영 SDK를 초기화한 화면만 확인한다. 가입, 로그인, 메일 발송은 실행하지 않는다.
   await page.locator('#settingsLink').click();
   await page.locator('#accountOpen').click();

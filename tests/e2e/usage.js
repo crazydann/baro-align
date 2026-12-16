@@ -45,49 +45,81 @@ async function verify(browser) {
 
   // 홈의 시간 선택과 시트의 재렌더를 운동 시작이나 완료로 집계하지 않는다.
   await page.goto(base);
+  const center = page.locator('#consent-center');
+  const feature = key => page.locator('[data-choice="baro:' + key + '"]');
+  const stats = feature('stats'), replay = feature('replay'), engagement = feature('engage');
+  const action = key => tap('#consent-center [data-consent="' + key + '"]');
+  assert(await page.locator('#baroInvite').isVisible());
+  assert(!await center.isVisible());
+  await tap('#baroInviteSetup');
+  assert(await center.isVisible());
+  assert(!await stats.isChecked());
+  await action('close');
+  await tap('#baroInviteDecline');
+  assert(!await page.locator('#baroInvite').isVisible());
   await tap('#view [data-min="5"]');
   await page.setViewportSize({ width: 320, height: 568 });
   await tap('#settingsLink');
   await tap('#accountOpen');
   await page.locator('#baroForm').waitFor();
-  const engagement = page.getByRole('checkbox', { name: '화면 실험·가이드·설문' });
   assert(await page.locator('#sheetBody').evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert(await page.locator('#accountPanel .account-legal a').count() >= 2);
+  assert(!await page.locator('#baroDecline').isVisible());
   assert.equal(events.length, 0);
-  assert(await page.locator('#baroReplay').isDisabled());
-  assert(await engagement.isDisabled());
-  assert(!await engagement.isChecked());
 
-  // 오프라인에서도 세 항목을 따로 선택하고 철회할 수 있다. 통계 재동의는 이전 선택을 복구하지 않는다.
-  await ctx.setOffline(true);
-  await page.waitForFunction(() => !navigator.onLine);
+  // 앱 내에서 허용 범위를 바꾸고 취소해도 로그인 폼을 유지한다.
+  await page.fill('#baroEmail', 'test@example.com');
   await tap('#baroUsage');
+  assert(!await stats.isChecked());
+  assert(await replay.isDisabled());
+  assert(await engagement.isDisabled());
+  await stats.tap();
   assert(await engagement.isEnabled());
   assert(!await engagement.isChecked());
   await engagement.tap();
   assert(await engagement.isChecked());
-  assert(!await page.locator('#baroReplay').isChecked());
-  await tap('#baroReplay');
-  assert(await engagement.isChecked());
+  assert(!await replay.isChecked());
+  await replay.tap();
   await engagement.tap();
   assert(!await engagement.isChecked());
-  assert(await page.locator('#baroReplay').isChecked());
+  assert(await replay.isChecked());
   await engagement.tap();
-  await tap('#baroUsage');
+  await stats.tap();
   assert(await engagement.isDisabled());
   assert(!await engagement.isChecked());
-  assert(await page.locator('#baroReplay').isDisabled());
+  assert(await replay.isDisabled());
+  assert(!await replay.isChecked());
+  await page.keyboard.press('Escape');
+  await center.waitFor({ state: 'hidden' });
+  assert.equal(await page.inputValue('#baroEmail'), 'test@example.com');
+
+  // 오프라인에서도 철회할 수 있다. 통계 재동의는 이전 선택을 복구하지 않는다.
+  await ctx.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await tap('#baroUsage');
+  await action('decline');
+  await center.waitFor({ state: 'hidden' });
   assert.equal(events.length, 0);
   await ctx.setOffline(false);
   await page.waitForFunction(() => navigator.onLine);
   await tap('#baroUsage');
-  assert(await page.locator('#baroUsage').isChecked());
-  assert(!await page.locator('#baroReplay').isChecked());
+  await stats.tap();
+  assert(!await replay.isChecked());
   assert(!await engagement.isChecked());
+  await action('next');
+  assert(await page.locator('[data-consent="accept"]').isDisabled());
+  await action('age');
+  await action('overseas');
+  assert.equal(events.length, 0);
+  await action('accept');
+  await center.waitFor({ state: 'hidden' });
+  assert.match(await page.locator('#baroUsageStatus').innerText(), /공유하고 있어요/);
   await tap('#sheetBody [data-close]');
   await page.setViewportSize({ width: 390, height: 844 });
   await tap('#tabs [data-r="home"]');
   await page.locator('#view [data-start]').waitFor();
   await page.reload();
+  assert(!await page.locator('#baroInvite').isVisible());
   await tap('#view [data-min="10"]');
   await tap('#view [data-min="5"]');
   await tap('#view [data-min="5"]');
@@ -158,6 +190,7 @@ async function verify(browser) {
   await expectCounts({ baro_tour_play_started: 1, baro_tour_play_finished: 1 });
 
   assert(!JSON.stringify(events).includes(marker));
+  assert(!JSON.stringify(events).includes('test@example.com'));
   const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id']);
   for (const event of events) {
     assert.equal(event.user_id, undefined);
