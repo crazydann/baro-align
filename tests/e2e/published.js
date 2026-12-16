@@ -5,6 +5,7 @@
 // 로그인하거나 기록을 보내지 않는다. 공개 사이트 검사에서만 Firebase 승인 도메인을 한 번 조회한다.
 'use strict';
 const assert = require('node:assert/strict');
+const { acceptPilot, mockPilot, checkFirstNotice } = require('./pilot');
 const { createHash } = require('node:crypto');
 const { readFileSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -163,43 +164,40 @@ async function fits(page, where, selectors) {
 // 첫 게스트가 누르기 전에 한 화면이 열려야 한다. 초안만 바꾸고 전송 동의는 하지 않는다.
 async function reviewGuestConsent(page) {
   const dialog = page.locator('#consent-center[open]');
-  const own = dialog.locator('[data-choice="baro:stats"]');
-  const both = dialog.locator('[data-choice="both"]');
-  const link = dialog.locator('[data-choice="link"]');
+  const all = dialog.locator('[data-choice=all]');
   const accept = dialog.locator('[data-consent=accept]');
-  await dialog.waitFor();
-  await fits(page, '비회원 분석 참여', ['#consent-center']);
+  const terms = dialog.locator('[data-consent=terms]');
+  const decline = dialog.locator('[data-consent=decline]');
+  await checkFirstNotice(page);
+  await fits(page, '비회원 시범 서비스 참여', ['#consent-center']);
   assert.equal(await dialog.locator('input:checked').count(), 0);
+  assert.match(await dialog.innerText(), /시범 서비스/);
+  assert.match(await dialog.innerText(), /가상 광고·팝업 반응 테스트/);
+  assert.match(await dialog.innerText(), /실제 구매나 마케팅 수신 신청은 없어요/);
   assert.match(await dialog.innerText(), /미국/);
   assert.match(await dialog.innerText(), /30일/);
+  assert(await accept.isDisabled() && await decline.isEnabled());
+  await page.keyboard.press('Escape');
+  assert(await dialog.isVisible());
+  await all.tap();
+  assert(await terms.isChecked() && await accept.isDisabled());
+  assert(!await dialog.locator('[data-consent=age]').isChecked());
+  assert(!await dialog.locator('[data-consent=overseas]').isChecked());
+  await dialog.locator('[data-consent=overseas]').tap();
   assert(await accept.isDisabled());
-  await own.tap();
-  assert(await own.isChecked() && !await both.isChecked() && await link.isDisabled());
-  await both.tap();
-  assert(await both.isChecked() && !await own.isChecked());
-  assert(await link.isEnabled() && !await link.isChecked());
-  await link.tap();
-  assert(await link.isChecked());
-  await own.tap();
-  assert(!await link.isChecked() && await link.isDisabled());
-  await dialog.locator('[data-consent=close]').tap();
-  await dialog.waitFor({ state: 'hidden' });
-  const launch = page.locator('#baroInviteSetup');
-  assert(await launch.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
-  await launch.tap();
-  await dialog.waitFor();
-  assert.equal(await dialog.locator('input:checked').count(), 0);
-  await both.tap();
-  await dialog.locator('[data-consent=overseas]').tap();
-  assert(await accept.isDisabled(), '나이 확인 전에는 동의할 수 없어야 해요');
   await dialog.locator('[data-consent=age]').tap();
-  assert(!await link.isChecked() && await accept.isEnabled(), '두 앱 연결은 선택 사항이어야 해요');
-  await dialog.locator('[data-consent=overseas]').tap();
-  assert(await accept.isDisabled(), '국외 이전 허용 없이는 수집할 수 없어야 해요');
-  await dialog.locator('[data-consent=decline]').tap();
-  await dialog.waitFor({ state: 'hidden' });
-  await page.locator('#baroInvite').waitFor({ state: 'hidden' });
-  console.log('ok  비회원 첫 화면 · 두 앱 선택과 선택적 연결 · 나이 확인 · 거절');
+  assert(await accept.isEnabled());
+  await terms.tap();
+  assert(await accept.isDisabled());
+  await decline.tap();
+  const back = dialog.locator('[data-consent=back]');
+  await back.waitFor();
+  await page.keyboard.press('Escape');
+  assert(await back.isVisible());
+  await page.reload();
+  await all.waitFor();
+  assert.equal(await dialog.locator('input:checked').count(), 0);
+  console.log('ok  시범 서비스 참여 거절 시 진입 차단 · 다시 방문하면 새 안내');
 }
 
 async function accountPreview({ page }, base) {
@@ -209,25 +207,11 @@ async function accountPreview({ page }, base) {
   assert.equal(firebase.appId, '1:653777966785:web:2a48cabbdcf7a8b455a640');
   assert.ok(/^AIza[\w-]{35}$/.test(firebase.apiKey), '웹 앱 API 키 형식을 확인하세요');
 
-  if (base === LIVE) await reviewGuestConsent(page);
-  else assert(!await page.locator('#consent-center').isVisible());
-
-  // 운영 SDK를 초기화한 화면만 확인한다. 가입, 로그인, 메일 발송은 실행하지 않는다.
-  await page.locator('#settingsLink').click();
-  await page.locator('#accountOpen').click();
-  await page.locator('#baroGoogle:enabled').waitFor();
-  await page.locator('#baroLogin:enabled').waitFor();
-  await fits(page, '로그인', ['#baroGoogle', '#baroForm', '#baroLogin']);
-  await page.locator('#baroSignup').click();
-  await page.locator('#baroCreate:enabled').waitFor();
-  await page.locator('#baroBack').click();
-  await page.locator('#baroForgot').click();
-  await page.locator('#baroSendReset:enabled').waitFor();
-  await page.locator('#accountPanel [data-close]').click();
-  await page.locator('#sheet').waitFor({ state: 'hidden' });
-  console.log('ok  바로 전용 Firebase 웹 앱 · Google 및 이메일 로그인, 가입, 비밀번호 재설정 화면');
-
-  if (base !== LIVE) return;
+  if (base !== LIVE) {
+    assert(!await page.locator('#consent-center').isVisible());
+    return previewForms(page);
+  }
+  await reviewGuestConsent(page);
   const endpoint = new URL('https://identitytoolkit.googleapis.com/v1/projects');
   endpoint.searchParams.set('key', firebase.apiKey);
   await page.route(endpoint.href, route => {
@@ -246,6 +230,48 @@ async function accountPreview({ page }, base) {
   assert.ok([firebase.projectId, '653777966785'].includes(result.project), '공통 Firebase 프로젝트 불일치');
   assert.equal(result.authorized, true, 'Firebase 승인 도메인에서 crazydann.github.io를 확인하세요');
   console.log('ok  Firebase에서 공통 프로젝트 및 공개 로그인 도메인 확인');
+}
+
+async function previewForms(page) {
+  // 운영 SDK를 초기화한 화면만 확인한다. 가입, 로그인, 메일 발송은 실행하지 않는다.
+  await page.locator('#settingsLink').click();
+  await page.locator('#accountOpen').click();
+  await page.locator('#baroGoogle:enabled').waitFor();
+  await page.locator('#baroLogin:enabled').waitFor();
+  await fits(page, '로그인', ['#baroGoogle', '#baroForm', '#baroLogin']);
+  await page.locator('#baroSignup').click();
+  await page.locator('#baroCreate:enabled').waitFor();
+  await page.locator('#baroBack').click();
+  await page.locator('#baroForgot').click();
+  await page.locator('#baroSendReset:enabled').waitFor();
+  await page.locator('#accountPanel [data-close]').click();
+  await page.locator('#sheet').waitFor({ state: 'hidden' });
+  console.log('ok  바로 전용 Firebase 웹 앱 · Google 및 이메일 로그인, 가입, 비밀번호 재설정 화면');
+}
+
+// 공개 사이트에서는 참여하지 않는다. 지문이 일치한 파일로 별도 로컬 프로필에서 로그인 화면을 확인한다.
+async function previewIsolated(browser) {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 320, height: 568 },
+    isMobile: true, hasTouch: true, locale: 'ko-KR' });
+  try {
+    const files = new Map(expected().entries.map(e => [new URL(e.file, LIVE).href, e.file]));
+    const errors = [];
+    context.on('weberror', e => errors.push(message(e.error())));
+    await context.route('**/*', route => {
+      const request = route.request(), file = files.get(request.url());
+      if (file && request.method() === 'GET') {
+        return route.fulfill({ path: path.resolve(__dirname, '../..', file === './' ? 'index.html' : file) });
+      }
+      errors.push('외부 요청 차단 ' + new URL(request.url()).pathname);
+      return route.abort();
+    });
+    await mockPilot(context);
+    const page = await context.newPage();
+    await page.goto(LIVE);
+    await acceptPilot(page);
+    await previewForms(page);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
 }
 
 async function offline({ context, page, errors }, base) {
@@ -271,6 +297,8 @@ async function offline({ context, page, errors }, base) {
     assert.deepEqual(dimensions, [size, size]);
   }
   assert((await page.goto(start)).fromServiceWorker(), '앱 시작 주소를 오프라인에서 열 수 없어요');
+  // 설치 캐시와 오프라인 전용 프로필만 사용하고 이 세션은 다시 연결하지 않는다.
+  if (base === LIVE) await acceptPilot(page);
   await page.locator('#view [data-start]').click({ trial: true });
   await fits(page, '앱 시작 화면', ['#view', '#tabs']);
   console.log('ok  오프라인 새로고침 · standalone 설치 정보와 아이콘, 시작 주소 · 비회원 홈');
@@ -311,15 +339,21 @@ async function standalone(base) {
     const page = context.pages()[0];
     await page.goto(base, { timeout: 30000 });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 45000 });
-    // 설치 검사는 별도 프로필의 첫 방문이다. 거절한 선택이 독립 창에도 이어져야 한다.
+    // 온라인에서는 참여하지 않는다. 설치 후 오프라인에서만 격리된 테스트 기기의 설정을 변경한다.
     if (base === LIVE) {
       await page.locator('#consent-center[open] [data-consent=decline]').click();
-      await page.locator('#consent-center').waitFor({ state: 'hidden' });
+      await page.locator('#consent-center[open] [data-consent=back]').waitFor();
     }
     const cdp = await context.newCDPSession(page);
     await cdp.send('PWA.install', { manifestId, installUrlOrBundleUrl: base });
     try {
       await cdp.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
+      if (base === LIVE) {
+        await context.setOffline(true);
+        await page.waitForFunction(() => !navigator.onLine);
+        await page.locator('#consent-center[open] [data-consent=back]').click();
+        await acceptPilot(page);
+      }
       await page.locator('#settingsLink').click();
       await page.locator('#settingsPanel [data-st="prefs"] > summary').click();
       await page.locator('#birthYear').fill('1994');
@@ -356,6 +390,7 @@ async function standalone(base) {
     const site = await waitForPublish(browser, base);
     await accountPreview(site, base);
     await offline(site, base);
+    if (base === LIVE) await previewIsolated(browser);
   } finally { await browser.close(); }
   await standalone(base);
 })().catch(e => {

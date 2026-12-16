@@ -67,10 +67,10 @@ function snapshot(snap) {
   return { version, revision, count, payload, updatedAt: updatedAt.toMillis() };
 }
 
-const consentVersion = '20261216';
+const consentVersion = '20261216-pilot-v1';
 function consentChoice({ golf, baro, link } = {}) {
-  if (![golf, baro].every(level => [0, 1, 3, 5, 7].includes(level)) ||
-      typeof link !== 'boolean' || (link && (!golf || !baro))) throw error('consent/invalid');
+  if (![golf, baro].every(level => level === 0 || level === 15) ||
+      typeof link !== 'boolean' || (link && (golf !== 15 || baro !== 15))) throw error('consent/invalid');
   return { golf, baro, link };
 }
 
@@ -78,9 +78,13 @@ function consentSnapshot(snap) {
   if (!snap.exists()) return null;
   const data = snap.data();
   const { version, revision, updatedAt } = data;
-  if (version !== consentVersion || !Number.isSafeInteger(revision) || revision < 1 ||
+  if (!Number.isSafeInteger(revision) || revision < 1 ||
       typeof updatedAt?.toMillis !== 'function') throw error('consent/invalid');
-  return { ...consentChoice(data), revision, time: Math.floor(updatedAt.toMillis()) };
+  const time = Math.floor(updatedAt.toMillis());
+  // Keep the receipt sequence, but never carry an older grant into the pilot.
+  if (version === '20261216') return { golf: 0, baro: 0, link: false, revision, time, legacy: true };
+  if (version !== consentVersion) throw error('consent/invalid');
+  return { ...consentChoice(data), revision, time };
 }
 
 // No Firebase User, credential, token, document reference or raw server error
@@ -274,7 +278,7 @@ export function connect(firebaseConfig, onUser, emulator = false) {
         });
         check();
         const saved = consentSnapshot(await getDoc(ref));
-        if (saved?.revision !== revision) throw error('consent/conflict');
+        if (saved?.revision !== revision || saved.legacy) throw error('consent/conflict');
         return saved;
       });
     },

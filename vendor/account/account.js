@@ -50,7 +50,7 @@ window.BaroAccount = (() => {
     usage.bindConsentCloud(() => api);
     const consent = window.ConsentCenter;
     const legal = () => '<div class="account-legal">' + consent.links() +
-      note('이용 통계 공유는 선택이에요. 공유하지 않아도 가입하고 운동할 수 있어요.') + '</div>';
+      note('가입 후에는 회원으로 시범 서비스 참여를 확인해 주세요. 운동 기록 연결은 별도로 선택해요.') + '</div>';
     const label = () => user ? (member ? '바로 회원' : user.verified ? '공통 계정' : '인증 확인') : '계정 연결';
     function summary() {
       const el = $('#accountOpen');
@@ -191,19 +191,11 @@ window.BaroAccount = (() => {
       return html + button('Logout','로그아웃','account-link');
     }
 
-    function privacyInvite() {
-      return '<section id="baroInvite" class="account-privacy amp-private" aria-label="이용 통계 공유 선택"' +
-        (consent.pending(usage) ? '' : ' hidden') + '>' +
-        '<div><b>이용 통계 공유</b><small>참여는 선택이에요</small></div>' +
-        '<div class="account-actions">' + button('InviteSetup', '참여 설정') +
-          button('InviteDecline', '공유 안 함') + '</div><p role="status"></p></section>';
-    }
-
     function privacyChoices() {
       if (!usage.available() || comparison || google || screen !== 'login') return '';
       return '<section class="account-box account-privacy" aria-label="분석 설정">' +
-        '<b>이용 통계 공유 · 선택</b><p class="account-note" role="status" id="baroUsageStatus"></p>' +
-        '<div class="account-actions">' + button('Usage', '참여 설정') + button('Decline', '공유 안 함') + '</div>' +
+        '<b>시범 서비스</b><p class="account-note" role="status" id="baroUsageStatus"></p>' +
+        '<div class="account-actions">' + button('Usage', '시범 서비스 참여 설정') + button('Decline', '참여하지 않기') + '</div>' +
         '<p id="baroExperimentReload" class="account-note" role="status" hidden>이 탭을 새로고침하면 화면 실험이 다시 적용돼요.</p>' +
         (user ? consent.links() : '') + '</section>';
     }
@@ -217,15 +209,13 @@ window.BaroAccount = (() => {
 
     function syncPrivacyChoices() {
       const pending = consent.pending(usage);
-      const invite = $('#baroInvite');
-      if (invite) invite.hidden = !pending;
       const settings = $('#baroUsage');
       if (!settings) return;
       const decline = $('#baroDecline');
       settings.disabled = decline.disabled = busy || !usage.available();
       decline.hidden = !pending;
-      $('#baroUsageStatus').textContent = pending ? '공유 여부를 선택해 주세요. 언제든 변경할 수 있어요.' :
-        usage.isEnabled() ? '이용 통계를 공유하고 있어요.' : '이용 통계를 공유하지 않아요.';
+      $('#baroUsageStatus').textContent = pending ? '모든 항목에 동의하면 테스트에 참여할 수 있어요.' :
+        usage.isEnabled() ? '테스트에 참여해 이용 통계를 공유하고 있어요.' : '테스트 참여를 중단했어요.';
       $('#baroExperimentReload').hidden = !usage.experimentNeedsReload?.();
     }
 
@@ -277,6 +267,7 @@ window.BaroAccount = (() => {
       host.select(user?.uid || null);
       draw();
       if (user?.verified) void checkMember(id);
+      else if (!user) usage.activate();
     }
 
     async function load() {
@@ -426,7 +417,7 @@ window.BaroAccount = (() => {
       if (elapsed < 0 || elapsed >= 1800000 || !member || !account()) return;
       const home = $('#view .home-shell');
       usage.onMemberGuideView('home', () => {
-        if (home?.isConnected) void usage.record('first_login_home_viewed');
+        if (home?.isConnected) void usage.record('pilot_first_login_home_viewed');
       });
     }
     function start() {
@@ -446,7 +437,7 @@ window.BaroAccount = (() => {
       });
       try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, privacyInvite, decline, homeShown, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, usage, homeShown, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
   }
   return { create };

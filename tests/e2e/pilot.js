@@ -1,0 +1,53 @@
+// 시범 서비스의 실제 참여 버튼을 사용한다. 새 브라우저 프로필에서만 실행한다.
+'use strict';
+const assert = require('node:assert/strict');
+const isolated = new WeakSet();
+
+// 첫 방문 안내는 하나의 모달에서만 보여야 한다. 배경 홈에는 별도 배너나 같은 문구가 없다.
+async function checkFirstNotice(page) {
+  const dialog = page.locator('#consent-center[open]');
+  await dialog.waitFor();
+  await page.locator('#view .home-shell').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  assert.match(await dialog.innerText(), /Amplitude 기능을 체험하는 가상 서비스/);
+  assert.equal(await page.locator('#baroInvite, #baroInviteSetup, #baroInviteDecline').count(), 0);
+  const background = await page.locator('body > :visible:not(#consent-center)').allInnerTexts();
+  assert.doesNotMatch(background.join('\n'), /시범 서비스|시범 참여|참여 안내|가상 광고|이용 통계 공유|Amplitude 기능/);
+}
+
+async function acceptPilot(page) {
+  assert(isolated.has(page.context()) || await page.evaluate(() => !navigator.onLine),
+    '모의 수신기나 오프라인 프로필 없이 시범 참여할 수 없어요.');
+  const dialog = page.locator('#consent-center[open]');
+  await dialog.locator('[data-choice=all]').click();
+  const accept = dialog.locator('[data-consent=accept]');
+  assert(await accept.isDisabled());
+  await dialog.locator('[data-consent=age]').click();
+  assert(await accept.isDisabled());
+  await dialog.locator('[data-consent=overseas]').click();
+  await accept.click();
+  await dialog.waitFor({ state: 'hidden' });
+}
+
+// 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
+async function mockPilot(context, events = []) {
+  const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Headers': '*' };
+  await context.route('https://api2.amplitude.com/2/httpapi', route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    const batch = req.postDataJSON().events;
+    events.push(...batch);
+    return route.fulfill({ headers, json: { code: 200, events_ingested: batch.length } });
+  });
+  await context.route('https://sr-client-cfg.amplitude.com/config/**', route => route.fulfill({
+    headers, json: { configs: { sessionReplay: { sr_sampling_config: { capture_enabled: false } } } }
+  }));
+  const script = body => route => route.fulfill({ contentType: 'text/javascript', body });
+  await context.route('https://cdn.amplitude.com/script/*.experiment.js',
+    script('window.webExperiment = { setConsentStatus() {}, trackEvent() {} };'));
+  await context.route('https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz',
+    script('window.engagement = { boot() {}, forwardEvent() {}, shutdown() {} };'));
+  isolated.add(context);
+}
+
+module.exports = { acceptPilot, mockPilot, checkFirstNotice };

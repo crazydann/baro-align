@@ -85,10 +85,27 @@ async function check() {
     assert.equal(client.setConsent(false), true);
     assert.deepEqual([...storage], [['gm-usage-v1-' + uid, 'yes']]);
   }
+  {
+    // 같은 계정이 두 앱에 가입했더라도 이 앱에서 다른 앱을 대신해 참여할 수 없다.
+    const { client, calls, storage } = fixture();
+    storage.set('portfolio.joined.v3.golf.' + uid, 'US:peer-app');
+    client.bindConsentCloud(() => null);
+    const form = client.choice();
+    assert(form.pending && form.paired);
+    for (let baro = 1; baro < 15; baro++) {
+      assert.equal(form.save({ baro, golf: 0, link: false }, true), false);
+    }
+    assert.equal(form.save({ baro: 15, golf: 0, link: false }), false);
+    assert.equal(form.save({ baro: 15, golf: 15, link: true }, true), false);
+    assert.equal(client.setConsent(true), false);
+    assert.equal(client.choice().pending, true);
+    assert.deepEqual(calls, []);
+  }
   console.log('ok   회원별 · 기기별 명시적 동의만 적용 · 다른 앱의 동의와 분리 · 소급 전송 없음');
 
   // Hold the SDK boot notification until the original screen or consent may be gone.
-  for (const mode of ['member', 'stats-only', 'private-url', 'hidden', 'offline', 'switched', 'revoked']) {
+  for (const mode of ['member', 'stats-only', 'no-marketing', 'private-url', 'hidden', 'offline', 'switched',
+    'revoked', 'marketing-revoked']) {
     const { client, env, auth } = fixture(project, { hash: '#home' });
     let frame, bridge, ready = false, seen = 0;
     env.document = { querySelector: () => null, getElementById: () => null };
@@ -100,9 +117,18 @@ async function check() {
       return { get ready() { return ready; }, forward() {}, visible() {} };
     } };
     if (mode === 'private-url') env.location.search = '?test=1';
-    client.setConsent(true);
-    if (mode !== 'stats-only') client.setEngagement(true);
-    client.activate();
+    if (mode === 'stats-only' || mode === 'no-marketing') {
+      // SDK의 부분 허용 상태는 클라우드에 연결하지 않은 테스트 인스턴스에서만 재현한다.
+      assert.equal(client.setConsent(true), true);
+      if (mode === 'no-marketing') assert.equal(client.setEngagement(true), true);
+      client.activate();
+      assert.equal(client.marketingEnabled(), false);
+    } else {
+      assert.equal(client.choice().save({ baro: 15, golf: 0, link: false }, true), true);
+      assert.equal(client.marketingEnabled(), true);
+    }
+    assert.equal(await client.record('first_login_home_viewed'), false);
+    assert.equal(await client.record('pilot_first_login_home_viewed'), false);
     client.onMemberGuideView('home', () => { seen++; });
     frame();
     if (mode === 'stats-only' || mode === 'private-url') {
@@ -117,6 +143,12 @@ async function check() {
     if (mode === 'offline') env.navigator.onLine = false;
     if (mode === 'switched') auth.current = 'anotherMember';
     if (mode === 'revoked') client.setEngagement(false);
+    if (mode === 'marketing-revoked') {
+      assert.equal(client.setEngagement(false), true);
+      assert.equal(client.setEngagement(true), true);
+      assert.equal(client.engagementEnabled(), true);
+      assert.equal(client.marketingEnabled(), false);
+    }
     ready = true;
     bridge.onReady();
     frame?.();
@@ -124,7 +156,7 @@ async function check() {
     frame?.();
     assert.equal(seen, mode === 'member' ? 1 : 0, mode);
   }
-  console.log('ok   가이드 준비 시점에 회원·공유 범위·화면·온라인 상태를 다시 확인하고 한 번만 실행');
+  console.log('ok   가이드 준비 시점에 회원·가상 광고 테스트 동의·화면·온라인 상태를 다시 확인하고 한 번만 실행');
 
   {
     const { client, env, calls } = fixture(project, { pathname: '/baro-align/index.html' });

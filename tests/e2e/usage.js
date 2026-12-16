@@ -1,6 +1,7 @@
 // 합성 게스트와 회원의 행동, 실제 HTTP 페이로드를 검사한다. 모든 요청은 이 프로세스에서 처리한다.
 'use strict';
 const assert = require('node:assert/strict');
+const { acceptPilot, mockPilot, checkFirstNotice } = require('./pilot');
 const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -8,12 +9,11 @@ const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../..');
 const origin = 'https://crazydann.github.io', base = origin + '/baro-align/';
-const endpoint = 'https://api2.amplitude.com/2/httpapi';
 const key = 'baro.v1';
 const marker = 'PrivateSearch321';
-const firstHome = 'first_login_home_viewed';
+const firstHome = 'pilot_first_login_home_viewed';
 
-async function fixture(browser) {
+async function fixture(browser, memberOnly = false) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', locale: 'ko-KR', timezoneId: 'Asia/Seoul'
@@ -25,19 +25,15 @@ async function fixture(browser) {
     if (url.startsWith(base)) {
       const file = path.resolve(root, new URL(url).pathname.slice('/baro-align/'.length) || 'index.html');
       if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({ path: file });
-    } else if (url === endpoint) {
-      const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type' };
-      if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
-      events.push(...req.postDataJSON().events);
-      return route.fulfill({ headers, json: { code: 200, events_ingested: 1 } });
     }
     errors.push('Unexpected request ' + new URL(url).pathname);
     return route.abort();
   });
+  await mockPilot(ctx, events);
   const page = await ctx.newPage();
   page.setDefaultTimeout(9000);
   const tap = selector => page.locator(selector).first().tap();
-  const count = name => events.filter(e => e.event_type === name).length;
+  const count = name => events.filter(e => e.event_type === name && (!memberOnly || e.event_properties.visitor_type === 'member')).length;
   async function expectCounts(expected) {
     for (let n = 0; n < 100 && Object.keys(expected).some(name => count(name) < expected[name]); n++) await delay(30);
     assert.deepEqual(errors, []);
@@ -49,102 +45,90 @@ async function fixture(browser) {
 async function verify(browser) {
   const { ctx, page, tap, events, expectCounts } = await fixture(browser);
 
-  // 홈의 시간 선택과 시트의 재렌더를 운동 시작이나 완료로 집계하지 않는다.
+  // 이전에 공유를 거절한 비회원도 시범 서비스 참여 전 모든 항목을 다시 확인한다.
+  await page.addInitScript(() => {
+    if (!sessionStorage.visited) {
+      localStorage.setItem('baro-align.analytics.v3.declined', '20261216');
+      sessionStorage.visited = '1';
+    }
+  });
   await page.goto(base);
   const center = page.locator('#consent-center[open]');
-  const feature = key => page.locator('[data-choice="baro:' + key + '"]');
-  const stats = feature('stats'), replay = feature('replay'), engagement = feature('engage');
-  const both = center.locator('[data-choice=both]'), link = center.locator('[data-choice=link]');
-  const accept = center.locator('[data-consent=accept]');
+  const all = center.locator('[data-choice=all]');
+  const accept = center.locator('[data-consent=accept]'), decline = center.locator('[data-consent=decline]');
   const action = key => center.locator('[data-consent="' + key + '"]').tap();
-  await center.waitFor();
+  await checkFirstNotice(page);
   assert.equal(await center.locator('input:checked').count(), 0);
+  assert(await accept.isDisabled() && await decline.isEnabled());
+  assert.equal(await center.locator('[data-consent=close]').count(), 0);
+  await page.keyboard.press('Escape');
+  assert(await center.isVisible());
+  await all.tap();
+  assert(!await center.locator('[data-consent=age]').isChecked());
+  assert(!await center.locator('[data-consent=overseas]').isChecked());
+  await action('age');
   assert(await accept.isDisabled());
-  await both.tap();
-  assert(await link.isEnabled() && !await link.isChecked());
-  await link.tap();
-  assert(await link.isChecked());
-  await stats.tap();
-  assert(!await both.isChecked() && await link.isDisabled() && !await link.isChecked());
-  await action('close');
-  await center.waitFor({ state: 'hidden' });
-  assert(await page.locator('#baroInvite').isVisible());
-  await tap('#baroInviteSetup');
+  await action('overseas');
+  for (const scope of ['terms', 'stats', 'replay', 'engage', 'marketing', 'link']) {
+    const box = center.locator(scope === 'terms' ? '[data-consent=terms]' : '[data-choice=' + scope + ']');
+    assert(await box.isChecked() && await accept.isEnabled());
+    await box.tap();
+    assert(!await all.isChecked() && await accept.isDisabled(), scope);
+    await box.tap();
+    assert(await all.isChecked() && await accept.isEnabled());
+  }
+  await action('decline');
+  await center.locator('[data-consent=back]').waitFor();
+  await page.keyboard.press('Escape');
+  assert(await center.isVisible());
+  await action('back');
   assert.equal(await center.locator('input:checked').count(), 0);
-  await action('close');
-  await center.waitFor({ state: 'hidden' });
-  await tap('#baroInviteDecline');
-  assert(!await page.locator('#baroInvite').isVisible());
-  await tap('#view [data-min="5"]');
+  await page.reload();
+  await all.waitFor();
+  assert.equal(events.length, 0);
+  await acceptPilot(page);
+  await expectCounts({ service_opened: 1 });
+  const receipt = () => page.evaluate(() => JSON.parse(localStorage.getItem('portfolio.guest.v4')));
+  const guest = await receipt();
+  assert.equal(guest.version, 'guest-20261216-v5');
+  assert.deepEqual([guest.baro, guest.golf, guest.link], [15, 0, false]);
   await page.setViewportSize({ width: 320, height: 568 });
   await tap('#settingsLink');
   await tap('#accountOpen');
   await page.locator('#baroForm').waitFor();
   assert(await page.locator('#sheetBody').evaluate(el => el.scrollWidth <= el.clientWidth));
   assert(await page.locator('#accountPanel .account-legal a').count() >= 2);
-  assert(!await page.locator('#baroDecline').isVisible());
-  assert.equal(events.length, 0);
 
-  // 앱 내에서 허용 범위를 바꾸고 취소해도 로그인 폼을 유지한다.
+  // 참여 내역을 확인하고 취소해도 로그인 폼을 유지한다.
   await page.fill('#baroEmail', 'test@example.com');
   await tap('#baroUsage');
-  assert(!await stats.isChecked());
-  await action('options');
-  assert(await replay.isDisabled());
-  assert(await engagement.isDisabled());
-  await stats.tap();
-  assert(await engagement.isEnabled());
-  assert(!await engagement.isChecked());
-  await engagement.tap();
-  assert(await engagement.isChecked());
-  assert(!await replay.isChecked());
-  await replay.tap();
-  await engagement.tap();
-  assert(!await engagement.isChecked());
-  assert(await replay.isChecked());
-  await engagement.tap();
-  // 두 앱에서 이 앱만으로 돌아오면 선택에서 빠진 앱의 상세 항목도 해제된다.
-  await both.tap();
-  const golfReplay = center.locator('[data-choice="golf:replay"]');
-  const golfEngage = center.locator('[data-choice="golf:engage"]');
-  await golfReplay.tap();
-  await golfEngage.tap();
-  await stats.tap();
-  assert(await golfReplay.isDisabled() && !await golfReplay.isChecked());
-  assert(await golfEngage.isDisabled() && !await golfEngage.isChecked());
+  assert(await center.locator('[data-choice=marketing]').isChecked());
+  assert.equal(await center.locator('input:not(:checked)').count(), 0);
   await page.keyboard.press('Escape');
   await center.waitFor({ state: 'hidden' });
   assert.equal(await page.inputValue('#baroEmail'), 'test@example.com');
 
-  // 오프라인에서도 철회할 수 있다. 통계 재동의는 이전 선택을 복구하지 않는다.
+  // 오프라인에서도 즉시 철회한다. 연결이 복구되어도 다시 참여하기 전에는 전송하지 않는다.
   await ctx.setOffline(true);
   await page.waitForFunction(() => !navigator.onLine);
   await tap('#baroUsage');
   await action('decline');
-  await center.waitFor({ state: 'hidden' });
-  assert.equal(events.length, 0);
+  await center.locator('[data-consent=back]').waitFor();
+  assert.equal(await receipt(), null);
+  const before = events.length;
   await ctx.setOffline(false);
   await page.waitForFunction(() => navigator.onLine);
-  await tap('#baroUsage');
-  await stats.tap();
-  assert(!await replay.isChecked());
-  assert(!await engagement.isChecked());
-  assert(await accept.isDisabled());
-  await action('age');
-  assert(await accept.isDisabled());
-  await action('overseas');
-  assert(await accept.isEnabled());
-  assert.equal(events.length, 0);
-  await action('accept');
-  await center.waitFor({ state: 'hidden' });
-  assert.match(await page.locator('#baroUsageStatus').innerText(), /공유하고 있어요/);
+  await action('back');
+  assert.equal(await center.locator('input:checked').count(), 0);
+  assert.equal(events.length, before);
+  await acceptPilot(page);
   await tap('#sheetBody [data-close]');
   await page.setViewportSize({ width: 390, height: 844 });
   await tap('#tabs [data-r="home"]');
   await page.locator('#view [data-start]').waitFor();
   await page.reload();
   assert(!await center.isVisible());
-  assert(!await page.locator('#baroInvite').isVisible());
+  assert.equal(await page.locator('#baroInvite').count(), 0);
   await tap('#view [data-min="10"]');
   await tap('#view [data-min="5"]');
   await tap('#view [data-min="5"]');
@@ -233,7 +217,7 @@ async function verify(browser) {
 
 // Firebase와 CDN만 대체한다. 가입 화면, 참여 설정, G&S 전달·대기열은 배포 코드를 거친다.
 async function verifyFirstHome(browser, scenario) {
-  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser, true);
   const script = body => ({ body, contentType: 'text/javascript' });
   await page.route(base + 'vendor/account/firebase.js', route => route.fulfill(script(`
     export function connect(_, observe) {
@@ -246,7 +230,7 @@ async function verifyFirstHome(browser, scenario) {
         enrolled: () => !!sessionStorage.joined,
         join() { sessionStorage.joined = '1'; return ${scenario !== 'other-device'}; },
         readConsent: () => JSON.parse(sessionStorage.receipt || 'null') ||
-          (${scenario === 'syncing'} ? { golf: 1, baro: 0, link: false, revision: 1 } : null),
+          (${scenario === 'syncing'} ? { golf: 15, baro: 0, link: false, revision: 1 } : null),
         async saveConsent(revision, value) {
           if (${scenario === 'syncing'}) await new Promise(resolve => { window.finishSync = resolve; });
           const next = { ...value, revision: revision + 1 };
@@ -256,12 +240,14 @@ async function verifyFirstHome(browser, scenario) {
       };
     }
   `)));
-  await page.route('https://cdn.amplitude.com/script/*.experiment.js', route => route.fulfill(script(
-    'window.webExperiment = { setConsentStatus() {}, trackEvent() {} };')));
   await page.route('https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz', route => route.fulfill(script(`
     window.guideEvents = [];
     window.engagement = {
-      boot: () => window.finishBoot ? undefined : new Promise(resolve => { window.finishBoot = resolve; }),
+      boot({ user }) {
+        if (!user.user_id || window.finishBoot) return;
+        window.guideEvents = [];
+        return new Promise(resolve => { window.finishBoot = resolve; });
+      },
       forwardEvent: event => window.guideEvents.push(event),
       shutdown() {}
     };
@@ -296,47 +282,92 @@ async function verifyFirstHome(browser, scenario) {
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   }
   async function assertDelivery(expected, local = expected) {
-    await expectCounts({ [firstHome]: expected });
+    await expectCounts({ [firstHome]: expected, first_login_home_viewed: 0 });
+    assert(!await page.evaluate(() => window.guideEvents.some(e => e.event_type === 'first_login_home_viewed')));
     const forwarded = await page.evaluate(name => window.guideEvents.filter(e => e.event_type === name), firstHome);
     assert.equal(forwarded.length, local);
     for (const e of forwarded) assert.equal(e.event_properties.service, 'baro-align');
     for (const e of events.filter(e => e.event_type === firstHome)) {
       assert.equal(e.event_properties.service, 'baro-align');
       assert.equal(e.event_properties.visitor_type, 'member');
+      assert.equal(e.event_properties.identity_scope, scenario === 'syncing' ? 'member_linked' : 'member_app');
       assert.match(e.user_id, /^[a-f0-9]{64}$/);
     }
     assert.doesNotMatch(JSON.stringify([events, forwarded]), /SyntheticBaro01|tester@|SyntheticPass/);
   }
 
+  const dialog = page.locator('#consent-center[open]');
   await page.goto(base);
-  await tap('[data-consent=decline]');
+  if (scenario === 'returning') {
+    // 직전 버전에서 이미 통계와 실험에 참여하던 회원의 다음 접속을 재현한다.
+    await page.evaluate(() => {
+      sessionStorage.signedIn = sessionStorage.joined = '1';
+      sessionStorage.receipt = JSON.stringify({ golf: 0, baro: 0, link: false, revision: 4, legacy: true });
+      localStorage.setItem('baro.auth.present', '1');
+      localStorage.setItem('portfolio.choice.v3.SyntheticBaro01', JSON.stringify({
+        golf: 0, baro: 5, link: false, projects: { baro: 'US:' + window.BaroConfig.amplitude.projectKey },
+        version: '20261216', time: Date.now(), revision: 4, dirty: false, age: true, overseas: true
+      }));
+    });
+    await page.reload();
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('input:checked').count(), 0);
+    assert.equal(await page.evaluate(() => !!window.guideEvents), false);
+    await tap('[data-consent=decline]');
+    await dialog.locator('[data-consent=back]').waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.receipt)),
+      { golf: 0, baro: 0, link: false, revision: 5 });
+    await page.reload();
+    await dialog.locator('[data-choice=all]').waitFor();
+    assert.equal(await dialog.locator('input:checked').count(), 0);
+    assert.equal(events.length, 0);
+    await expectCounts({ [firstHome]: 0 });
+    console.log('ok   기존 회원도 시범 참여 거절 시 전송 없이 다음 방문에 다시 안내');
+    await ctx.close();
+    return;
+  }
+  await acceptPilot(page);
   await tap('#settingsLink');
   await tap('#accountOpen');
   await login();
   await tap('#baroJoin');
   await page.locator('#baroCompare').waitFor();
-  if (scenario === 'declined') {
-    await tap('#baroDecline');
-    await backHome();
-    await tap('#settingsLink');
-    await tap('#accountOpen');
-    assert.equal(events.length, 0);
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('input:checked').count(), 0);
+  if (scenario === 'declined' || scenario === 'no-marketing') {
+    if (scenario === 'no-marketing') {
+      await tap('[data-choice=all]');
+      await tap('[data-consent=age]');
+      await tap('[data-consent=overseas]');
+      await tap('[data-choice=marketing]');
+      assert(await dialog.locator('[data-consent=accept]').isDisabled());
+    } else {
+      await tap('[data-consent=decline]');
+      await dialog.locator('[data-consent=back]').waitFor();
+    }
+    await page.keyboard.press('Escape');
+    assert(await dialog.isVisible());
+    await expectCounts({ service_opened: 0, [firstHome]: 0 });
+    assert(!events.some(e => e.event_properties.visitor_type === 'member'));
+    console.log('ok   신규 회원 ' + (scenario === 'declined' ? '참여 거절' : '가상 광고·팝업 반응 테스트 미동의') +
+      ' 시 참여와 회원 이벤트 차단');
+    await ctx.close();
+    return;
   }
-  await tap('#baroUsage');
-  await tap('[data-choice="baro:stats"]');
-  await tap('[data-consent=options]');
-  await tap('[data-choice="baro:engage"]');
-  for (const action of ['age', 'overseas', 'accept']) await tap('[data-consent=' + action + ']');
+  await acceptPilot(page);
   const syncing = scenario === 'syncing';
   await expectCounts({ service_opened: syncing ? 0 : 1, [firstHome]: 0 });
-  assert.equal(await page.evaluate(() => !!window.guideEvents), false);
+  assert.equal(await page.evaluate(() => !!window.finishBoot), false);
   await backHome();
   if (syncing) {
     await page.waitForFunction(() => !!window.finishSync);
-    assert.equal(events.length, 0);
+    assert(!events.some(e => e.event_properties.visitor_type === 'member'));
     await page.evaluate(() => window.finishSync());
     await expectCounts({ service_opened: 1 });
   }
+  assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.receipt)), {
+    baro: 15, golf: syncing ? 15 : 0, link: syncing, revision: syncing ? 2 : 1
+  });
   await finishBoot();
   if (syncing) {
     await assertDelivery(1);
@@ -347,6 +378,10 @@ async function verifyFirstHome(browser, scenario) {
     await tap('#settingsLink');
     await tap('#accountOpen');
     await tap('#baroLogout');
+    // 로그아웃으로 이전 비회원 선택은 지워진다. 계정의 동의를 비회원에게 적용하지 않는다.
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('input:checked').count(), 0);
+    await acceptPilot(page);
     await login();
     await page.locator('#baroCompare').waitFor();
     await backHome();
@@ -360,7 +395,6 @@ async function verifyFirstHome(browser, scenario) {
   } else {
     await assertDelivery(0);
     console.log('ok   ' + ({
-      declined: '첫 홈 이후 참여한 회원에게 가입 안내 소급 없음',
       'other-device': '다른 기기에서 먼저 가입한 회원에게 가입 안내 중복 없음',
       'left-home': 'G&S 준비 중 도감으로 이동한 뒤 홈에 돌아와도 가입 안내 없음'
     })[scenario]);
@@ -373,6 +407,8 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verify(browser);
-    for (const scenario of ['declined', 'other-device', 'left-home', 'syncing', 'new']) await verifyFirstHome(browser, scenario);
+    for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'new']) {
+      await verifyFirstHome(browser, scenario);
+    }
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

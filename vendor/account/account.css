@@ -30,22 +30,3 @@
 .account-privacy{padding:16px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
 .account-privacy .account-note,#accountPanel .account-privacy .account-note{font-size:14px;line-height:1.55;color:var(--soft);margin:6px 0 12px}
 .account-privacy .btn,#accountPanel .account-privacy .btn{flex:1;margin:0;min-height:44px;padding:10px 6px;font-size:15px}
-
-/* 첫 홈에서만 운동을 가리지 않는 선택 안내. 큰 글씨에서는 버튼을 한 줄 아래로 내린다. */
-#baroInvite{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;background:var(--surface);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;padding:4px 5px 4px 12px;line-height:1.35;font-size:.9375rem}
-#baroInvite>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;flex:1 1 6rem}
-#baroInvite small{display:block;color:var(--soft);font-size:.8125rem}
-#baroInvite .account-actions{gap:4px;flex:1 1 10rem;max-width:23rem}
-#baroInvite .btn{font-size:.875rem;font-weight:650;line-height:1.4;padding:6px 4px;border-radius:12px;background:var(--bg);border:0}
-#baroInvite [role=status]{flex-basis:100%;font-size:.875rem}
-#baroInvite [role=status]:empty{display:none}
-
-@media(max-height:610px){
-  #baroInvite{margin-bottom:6px;padding-block:2px}
-  #baroInvite:not([hidden])~.lvrow{min-height:66px;padding-block:4px}
-  #baroInvite:not([hidden])~.lvrow .lvn{flex-direction:row;gap:8px;align-items:center}
-  #baroInvite:not([hidden])~.lvrow .lvn b{font-size:28px}
-  #baroInvite:not([hidden])~.lvrow #heroAvatar{width:66px;height:66px}
-  #baroInvite:not([hidden])~.today h2{margin:7px 0 4px}
-  #baroInvite:not([hidden])~.today .rec{padding-top:8px;margin-top:5px}
-}

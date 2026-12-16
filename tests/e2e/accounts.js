@@ -25,9 +25,9 @@ const memoryStore = `
     return { exists: () => !!data, data: () => data };
   }
   async function runTransaction(_, run) {
-    let write;
-    const result = await run({ get: getDoc, set: (key, data) => { write = [key, data]; }, delete: key => { write = [key, null]; } });
-    if (write) await window.testSetDoc(...write);
+    const pending = [];
+    const result = await run({ get: getDoc, set: (key, data) => pending.push([key, data]), delete: key => pending.push([key, null]) });
+    for (const write of pending) await window.testSetDoc(...write);
     return result;
   }`;
 
@@ -86,12 +86,12 @@ async function applyCode(type) {
   assert.fail('에뮬레이터 메일 없음 · ' + type);
 }
 const docKey = (group, uid) => 'services/baro-align/' + group + '/' + uid;
-async function read(group, uid) {
-  const key = docKey(group, uid);
+const read = (group, uid) => readDocument(docKey(group, uid));
+async function readDocument(key) {
   if (authOnly) return memory.get(key) || null;
   const result = await request(STORE + '/v1/projects/' + PROJECT + '/databases/(default)/documents/' + key, undefined, true);
   return result && Object.fromEntries(Object.entries(result.fields).map(([k, v]) =>
-    [k, v.integerValue != null ? Number(v.integerValue) : v.stringValue ?? v.timestampValue]));
+    [k, v.integerValue != null ? Number(v.integerValue) : v.stringValue ?? v.booleanValue ?? v.timestampValue]));
 }
 
 const stored = (page, key = GUEST) => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
@@ -360,6 +360,34 @@ async function run(browser, base) {
   assert.equal(await read('workouts', google), null);
   assert.deepEqual(errors, []);
   console.log('ok   바로 가입을 확정한 요청만 신규 회원으로 판정 · 두 번째 가입 요청에는 쓰기 없음');
+
+  // 에뮬레이터에서 회원 본인이 동의 범위를 넓힌 후 철회한다. 각 변경 증빙은 그대로 남는다.
+  const consents = await first.evaluate(async () => {
+    const { connect } = await import('./vendor/account/firebase.js');
+    const api = connect(window.BaroConfig.firebase, () => {}, true);
+    try {
+      await api.ready;
+      try {
+        await api.saveConsent(0, { baro: 13, golf: 0, link: false });
+        throw new Error('부분 동의가 저장됐어요.');
+      } catch (e) { if (e.code !== 'consent/invalid') throw e; }
+      const grant = await api.saveConsent(0, { baro: 15, golf: 0, link: false });
+      const stop = await api.saveConsent(grant.revision, { baro: 0, golf: 0, link: false });
+      const current = await api.readConsent();
+      return [grant, stop, current].map(value => [value.revision, value.baro]);
+    } finally { api.close(); }
+  });
+  assert.deepEqual(consents, [[1, 15], [2, 0], [2, 0]]);
+  const consentPath = 'analyticsConsents/' + google;
+  for (const [revision, baro] of [[1, 15], [2, 0]]) {
+    const receipt = await readDocument(consentPath + '/receipts/' + revision);
+    assert.ok(receipt.updatedAt);
+    assert.deepEqual(receipt, { version: '20261216-pilot-v1', revision, baro, golf: 0, link: false, updatedAt: receipt.updatedAt });
+    if (revision === 2) assert.deepEqual(await readDocument(consentPath), receipt);
+  }
+  assert.equal(await read('workouts', google), null);
+  assert.deepEqual(errors, []);
+  console.log('ok   회원의 시범 서비스 전체 동의와 철회 내역 보존 · 계정에 운동 기록 전송 없음');
 }
 
 async function main() {

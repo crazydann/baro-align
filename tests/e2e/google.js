@@ -2,6 +2,7 @@
 // SMOKE_CHROME=/usr/bin/chromium node tests/e2e/google.js 또는 BARO_WEBKIT=1 node tests/e2e/google.js
 'use strict';
 const assert = require('node:assert/strict');
+const { acceptPilot, mockPilot } = require('./pilot');
 const path = require('node:path');
 const { chromium, webkit } = require('playwright-core');
 
@@ -88,10 +89,9 @@ async function run(browser, scenario) {
       assert.ok(notice && !notice.includes('처리 중'), 'Google 로그인 전용 안내가 필요합니다.');
     };
 
+    await mockPilot(context);
     await page.goto(site);
-    // The Google sign-in flow must also work for visitors who decline analytics.
-    await page.locator('#consent-center[open] [data-consent="decline"]').click();
-    await page.locator('#consent-center').waitFor({ state: 'hidden' });
+    await acceptPilot(page);
     await page.click('#settingsLink');
     await page.click('#accountOpen');
     await enabled('Google');
