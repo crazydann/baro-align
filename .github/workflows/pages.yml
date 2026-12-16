@@ -204,3 +204,5 @@ jobs:
         working-directory: tests/e2e
       - run: node tests/e2e/published.js
       - run: node product-standards/live-config.mjs
+      - name: Verify both public engagement scripts after publication
+        run: node product-standards/live-engagement.mjs

@@ -198,6 +198,7 @@ window.BaroAccount = (() => {
         note('모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정·운동 진행 화면은 가려요.') +
         '<label class="account-consent"><input type="checkbox" id="baroEngagement" aria-describedby="baroEngagementInfo">화면 실험·가이드·설문</label>' +
         '<p class="account-note" id="baroEngagementInfo">화면 조작에 따라 배정된 버전과 가이드·설문에서 고른 답을 Amplitude(미국)에 보내요. 직접 입력한 글자와 운동 정보는 제외해요.</p>' +
+        '<p id="baroExperimentReload" class="account-note" role="status" hidden>이 탭을 새로고침하면 화면 실험이 다시 적용돼요.</p>' +
         note('영상과 음성은 보내지 않아요. 언제든 끌 수 있고 앱 이용에 영향이 없어요.') + '</section>';
     }
 
@@ -210,6 +211,7 @@ window.BaroAccount = (() => {
       replay.disabled = engagement.disabled = busy || !stats.checked;
       replay.checked = stats.checked && usage.replayEnabled();
       engagement.checked = stats.checked && usage.engagementEnabled();
+      $('#baroExperimentReload').hidden = !usage.experimentNeedsReload?.();
     }
 
     function draw() {

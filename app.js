@@ -3031,7 +3031,7 @@ document.addEventListener('click', async e => {
     const before = S.level;
     S.level = okLevel(d.lv); save(); routineChanged(before, S.level);
     announce(`${LEVELS[S.level].name} · ${lvDesc(S.level)}`);
-    keepFocus(t, () => { if ($('#sheet').hidden) route(); else if (d.ex) exSheet(d.ex, d.back); else { routineTop = $('#sheetBody').scrollTop; routineSheet(true); } });
+    keepFocus(t, () => { if ($('#sheet').hidden) redrawWorkoutOptions(); else if (d.ex) exSheet(d.ex, d.back); else { routineTop = $('#sheetBody').scrollTop; routineSheet(true); } });
     return;
   }
   if (d.gender) { S.profile.gender = okGender({ gender: d.gender }); save(); pickRadio(t); figRefresh(); return; } // 안내 캐릭터도 바로 바뀐다 (펼쳐 둔 도감)
@@ -3186,7 +3186,7 @@ document.addEventListener('click', async e => {
     case 'next': case 'bigGo': tickPart(); P.left = 0; advance(true); navigated(); retick(); break; // 누른 때부터 1초씩: 세트의 첫 1초가 짧아지지 않고, 세트 시계와 남은 시간이 나란히 간다
     case 'home': exitPlay(); location.hash = '#home'; break;
     case 'rateHold': P.rateHold = true; renderRate(); break;
-    case 'camQuick': S.cam = !S.cam; save(); keepFocus(t, route); break;
+    case 'camQuick': S.cam = !S.cam; save(); keepFocus(t, redrawWorkoutOptions); break;
     case 'camSheet': S.cam = !S.cam; save(); keepFocus(t, () => { routineTop = $('#sheetBody').scrollTop; routineSheet(true); }); break;
     case 'voiceBtn': { // 켤 때의 이 말이 (누르는 동작 안에서) 말하기를 열어 준다. 준비 중에 소개를 못 들었으면(끄면서 끊김 · 끈 채 시작) 무슨 운동인지도 함께
       if (S.voice) introMark();
@@ -3322,6 +3322,15 @@ document.addEventListener('toggle', e => {
   shOpen[d.dataset.sh] = d.open;
   if (now) try { d.scrollIntoView({ block: 'nearest' }); } catch (err) {}
 }, true);
+// 난이도·카메라 설명이 여러 줄이 되면 펼칠 때 확보한 공간을 넘어간다.
+// 새 화면에서 시작 버튼이 하단 탭과 겹치는 만큼만 올리고, 옵션이 화면 위로 사라지지 않게 한다.
+function redrawWorkoutOptions() {
+  route();
+  const options = $('#workoutOptions[open]'), start = $('#view [data-start]');
+  if (!options || !start) return;
+  const delta = Math.ceil(start.getBoundingClientRect().bottom + 12 - $('#tabs').getBoundingClientRect().top);
+  if (delta > 0 && options.getBoundingClientRect().top >= delta) window.scrollBy(0, delta);
+}
 // 같은 화면을 다시 그릴 때는 펼친 채로 둔다. 직접 펼쳤을 때만 아래 탭에 가린 선택지를 올린다.
 document.addEventListener('toggle', e => {
   const d = e.target, key = d.dataset?.st;
