@@ -18,16 +18,17 @@ ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는
 // 거꾸로도 본다: 저장만 해 두고 싣지 않는 스크립트가 없어야 한다 (태그가 빠지면 오류 없이 그 기능만 사라진다: pose-art.js가 빠지면 조용히 막대 그림만 나온다)
 // 순서도 약속이다: app.js는 열리자마자 첫 화면을 그리므로 그 앞에 나머지가 모두 있어야 하고(뒤에 실린 그림 파일은 첫 화면에서 쓰이지 않는다), golf.js는 golf-art.js를 쓴다
 const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
-const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js', 'vendor/amplitude/replay.js'];
-ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 SDK는 오프라인 저장 후 필요할 때만 불러옴');
+const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js', 'vendor/amplitude/replay.js', 'vendor/amplitude/engage.js'];
+ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 분석 SDK는 오프라인 저장 후 필요할 때만 불러옴');
 ok(shellJs.every(f => scripts.includes(f) || deferred.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f) && !deferred.includes(f)).join(', '));
 const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
 const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split(';').map(s => s.trim()) || [];
-ok(policy.includes("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://apis.google.com") &&
-  policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com") &&
+ok(policy.includes("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://apis.google.com https://cdn.amplitude.com/engagement-browser/prod/ https://cdn.amplitude.com/script/") &&
+  policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com https://flag.lab.amplitude.com https://gs.amplitude.com") &&
+  policy.includes("img-src 'self' data: blob: https://engagement-static.amplitude.com") &&
   policy.includes("frame-src https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
   'CSP는 Firebase 인증 및 기록 저장과 승인한 통계 목적지만 허용하고 영상은 로컬에서 재생');
 // 설치 정보(manifest)가 가리키는 아이콘도 실제로 있고 저장 목록에 있어야 한다(브라우저 확인에서는 아이콘을 받지 않아 걸리지 않는다).

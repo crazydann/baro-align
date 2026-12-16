@@ -192,12 +192,24 @@ window.BaroAccount = (() => {
         note('서비스 개선을 위해 화면 이동, 버튼 조작, 운동 시작·완료 여부와 세션 ID를 Amplitude(미국)에 보내요.') +
         note(usage.isGuest() ? '이 탭에서만 적용돼요. 로그인하거나 탭을 닫으면 비회원 공유가 끝나요.' :
           '이 기기에서 이 계정에 적용돼요. 골퍼 메이커에서도 별도로 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.') +
-        '<label class="account-consent"><input type="checkbox" id="baroUsage"' +
-        (usage.isEnabled() ? ' checked' : '') + '>이용 통계 공유</label>' +
-        '<label class="account-consent"><input type="checkbox" id="baroReplay"' +
-        (usage.replayEnabled() ? ' checked' : '') + '>세션 리플레이 공유</label>' +
-        note('통계를 켠 뒤 따로 선택할 수 있어요. 켜면 모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정·운동 진행 화면은 가려요.') +
-        note('입력 내용, 건강 수치, 영상과 음성은 보내지 않아요. 두 항목 모두 언제든 끌 수 있고 앱 이용에 영향이 없어요.') + '</section>';
+        '<label class="account-consent"><input type="checkbox" id="baroUsage">이용 통계 공유</label>' +
+        note('통계를 켜면 아래 두 항목을 각각 선택할 수 있어요. 통계를 끄면 둘 다 꺼져요.') +
+        '<label class="account-consent"><input type="checkbox" id="baroReplay">세션 리플레이 공유</label>' +
+        note('모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정·운동 진행 화면은 가려요.') +
+        '<label class="account-consent"><input type="checkbox" id="baroEngagement" aria-describedby="baroEngagementInfo">화면 실험·가이드·설문</label>' +
+        '<p class="account-note" id="baroEngagementInfo">화면 조작에 따라 배정된 버전과 가이드·설문에서 고른 답을 Amplitude(미국)에 보내요. 직접 입력한 글자와 운동 정보는 제외해요.</p>' +
+        note('영상과 음성은 보내지 않아요. 언제든 끌 수 있고 앱 이용에 영향이 없어요.') + '</section>';
+    }
+
+    function syncPrivacyChoices() {
+      const stats = $('#baroUsage');
+      if (!stats) return;
+      const replay = $('#baroReplay'), engagement = $('#baroEngagement');
+      stats.checked = usage.isEnabled();
+      stats.disabled = busy;
+      replay.disabled = engagement.disabled = busy || !stats.checked;
+      replay.checked = stats.checked && usage.replayEnabled();
+      engagement.checked = stats.checked && usage.engagementEnabled();
     }
 
     function draw() {
@@ -216,9 +228,9 @@ window.BaroAccount = (() => {
       if ($('#baroEmail')) $('#baroEmail').value = email;
       $('#accountNotice').textContent = busy ? '처리 중이에요…' : offline && configured ? messages['records/offline'] : status;
       panel.querySelectorAll('input,button').forEach(el => {
-        el.disabled = busy || (offline && !el.matches('[data-close],#baroLogout,#baroBack,#baroUsage,#baroReplay')) ||
-          el.id === 'baroUpload' || (el.id === 'baroReplay' && !usage.isEnabled());
+        el.disabled = busy || (offline && !el.matches('[data-close],#baroLogout,#baroBack')) || el.id === 'baroUpload';
       });
+      syncPrivacyChoices(); // 오프라인에서도 동의를 철회할 수 있다.
       const sheet = $('#sheetBody');
       if (sheet) sheet.scrollTop = 0;
     }
@@ -378,14 +390,13 @@ window.BaroAccount = (() => {
       });
       panel.addEventListener('change', e => {
         if (e.target.id === 'baroConsent') $('#baroUpload').disabled = !e.target.checked;
-        const replay = e.target.id === 'baroReplay';
-        if (replay || e.target.id === 'baroUsage') {
-          const ok = replay ? usage.setReplay(e.target.checked) : usage.setConsent(e.target.checked);
+        const { id, checked } = e.target;
+        if (id === 'baroUsage' || id === 'baroReplay' || id === 'baroEngagement') {
+          const ok = id === 'baroUsage' ? usage.setConsent(checked) :
+            id === 'baroReplay' ? usage.setReplay(checked) : usage.setEngagement(checked);
           usage.activate();
           // Do not rebuild the login form or lose the user's scroll position.
-          $('#baroUsage').checked = usage.isEnabled();
-          $('#baroReplay').disabled = !usage.isEnabled();
-          $('#baroReplay').checked = usage.replayEnabled();
+          syncPrivacyChoices();
           status = ok ? '' : messages['records/local'];
           $('#accountNotice').textContent = status;
         }
