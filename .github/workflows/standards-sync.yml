@@ -1,0 +1,46 @@
+name: Sync product standards
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+concurrency:
+  group: sync-product-standards
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  sync:
+    if: github.repository == 'crazydann/baro-align' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Stage only shared files and propose a review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 --no-tags https://github.com/crazydann/golfer_maker.git refs/heads/main
+          tree=$(git rev-parse FETCH_HEAD:product-standards)
+          if [[ "$tree" == "$(git rev-parse HEAD:product-standards)" ]]; then
+            echo "Shared standards are current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Never execute fetched code in a job with write permissions.
+          git cat-file -e FETCH_HEAD:product-standards/POLICY.md
+          git ls-tree -r "$tree" | awk '$1 != "100644" { exit 1 }'
+          branch="sync/product-standards-$tree"
+          git switch -c "$branch"
+          git restore --source=FETCH_HEAD --staged --worktree -- product-standards
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Sync shared standards from golfer_maker $(git rev-parse --short FETCH_HEAD)"
+          if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "Compare https://github.com/$GITHUB_REPOSITORY/compare/main...$branch" >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh pr list --state all --base main --head "$branch" --json number --jq 'length')
+          if [[ "$existing" == 0 ]]; then
+            gh pr create --base main --head "$branch" --title "공통 분석 기준 갱신" \
+              --body "crazydann/golfer_maker의 공통 기준을 검토합니다. 기준 커밋 $(git rev-parse FETCH_HEAD). Analytics QA를 확인한 뒤 반영합니다."
+          fi
