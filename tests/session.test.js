@@ -571,11 +571,21 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
       '자세 비교에서 바른 자세와 실수는 같은 위치·반복·방향·시계로 움직이고 근육은 바른 자세에서 강조');
     const rest = appFn('function restBreath(', {}), P = { phase: 'rest', left: 13, total: 17, act: 60 };
     let updates = 0;
-    const more = appFn('function extendRest(', { P, updTimer() { updates++; }, announce() {} });
+    const logged = [], usage = { record: (...args) => logged.push(args) };
+    const more = appFn('function extendRest(', { P, usage, updTimer() { updates++; }, announce() {} });
     more();
     ok(P.left === 23 && P.total === 27 && rest(P.total - P.left) === '내쉬기 3' && rest(7) === '들이쉬기 3' &&
       P.act === 60 && updates === 1, '휴식 10초 추가는 호흡 순서와 실제 진행 시간을 바꾸지 않는다');
     P.phase = 'work'; more();
+    ok(JSON.stringify(logged) === '[["workout_rest_extended"]]', '실제 휴식 연장만 한 번 기록하며 운동 정보를 보내지 않음');
+    const outcome = appFn('function saveOutcome(', { usage, Account: { completed: () => logged.push(['complete']) } });
+    logged.length = 0;
+    for (const entry of [{ cut: true }, { partial: true }, {}]) {
+      outcome(false, entry);
+      outcome(true, entry);
+    }
+    ok(logged.flat().join() === 'workout_save_failed,workout_partial_saved,workout_save_failed,workout_partial_saved,workout_save_failed,complete',
+      '실패·부분 저장·전체 저장 구분. 기기 저장에 성공한 전체 기록만 완료 처리');
     ok(P.left === 23 && P.total === 27 && updates === 1, '휴식이 끝난 뒤에는 10초 연장이 운동 시간을 바꾸지 않는다');
   }
   ok(/artOn\(\) && !artBad\.has\(artKey\(id, lv\)\) && !!window\.PoseArt\.has\(/.test(fn('function artHas(')), '한 번 그리지 못한 운동은 다시 캐릭터 그림으로 청하지 않음 (artHas가 artBad를 봄)');
@@ -1454,7 +1464,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(/const repGoal = \(\) => \(isRep\(\) \? SC\.repsIn\(cur\(\)\.id, P\.lv, cur\(\)\.sec\) \|\| 0 : 0\);/.test(code), '화면: 반복 세트의 목표는 화면 글의 횟수 그대로 (SC.repsIn)');
   ok(/if \(!P\.paused && P\.seenInWork && !seen && P\.lostAt && now - P\.lostAt > 5000\) \{\s*P\.paused = true; P\.autoPaused = true;/.test(rs), '화면: 운동 중 몸이 5초 넘게 안 보이면 저절로 멈춘다 (카메라가 이끄는 세트에서도)');
   ok(/if \(g\.msg && Date\.now\(\) - P\.lastSay > 4500\) \{ P\.lastSay = Date\.now\(\); say\(g\.msg\); \}/.test(code.slice(code.indexOf('function gatedTick('), code.indexOf('function tick('))), '화면: 서 있을 때의 할 일은 방금(4.5초 안) 말한 것이면 다시 말하지 않는다 (소리만)');
-  ok(/case 'skip': if \(P\.phase === 'work'\) P\.vdone \+= setCred\(\); P\.phase = 'rate'; P\.cres = null; rate\(2, true\); break;/.test(code) && /P\.res\.push\(rateResult\(d, skip, auto\)\);/.test(fn('function rate(')) && /const keep = !!skip && P\.camMode;/.test(fn('function rateResult(')) && /reps: d >= 2 && !keep \? null : r\.reps, \.\.\.\(P\.camMode \? \{ v: d >= 2 && !keep \? 0 : Math\.round\(r\.vt \|\| 0\) \} : \{\}\)/.test(fn('function rateResult(')), '화면: 건너뛰기도 그때까지 카메라가 인정한 시간 · 반복을 기록에 남긴다 (하던 세트의 것까지)');
+  ok(/case 'skip': if \(P\.phase === 'work'\) P\.vdone \+= setCred\(\); P\.phase = 'rate'; P\.cres = null; navigated\(\); rate\(2, true\); break;/.test(code) && /P\.res\.push\(rateResult\(d, skip, auto\)\);/.test(fn('function rate(')) && /const keep = !!skip && P\.camMode;/.test(fn('function rateResult(')) && /reps: d >= 2 && !keep \? null : r\.reps, \.\.\.\(P\.camMode \? \{ v: d >= 2 && !keep \? 0 : Math\.round\(r\.vt \|\| 0\) \} : \{\}\)/.test(fn('function rateResult(')), '화면: 건너뛰기도 그때까지 카메라가 인정한 시간 · 반복을 기록에 남긴다 (하던 세트의 것까지)');
   ok(/const hushed = \(\) => !!P && \(P\.phase === 'rate' \|\| \(P\.paused && !P\.autoPaused\)\);/.test(code) && /!entering && !brief && !hushed\(\) && Date\.now\(\) - P\.lastSay > 4500/.test(code) && /if \(!hushed\(\) && !Voice\.guiding\(\) && \(!P\.saidSeen \|\| now - P\.saidSeen > 15000\)\) \{ P\.saidSeen = now; say\('인식됐어요'\); \}/.test(rs) && /if \(!hushed\(\) && !\(P\.phase !== 'work' && Voice\.guiding\(\)\)\) say\('몸이 화면 밖이에요'\);/.test(rs) && /if \(!Voice\.guiding\(\)\) \{ if \(pose && !P\.posed && now - P\.lastSay > 6000\) \{ P\.lastSay = now; say\(fb\.fix \|\| fb\.msg\); \} P\.posed = pose; \}/.test(rs), "화면: 직접 멈춰 둔 동안(일시정지 · 단계별 보기)과 체감을 고르는 화면에서는 카메라 안내도 말하지 않는다. '인식됐어요'는 운동 소개를 끊지 않는다(소리만)");
   ok(/\{ tp: x\.tp, per: x\.per, key: SC\.moveKey\(cur\(\)\.id, P\.lv\) \}/.test(code), '화면: 추적기에 변형 동작의 열쇠를 준다 (골반 말고 한 발 떼기는 다리의 움직임을 본다)');
   ok(/say\(`휴식\. 다음은 \$\{SC\.ordKo\(P\.set\)\} 세트`\)/.test(code) && /say\(SC\.nextSay\(n \? xName\(n\.id, P\.lv\) : '', n && P\.camMode \? VIEWS\[EX\[n\.id\]\.view\] : ''\)\)/.test(code), "화면: '휴식. 다음은 두 번째 세트' · '수고했어요. 다음은 …' (숫자 없이, 다음 운동은 세트가 끝난 뒤에)");
@@ -1542,7 +1552,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const known = d => ({ date: d, t: 1, min: 5, lv: 'normal', cam: false, vr: 0, dur: 300, holes: Object.keys(EX).map(id => ({ id, sets: 1, sec: 30, d: 0, form: null, reps: null })), load: {} }); // 아는 동작(두 번 해 봄): 소개가 짧다
     const S = { voice: o.voiceOn !== false, vox: o.vox || '', sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
     const noop = new Set(['realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
-    const env = { SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
+    const env = { usage: { record(name) { calls.push(name); } }, SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
       window: { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; this.rate = 1; } }, document: { hidden: false, body: { style: {} }, activeElement: null }, navigator: {}, innerHeight: 390,
       performance: { now: () => now }, Date: { now: () => now }, setTimeout: (f, ms) => add(f, ms), clearTimeout: del, setInterval: (f, ms) => add(f, ms, ms), clearInterval: del,
       minLabel: m => m + '분', planSec: x => x.sec * x.sets * (EX[x.id].sides ? 2 : 1), xName: (id, lv) => SC.exAt(id, lv).name };
@@ -1593,7 +1603,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   { const R = rig({ cam: false }), P = R.start([{ id: 'plank', sets: 3, sec: 30 }]), press = () => { R.h.tickPart(); P.left = 0; R.h.advance(true); R.h.retick(); };
     R.run(250); press(); const a = P.act; R.run(250); press(); R.run(250); press(); const b = P.act, ph = P.phase; R.run(1600); press(); const c = P.act;
     ok(Math.abs(a - 0.25) < 0.06 && Math.abs(b - 0.75) < 0.06 && ph === 'work' && Math.abs(c - 2.35) < 0.06, `0.25초마다 세 번 누름: 운동 시간 ${b.toFixed(2)}초(전에는 0초). 눈금 하나 뒤 0.6초에 누르면 그 0.6초도 남는다 → ${c.toFixed(2)}초`);
-    ok(/case 'next': case 'bigGo': tickPart\(\); P\.left = 0; advance\(true\); retick\(\); break;/.test(app), "화면: '바로 시작' · '완료'는 눈금을 새로 시작하기 앞서 지난 눈금 뒤의 시간을 더한다(tickPart)");
+    ok(/case 'next': case 'bigGo': tickPart\(\); P\.left = 0; advance\(true\); navigated\(\); retick\(\); break;/.test(app), "화면: '바로 시작' · '완료'는 눈금을 새로 시작하기 앞서 지난 눈금 뒤의 시간을 더한다(tickPart)");
     P.paused = true; R.run(300); const d = P.act; R.h.tickPart(); ok(P.act === d, '멈춰 있는 동안에는 더하지 않는다'); }
   { const R = rig({ cam: false }), P = R.start([{ id: 'plank', sets: 3, sec: 30 }]); R.run(1300); R.h.togglePause(); R.run(10500); R.h.togglePause(); R.run(150); const d = P.act; R.h.tickPart(); const add = P.act - d;
     ok(add > 0.1 && add < 0.2, `일시정지 10.5초 뒤 이어 가서 0.15초 만에 누름: 그 0.15초만 더한다(${add.toFixed(2)}초) — 멈춰 있던 동안의 눈금 뒤 시간(0.95초)은 운동 시간이 아니다 (재확인)`);
@@ -2022,7 +2032,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
         `고르는 중에 온 목록: 초점이 있는 동안에는 그대로(${during}번), 초점이 떠나면 한 박자 뒤 한 번 채우고(${after}번 · ${n2}칸 · 고른 것에 표시) 그 뒤로는 다시 그리지 않는다. 목록이 그대로였으면 초점이 떠나도 아무 일도 없다`); } }
   // 화면의 자리 (글자만 본다): 설정에서 '음성 안내' 바로 아래, 누르면 들어 보기, 고르면 저장
   { const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<\/details>/.test(code) && /case 'voxTry': if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \} Voice\.sample\(SC\.VOX\.SAMPLE\); break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
+    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<\/details>/.test(code) && /case 'voxTry':\s*if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \}\s*Voice\.sample\(SC\.VOX\.SAMPLE\);\s*void usage\.record\('voice_preview_requested'\);\s*break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
       "화면: '목소리' 줄은 설정의 '음성 안내' 바로 아래. '들어 보기'는 선택한 목소리를 재생하고, 바꾸면 미리 듣기를 멈추고 바로 저장하고 설명 줄만 고친다(다음 말부터 그 목소리. 선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다). 두 탭이면 바꾼 쪽의 값"); }
 }
 
@@ -2480,7 +2490,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     '접힌 줄은 다른 화면에서 돌아왔을 때 접히고 같은 화면에서는 다시 그린 뒤에도 열려 있다. 처음 펼칠 때만 보이게 스크롤한다');
   // 홈의 알림 자리: 한 번에 하나 (동작 구성 알림이 먼저), 올리기 · 그대로
   ok(/const homeNote = \(\) => tipNote\(\) \|\| upNote\(\);/.test(code) && /const o = SC\.levelUp\(S, today\(\)\); if \(!o\) return '';/.test(fn('const upNote = ', '\n')) && /id="upYes">\$\{t\.yes\}<\/button><button class="btn ghost" id="upNo">\$\{t\.no\}<\/button>/.test(code), '홈의 알림 자리: 동작 구성 알림이 없을 때 쉬워졌어요 알림 (SC.levelUp · SC.upText)');
-  ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o, today\(\)\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp(오늘 날짜와 함께: 둘째 길은 그날을 적는다), 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
+  ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o, today\(\)\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); suggestionResolved\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp(오늘 날짜와 함께: 둘째 길은 그날을 적는다), 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
   // 백업: 공유 시트 → 내려받기 링크, 둘 다 하지는 않는다. 결과 화면의 한 줄
   const sf = fn('async function sendFile('), xb = fn('async function exportBackup(');
   ok(/navigator\.canShare && navigator\.share && navigator\.canShare\(\{ files: \[file\] \}\)/.test(sf) && /try \{ await navigator\.share\(\{ files: \[file\] \}\); return 'shared'; \}/.test(sf) && /if \(e && e\.name === 'AbortError'\) return 'cancel';/.test(sf) && /return \(await saveFile\(name, text, type\)\) \? 'saved' : 'fail';/.test(sf), '내보내기: 공유할 수 있으면 공유 시트(닫으면 cancel), 아니면 내려받기 링크');
@@ -2721,13 +2731,15 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const dom = fail => ({ document: { createElement: () => ({ click: () => { if (fail) throw new Error('no'); }, remove: () => {} }), body: { appendChild: () => {} } }, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, Blob: function () {}, setTimeout: () => 0 });
     ok(await appFn('async function saveFile(', dom(false))('n', 't', 'a') === true && await appFn('async function saveFile(', dom(true))('n', 't', 'a') === false, '내려받기 링크를 누르지 못하면 saveFile은 false');
     // 백업한 때는 보냈을 때만 적는다. 파일에도 같은 값
-    const xb = async (how, demo) => { const env = { SC, S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
+    const backupEvents = [], backupResult = appFn('function backupResult(', { usage: { record: name => backupEvents.push(name) } });
+    const xb = async (how, demo) => { const env = { SC, sending: 0, backupResult, S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
     const x1 = await xb('shared'), x2 = await xb('saved'), x3 = await xb('cancel'), x4 = await xb('fail'), x5 = await xb('shared', true);
+    ok(backupEvents.join() === 'backup_finished,backup_finished,backup_cancelled,backup_failed', '백업 파일의 내용 없이 기기 내보내기 성공·취소·실패만 구분');
     ok(x1.got === 'shared' && x1.env.S.bk > 5 && x1.env.file.data.bk === x1.env.S.bk && x1.env.file.app === 'baro' && x1.env.saved === 1 && x2.env.S.bk > 5 && x2.env.saved === 1 && x3.env.S.bk === 5 && x3.env.saved === 0 && x4.env.S.bk === 5 && x4.env.saved === 0 && x5.got === 'none' && x5.env.file === null,
       '백업한 때: 공유했거나 내려받았을 때만 적고 저장(파일의 값과 같다). 시트를 닫았거나 실패했으면 그대로, 예시 기록은 내보내지 않음');
     // (v7.4) 백업한 때는 뒤로 가지 않는다: 첫 공유가 답이 없어 61초 뒤에 다시 눌러 내려받았고(그때를 적음), 그 뒤에야 첫 공유가 '보냄'으로 끝난 경우.
     //   전에는 먼저 누른 때로 되돌아가서, 가장 새 파일에 적힌 때보다 61초 앞이 됐다. 파일에 적는 값은 저마다 누른 때 그대로다
-    const mk2 = bk => { const env = { SC, S: { demo: false, history: [], bk }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', now: 1e12, Date: Object.assign(function (t) { return new Date(t); }, { now: () => env.now }), files: [], answers: [],
+    const mk2 = bk => { const env = { SC, sending: 0, backupResult, S: { demo: false, history: [], bk }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', now: 1e12, Date: Object.assign(function (t) { return new Date(t); }, { now: () => env.now }), files: [], answers: [],
       sendFile: (n, t) => { env.files.push(JSON.parse(t)); return new Promise(res => env.answers.push(res)); } }; env.run = appFn('async function exportBackup(', env); return env; };
     const L = mk2(5), p1 = L.run(); L.now += 61000; const p2 = L.run(); L.answers[1]('saved'); const r2 = await p2, mid = L.S.bk; L.now += 3000; L.answers[0]('shared'); const r1 = await p1;
     ok(r1 === 'shared' && r2 === 'saved' && mid === 1e12 + 61000 && L.S.bk === mid && L.saved === 2 && L.files[0].data.bk === 1e12 && L.files[1].data.bk === mid && L.files[1].exported === new Date(mid).toISOString(),
@@ -2777,7 +2789,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     sheet(true, 'bridge'); const a = { top: env.opened.top, asked: asked.slice(), focused: focused.slice() };
     sheet(true, ''); sheet(false); sheet(true, 'nope');
     ok(a.top === 321 && a.asked.join() === '#sheetBody .sitem[data-ex="bridge"]' && a.focused.length === 1 && !!a.focused[0] && a.focused[0].preventScroll === true && focused.length === 1 && /data-ex="bridge" data-back="routine"/.test(env.opened.html), '운동 안내에서 돌아온 루틴 시트: 보던 위치 그대로, 초점은 떠났던 줄(.sitem[data-ex])에 스크롤 없이. 그 줄이 없거나 터치로 돌아오면 그대로');
-    ok(/<button class="back" data-routine="\$\{id\}" aria-label="루틴으로">/.test(fn('function exSheet(')) && /if \('routine' in d\) \{ routineSheet\(t\.classList\.contains\('back'\), document\.activeElement === t \? d\.routine : ''\); return; \}/.test(code), "운동 안내의 '루틴' 버튼은 그 동작의 id를 넘긴다(키보드 초점이 그 버튼에 있을 때만 초점을 옮긴다)");
+    ok(/<button class="back" data-routine="\$\{id\}" aria-label="루틴으로">/.test(fn('function exSheet(')) && /if \('routine' in d\) \{\s*routineSheet\(t\.classList\.contains\('back'\), document\.activeElement === t \? d\.routine : ''\);\s*if \(!document\.hidden && \$\('#sheetBody \.rtitle'\)\) void usage\.record\('routine_previewed'\);\s*return;\s*\}/.test(code), "운동 안내의 '루틴' 버튼은 그 동작의 id를 넘긴다(키보드 초점이 그 버튼에 있을 때만 초점을 옮긴다)");
   }
   // (재검토) 좁은 화면 · 움직임 줄이기 · 밝은 화면의 회색 글자
   {
@@ -3031,9 +3043,9 @@ later.push(async () => {
   const day = k => SC.shift('2026-10-19', k), entry = k => { const r = SC.recommend(SC.recInput(Object.assign(SC.fresh(), { demo: false }), 10, day(k))); return SC.makeEntry(day(k), r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(day(k) + 'T08:00:00+09:00'), false); };
   const data = (n, c) => Object.assign(SC.fresh(), { demo: false, history: Array.from({ length: n }, (x, k) => entry(k)), checks: Array.from({ length: c }, (x, k) => ({ date: day(k * 7), wall: 2, rot: 2, core: 2 })) });
   const run = async (text, prev, yes = true) => { const log = [], lab = { textContent: '불러오기 ' };
-    const env = { S: prev, SC, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => { log.push('기록'); }, settingsView: () => { log.push('설정'); }, save: () => { log.push('저장'); }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
+    const env = { S: prev, SC, backupResult: how => { env.outcome = how; }, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => { log.push('기록'); }, settingsView: () => { log.push('설정'); }, save: () => { log.push('저장'); return true; }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
     await appFn('async function importBackup(file, input) {', env)({ text: async () => text }, { parentElement: { isConnected: true, firstChild: lab }, value: 'x' });
-    return { notice: env.notice, log: log.join(' → '), S: env.S, lab: lab.textContent.trim(), asked: env.asked || '' }; };
+    return { outcome: env.outcome, notice: env.notice, log: log.join(' → '), S: env.S, lab: lab.textContent.trim(), asked: env.asked || '' }; };
   const wrap = d => JSON.stringify({ app: 'baro', exported: '2026-12-14', data: d }), empty = () => Object.assign(SC.fresh(), { demo: false });
   const a = await run(wrap(data(8, 4)), empty()), bare = await run(JSON.stringify(data(3, 0)), Object.assign(SC.fresh(), { demo: true }));
   ok(a.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.log === '그려 봄 → 기록 → 설정 → 저장 → 그림 → 알림 줄:백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.S.history.length === 8 && a.S.checks.length === 4 && bare.notice === '백업을 불러왔어요 · 운동 3회 · 주간 체크 0회',
@@ -3042,6 +3054,7 @@ later.push(async () => {
   ok(over.asked === '지금 기록(2회)을 백업 기록(8회)으로 바꿀까요?' && over.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 1회' && no.notice === '' && no.S === had && !/알림 줄|저장/.test(no.log),
     '기록이 있으면 전처럼 먼저 묻고, 바꾸면 알린다. 바꾸지 않겠다고 답하면 기록도 알림 줄도 그대로');
   const d9 = data(8, 2); d9.history[3] = { date: '엉터리' }; const drop = await run(wrap(d9), empty()), bad = await run('{"hello":1}', had), junk = await run('바로 아님', had);
+  ok(a.outcome === 'saved' && no.outcome === 'cancel' && junk.outcome === 'fail', '복원 요청의 완료·취소·실패 결과 구분');
   ok(drop.notice === '백업에서 읽을 수 없는 기록 1개는 빼고 불러왔어요' && drop.S.history.length === 7 && bad.notice === '' && bad.lab === '바로 백업 파일이 아니에요' && bad.S === had && junk.notice === '' && junk.lab === '바로 백업 파일이 아니에요' && !/알림 줄/.test(bad.log + junk.log),
     "읽을 수 없어 뺀 기록이 있으면 그 글 그대로('백업에서 읽을 수 없는 기록 1개는 빼고 불러왔어요'). 바로 백업이 아닌 파일은 버튼의 글로만 알리고 알림 줄은 띄우지 않는다");
 });
@@ -3051,7 +3064,7 @@ later.push(async () => {
   const canSrc = (appSrc.match(/\nconst canNotify = (\(\) => [^\n]*);\n/) || [])[1] || '() => true', body = (appSrc.match(/\n    case 'swNotify': \{[^\n]*\n([\s\S]*?)\n      break;\n    \}/) || [])[1] || '';
   // perm = 지금의 권한('없음'이면 알림 기능이 없는 환경) · answer = 허용을 물으면 돌아오는 답(없으면 묻지 못하는 것으로: 던진다)
   const world = (perm, stored, answer) => { const N = perm === '없음' ? null : { permission: perm, asked: 0, requestPermission: async () => { N.asked++; if (!answer) throw new Error('물을 수 없음'); N.permission = answer; return answer; } };
-    const env = { window: N ? { Notification: N } : {}, S: { plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: stored }, notified: 'x' }, saves: 0, save: () => { env.saves++; }, pt: { textContent: '' }, t: { on: null, setAttribute: (k, v) => { env.t.on = String(v); } }, sheet: '', said: [], announce: x => { env.said.push(x); } };
+    const env = { usage: { record(name) { env.event = name; } }, window: N ? { Notification: N } : {}, S: { plan: { days: [1, 3, 5], time: '07:30', min: 30, lead: 10, notify: stored }, notified: 'x' }, saves: 0, save: () => { env.saves++; }, pt: { textContent: '' }, t: { on: null, setAttribute: (k, v) => { env.t.on = String(v); } }, sheet: '', said: [], announce: x => { env.said.push(x); } };
     if (N) env.Notification = N;
     env.$ = q => (q === '#permTxt' ? env.pt : null); env.canNotify = new Function('env', 'with (env) { return (' + canSrc + '); }')(env); env.permText = appFn('function permText() {', env);
     env.tap = async () => { await new Function('env', 'with (env) { return (async () => {\n' + body + '\n}); }')(env)(); return `${env.t.on}|${env.S.plan.notify}|${env.pt.textContent}`; };
@@ -3059,6 +3072,7 @@ later.push(async () => {
     env.asked = () => (N ? N.asked : 0); return env; };
   const NO = '차단됨 · 브라우저 설정에서 허용', YES = '허용됨 · 앱이 열려 있을 때만 알려요', ASK = '처음 켤 때 허용을 물어봐요', NONE = '이 환경은 알림 미지원';
   { const a = world('denied', false), d0 = a.drawn(), t1 = await a.tap(), t2 = await a.tap(), b = world('없음', false), e0 = b.drawn(), u1 = await b.tap();
+    ok(a.event === 'reminder_change_finished' && b.event === a.event, '알림 요청이 끝난 사실만 기록하고 권한 상태를 보내지 않음');
     ok(!!body && d0 === 'false|' + NO && t1 === 'false|false|' + NO && t2 === t1 && a.asked() === 0 && a.saves === 2 && a.S.notified === '' && e0 === 'false|' + NONE && u1 === 'false|false|' + NONE,
       `알림이 차단돼 있거나 알림 기능이 없으면 눌러도 켜지지 않는다: 꺼진 채 '${NO}' · '${NONE}' (저장되는 값도 꺼짐. 전에는 켜진 것으로 보이고 그렇게 저장됐다)`); }
   { const a = world('granted', false), d0 = a.drawn(), t1 = await a.tap(), d1 = a.drawn(), t2 = await a.tap();

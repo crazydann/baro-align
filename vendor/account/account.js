@@ -44,7 +44,8 @@ window.BaroAccount = (() => {
       (matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(navigator.userAgent));
     const active = () => !!panel?.isConnected;
     const account = () => user?.verified && api?.current()?.uid === user.uid ? user.uid : null;
-    const usage = BaroPortfolio.create(config.amplitude, () => member ? account() : null);
+    const usage = BaroPortfolio.create(config.amplitude, () => member ? account() : null, window,
+      () => !user && !localStorage.getItem(HINT));
     const label = () => user ? (member ? '바로 회원' : user.verified ? '공통 계정' : '인증 확인') : '계정 연결';
     function summary() {
       const el = $('#accountOpen');
@@ -92,6 +93,7 @@ window.BaroAccount = (() => {
       google.controller.abort();
       google = null;
     }
+    function authStarted() { void usage.record('auth_started'); }
     function googleAction(action) {
       if (google?.phase === 'commit') return;
       if (action === 'CancelGoogle') {
@@ -115,6 +117,7 @@ window.BaroAccount = (() => {
           status = 'Google 창이 안 보이면 다시 열 수 있어요. 이미 선택했다면 잠시 기다려 주세요.';
           draw();
         }, 4000);
+        authStarted();
         api.google(step.controller.signal, () => {
           clearTimeout(step.timer); step.phase = 'commit'; status = ''; draw();
         }).then(() => {
@@ -179,11 +182,22 @@ window.BaroAccount = (() => {
           '비회원 기록을 사용 중이에요. 저장하거나 가져오면 이 기기에 회원용 기록을 따로 만들고, 비회원 원본은 남겨 둬요.') +
           button('Compare', '운동 기록 비교하기', 'big') +
           note('로그아웃하면 비회원 기록으로 돌아가요. 골퍼 메이커의 로그인 상태는 바뀌지 않아요.');
-        if (usage.configured) html += '<label class="account-consent"><input type="checkbox" id="baroUsage"' +
-          (usage.isEnabled() ? ' checked' : '') + '>이 기기에서 이용 통계 공유</label>' +
-          note('동의 후 앱 시작과 운동 완료 여부를 별도 Amplitude 프로젝트로 보내요. 골퍼 메이커와 공통 가명 ID로 이용 흐름을 분석하며 언제든 끌 수 있어요.');
       }
       return html + button('Logout','로그아웃','account-link');
+    }
+
+    function privacyChoices() {
+      if (!usage.available() || comparison || google || screen !== 'login') return '';
+      return '<section class="account-box" aria-label="분석 설정"><b>이용 통계 공유 · 선택</b>' +
+        note('서비스 개선을 위해 화면 이동, 버튼 조작, 운동 시작·완료 여부와 세션 ID를 Amplitude(미국)에 보내요.') +
+        note(usage.isGuest() ? '이 탭에서만 적용돼요. 로그인하거나 탭을 닫으면 비회원 공유가 끝나요.' :
+          '이 기기에서 이 계정에 적용돼요. 골퍼 메이커에서도 별도로 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.') +
+        '<label class="account-consent"><input type="checkbox" id="baroUsage"' +
+        (usage.isEnabled() ? ' checked' : '') + '>이용 통계 공유</label>' +
+        '<label class="account-consent"><input type="checkbox" id="baroReplay"' +
+        (usage.replayEnabled() ? ' checked' : '') + '>세션 리플레이 공유</label>' +
+        note('통계를 켠 뒤 따로 선택할 수 있어요. 켜면 모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정·운동 진행 화면은 가려요.') +
+        note('입력 내용, 건강 수치, 영상과 음성은 보내지 않아요. 두 항목 모두 언제든 끌 수 있고 앱 이용에 영향이 없어요.') + '</section>';
     }
 
     function draw() {
@@ -197,12 +211,13 @@ window.BaroAccount = (() => {
         !api ? note(loading ? '계정을 확인하고 있어요.' : '지금은 계정을 확인할 수 없어요.') +
           (loading ? '' : button('Retry','다시 시도')) : user ? signedIn() : google ? googleView() : guest();
       panel.innerHTML = '<h2 id="accountTitle" tabindex="-1">' + title + '</h2>' +
-        '<p id="accountNotice" role="status" aria-live="polite"></p>' + body;
+        '<p id="accountNotice" role="status" aria-live="polite"></p>' + body + privacyChoices();
       if (user && $('#accountEmail')) $('#accountEmail').textContent = user.email;
       if ($('#baroEmail')) $('#baroEmail').value = email;
       $('#accountNotice').textContent = busy ? '처리 중이에요…' : offline && configured ? messages['records/offline'] : status;
       panel.querySelectorAll('input,button').forEach(el => {
-        el.disabled = busy || (offline && !el.matches('[data-close],#baroLogout,#baroBack,#baroUsage')) || el.id === 'baroUpload';
+        el.disabled = busy || (offline && !el.matches('[data-close],#baroLogout,#baroBack,#baroUsage,#baroReplay')) ||
+          el.id === 'baroUpload' || (el.id === 'baroReplay' && !usage.isEnabled());
       });
       const sheet = $('#sheetBody');
       if (sheet) sheet.scrollTop = 0;
@@ -214,7 +229,7 @@ window.BaroAccount = (() => {
         const joined = await api.enrolled(uid);
         if (id !== epoch || account() !== uid) return;
         member = joined;
-        if (joined) void usage.record('service_opened');
+        if (joined) usage.activate();
       } catch (e) { if (id === epoch) status = explain(e); }
       if (id === epoch) draw();
     }
@@ -222,7 +237,7 @@ window.BaroAccount = (() => {
     function observe(next) {
       if (next) stopGoogle();
       const changed = user?.uid !== next?.uid;
-      if (changed) { usage.reset(); email = ''; }
+      if (changed) { usage.clearGuest(); email = ''; }
       const id = ++epoch;
       user = next; member = null; comparison = null; screen = 'login'; status = '';
       try {
@@ -268,8 +283,8 @@ window.BaroAccount = (() => {
         case 'Signup': screen = 'signup'; return;
         case 'Forgot': screen = 'reset'; return;
         case 'Back': comparison = null; screen = 'login'; return;
-        case 'Login': await api.login(email,password); return;
-        case 'Create': await api.signup(email,password); status = '인증 메일을 보냈어요.'; return;
+        case 'Login': authStarted(); await api.login(email,password); return;
+        case 'Create': authStarted(); await api.signup(email,password); status = '인증 메일을 보냈어요.'; return;
         case 'SendReset': await api.resetPassword(email); screen = 'login'; status = '가입한 주소라면 재설정 메일이 도착해요.'; return;
         case 'Resend': await api.resend(); status = '인증 메일을 다시 보냈어요.'; return;
         case 'Refresh': {
@@ -284,6 +299,7 @@ window.BaroAccount = (() => {
           await api.join(uid);
           if (id !== epoch || uid !== account()) return;
           member = true;
+          usage.activate();
           status = '가입했어요. 아직 운동 기록은 전송하지 않았어요.';
           return;
         }
@@ -302,8 +318,14 @@ window.BaroAccount = (() => {
           if (d.conflicts || !d.history) fail('records/conflict');
           if (action === 'Upload') {
             if (!checked || !d.localOnly || screen !== 'compare') return;
-            await api.write(c.uid,c.revision,d.payload,d.mergedCount,c.updated);
+            void usage.record('cloud_save_started');
+            try { await api.write(c.uid,c.revision,d.payload,d.mergedCount,c.updated); }
+            catch (error) {
+              if (c.epoch === epoch) void usage.record('cloud_save_failed');
+              throw error;
+            }
             if (c.epoch !== epoch) return;
+            void usage.record('cloud_save_finished');
             // 이미 서버에 저장한 경우에도 다른 탭에서 바뀐 기기 기록을 덮지 않는다.
             try {
               currentComparison();
@@ -316,6 +338,7 @@ window.BaroAccount = (() => {
             currentComparison();
             if (latest?.revision !== c.revision || latest?.payload == null || latest.updatedAt !== c.updated) fail('records/conflict');
             host.apply(c.uid, d.history, c.stamp);
+            void usage.record('restore_finished');
             status = '계정 기록을 가져왔어요. 이 기기에 있던 기록도 유지했어요.';
           }
           comparison = null; return;
@@ -355,9 +378,16 @@ window.BaroAccount = (() => {
       });
       panel.addEventListener('change', e => {
         if (e.target.id === 'baroConsent') $('#baroUpload').disabled = !e.target.checked;
-        if (e.target.id === 'baroUsage') {
-          status = usage.setConsent(e.target.checked) ? (e.target.checked ? '이용 통계 공유를 켰어요.' : '이용 통계 공유를 껐어요.') : messages['records/local'];
-          draw();
+        const replay = e.target.id === 'baroReplay';
+        if (replay || e.target.id === 'baroUsage') {
+          const ok = replay ? usage.setReplay(e.target.checked) : usage.setConsent(e.target.checked);
+          usage.activate();
+          // Do not rebuild the login form or lose the user's scroll position.
+          $('#baroUsage').checked = usage.isEnabled();
+          $('#baroReplay').disabled = !usage.isEnabled();
+          $('#baroReplay').checked = usage.replayEnabled();
+          status = ok ? '' : messages['records/local'];
+          $('#accountNotice').textContent = status;
         }
       });
       draw();
@@ -375,10 +405,10 @@ window.BaroAccount = (() => {
         try { await api.refresh(); } catch (e) { status = explain(e); draw(); }
       }
       window.addEventListener('storage', e => { if (e.key === HINT && e.newValue && !api) void load(); });
-      try { if (localStorage.getItem(HINT)) void load(); } catch {}
+      try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
-      completed() { if (host.linked() && member) void usage.record('workout_completed'); } };
+    return { open, start, label, summary, usage, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+      completed() { void usage.record('workout_completed'); } };
   }
   return { create };
 })();

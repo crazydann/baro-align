@@ -6,5 +6,6 @@ window.BaroConfig = {
     apiKey: 'AIzaSyBIIJUUw3kIhV8uiLGqJ-FGJO76eWDsIDM',
     appId: '1:653777966785:web:2a48cabbdcf7a8b455a640'
   },
-  amplitude: { projectKey: '', region: '' }
+  // Public SDK ingestion key, mk-demo-baro-align (934187).
+  amplitude: { projectKey: 'efaa643dccf91b5196f35e380ebb9cf9', region: 'US' }
 };

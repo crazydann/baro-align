@@ -31,6 +31,7 @@ function fixture(settings = project, location = {}, storage = new Map()) {
 
 async function check() {
   const window = {};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../vendor/amplitude/client.js'), 'utf8'), { window });
   vm.runInNewContext(fs.readFileSync(modulePath, 'utf8'), { window });
   assert.equal(window.BaroPortfolio.create().configured, false);
   assert.equal(await portfolio.userId(uid), expected);
@@ -107,17 +108,20 @@ async function check() {
       assert.equal(call.referrerPolicy, 'no-referrer');
       assert.equal(call.redirect, 'error');
       assert.deepEqual(call.headers, { 'Content-Type': 'application/json' });
-      const { time, insert_id } = call.body.events[0];
+      const { time, insert_id, session_id, device_id } = call.body.events[0];
+      assert.match(device_id, /^[a-f0-9-]{36}$/);
+      assert.equal(device_id, calls[0].body.events[0].device_id);
+      assert.equal(session_id, calls[0].body.events[0].time);
       assert(Number.isSafeInteger(time) && time >= start && time <= Date.now());
       assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
-        user_id: expected, event_type: i ? complete : open, time, insert_id,
+        user_id: expected, event_type: i ? complete : open, time, insert_id, device_id, session_id,
         event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser' }
       }] });
     }
     assert.equal(ids.size, calls.length);
-    assert.doesNotMatch(JSON.stringify(calls), /demoSharedMember01|member@|invite|device_id|form|github\.io/);
+    assert.doesNotMatch(JSON.stringify(calls), /demoSharedMember01|member@|invite|form|github\.io/);
   }
   console.log('ok   앱 시작 한 번 · 운동 완료별 고유 UUID · 지정한 Amplitude 프로젝트 한 곳에 공통 필드만 전송');
 

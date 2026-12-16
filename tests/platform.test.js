@@ -18,16 +18,16 @@ ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는
 // 거꾸로도 본다: 저장만 해 두고 싣지 않는 스크립트가 없어야 한다 (태그가 빠지면 오류 없이 그 기능만 사라진다: pose-art.js가 빠지면 조용히 막대 그림만 나온다)
 // 순서도 약속이다: app.js는 열리자마자 첫 화면을 그리므로 그 앞에 나머지가 모두 있어야 하고(뒤에 실린 그림 파일은 첫 화면에서 쓰이지 않는다), golf.js는 golf-art.js를 쓴다
 const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
-const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js'];
+const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js', 'vendor/amplitude/replay.js'];
 ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 SDK는 오프라인 저장 후 필요할 때만 불러옴');
 ok(shellJs.every(f => scripts.includes(f) || deferred.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f) && !deferred.includes(f)).join(', '));
-const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'app.js'];
+const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
 const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split(';').map(s => s.trim()) || [];
 ok(policy.includes("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://apis.google.com") &&
-  policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com") &&
+  policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com") &&
   policy.includes("frame-src https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
   'CSP는 Firebase 인증 및 기록 저장과 승인한 통계 목적지만 허용하고 영상은 로컬에서 재생');
 // 설치 정보(manifest)가 가리키는 아이콘도 실제로 있고 저장 목록에 있어야 한다(브라우저 확인에서는 아이콘을 받지 않아 걸리지 않는다).
@@ -195,10 +195,10 @@ const Vn = sw.match(/const V = '([^']+)';/)[1], AIn = sw.match(/const AIV = '([^
   const ws = e2e('pnpm-workspace.yaml'), age = +((ws.match(/^minimumReleaseAge: *(\d+) *$/m) || [])[1] || 0);
   ok(age >= 10080 && /^trustPolicy: *no-downgrade *$/m.test(ws), `올라온 지 7일(10080분)이 안 된 버전과 출처 증명이 약해진 버전은 설치하지 않음 (지금 ${age}분)`);
   // 배포 작업: corepack으로 그 pnpm을(해시까지 같은 값으로) 준비한 뒤에만 pnpm을 쓰고, 잠금 파일 그대로 설치한다. npm · yarn으로 설치하지 않는다
-  const sj = job('smoke'), at = t => sj.indexOf(t), steps = ['- run: corepack enable\n', `- run: corepack prepare ${pm} --activate\n`, '- run: pnpm install --frozen-lockfile\n        working-directory: tests/e2e\n', '- run: node tests/e2e/smoke.js\n'];
+  const sj = job('smoke'), at = t => sj.indexOf(t), steps = ['- run: corepack enable\n', `- run: corepack prepare ${pm} --activate\n`, '- run: pnpm install --frozen-lockfile\n        working-directory: tests/e2e\n', '- run: node tests/e2e/smoke.js\n', '- run: node tests/e2e/usage.js\n'];
   ok(!!pm && steps.every((t, n) => at(t) >= 0 && (!n || at(steps[n - 1]) < at(t))) && sj.search(/run: *pnpm\b/) > at(steps[1]) && !/\b(npm (install|i|ci|exec)|npx|yarn)\b/.test(yml), '배포 작업이 packageManager와 같은 pnpm(버전·해시)을 corepack으로 준비하고 잠금 파일 그대로 설치함 (--frozen-lockfile · npm/yarn 없음)');
-  // smoke 작업이 하는 일은 이 네 명령과 액션 둘뿐이다: 내려받아 돌리는 스크립트나 브라우저 내려받기 같은 단계가 끼어들면 실패한다
-  const wantRun = ['corepack enable', `corepack prepare ${pm} --activate`, 'pnpm install --frozen-lockfile', 'node tests/e2e/smoke.js'], usesS = [...sj.matchAll(/\buses: *([^@\s]+)/g)].map(m => m[1]);
+  // smoke 작업이 하는 일은 이 다섯 명령과 액션 둘뿐이다: 내려받아 돌리는 스크립트나 브라우저 내려받기 같은 단계가 끼어들면 실패한다
+  const wantRun = ['corepack enable', `corepack prepare ${pm} --activate`, 'pnpm install --frozen-lockfile', 'node tests/e2e/smoke.js', 'node tests/e2e/usage.js'], usesS = [...sj.matchAll(/\buses: *([^@\s]+)/g)].map(m => m[1]);
   ok(runsOf('smoke').join('\n') === wantRun.join('\n') && usesS.join() === 'actions/checkout,actions/setup-node', `smoke 작업의 단계는 정해진 것뿐: 액션 2개(checkout · setup-node)와 명령 ${wantRun.length}개 (지금 액션 ${usesS.length}개 · 명령 ${runsOf('smoke').length}개)`);
   const uses = [...yml.matchAll(/\buses: *(\S+)(.*)/g)], badU = uses.filter(m => !/^actions\/[\w-]+@[0-9a-f]{40}$/.test(m[1]) || !/^ # v\d/.test(m[2])).map(m => m[1]);
   ok(uses.length >= 5 && !badU.length, `워크플로의 액션 ${uses.length}개가 모두 actions/* 이고 커밋 SHA로 고정(태그는 주석)` + (badU.length ? ' ✗ ' + badU.join(', ') : ''));

@@ -41,7 +41,7 @@ v8.8 (35)부터 `golfer-maker-mvp`의 바로 전용 웹 앱 `1:653777966785:web:
 2. [로그인 제공업체](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers)에서 Google과 이메일/비밀번호를 확인한다. 골퍼 메이커의 익명 로그인을 유지한다. [승인 도메인](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/settings)에 `crazydann.github.io`가 있어야 한다. API 키의 웹사이트 및 API 제한도 확인한다.
 3. [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에서 기존 규칙 전체를 백업한다. 두 서비스가 공유하는 원본은 [golfer_maker/firestore.rules](https://github.com/crazydann/golfer_maker/blob/main/firestore.rules) 한 곳이다. [운영자 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 통합본을 복사할 수 있다. `golfRooms`와 두 서비스 경로가 모두 있어야 한다. 운영에만 있는 변경이 있다면 먼저 공통 원본에 병합하고 두 저장소의 에뮬레이터 검사를 통과한 통합본 전체를 게시한다. 개별 앱용 규칙으로 교체하면 다른 앱의 접근이 끊길 수 있다.
 4. [공개 설정](../vendor/account/config.js)의 `firebase.appId`와 `firebase.apiKey`에 바로 웹 앱의 값을 넣는다. 관리자 키, OAuth 비밀 키, 인증 토큰은 절대 넣지 않는다. `node tests/platform.test.js --fix`로 캐시 지문을 갱신한 뒤 [통합 검사](CI.md)와 배포를 진행한다.
-5. Firebase SDK는 `tools/firebase-sdk`에서 `npm ci`와 `npm run build`로 재생성할 수 있다. 앱은 로컬에 묶은 Auth와 Firestore Lite를 쓰며 분석 SDK나 세션 리플레이를 포함하지 않는다.
+5. Firebase SDK는 `tools/firebase-sdk`에서 `npm ci`와 `npm run build`로 재생성할 수 있다. 앱은 로컬에 묶은 Auth와 Firestore Lite를 쓰며 선택적 분석 전송과 세션 리플레이는 Firebase SDK와 분리한다.
 
 ### Cloud Shell을 이용하는 경우
 
@@ -55,12 +55,12 @@ node tools/firebase-web-app.mjs --create
 
 도구는 현재 로그인한 계정으로 웹 앱 목록을 확인한다. 생성 옵션이 있어도 이름이 `baro-align` 또는 `바로얼라인`인 앱이 이미 있으면 기존 앱을 사용한다. 결과로 나온 공개용 `appId`와 `apiKey`만 위 4단계에 사용한다. 이 도구는 로그인 제공업체나 보안 규칙, 호스팅, GitHub를 변경하지 않는다.
 
-## Amplitude 준비
+## Amplitude
 
-같은 조직과 데이터 리전의 **바로 전용 프로젝트**에서 공개 수집 키와 리전(`US` 또는 `EU`)을 확인한다. 수집 목적·보관 기간·거부와 삭제 절차를 검토한 뒤 `amplitude.projectKey`와 `amplitude.region`을 설정한다. 두 값이 비어 있으면 동의 메뉴와 전송은 꺼져 있다. 공개 앱에서 인증된 바로 회원이 기기별로 동의한 이후의 이벤트만 해당 리전의 HTTP V2로 보낸다. 철회하거나 오프라인이면 전송하지 않으며 실패한 요청을 쌓아 두지 않는다.
+미국 리전 `mk-demo-baro-align`에서 **설정 → 바로 계정 → 이용 통계 공유**에 동의한 이후의 행동을 수집한다. 리플레이는 별도 선택이다. 골퍼 메이커와 양쪽에 동의한 회원만 동일한 가명 ID를 사용한다. 비회원은 해당 탭에서만 별도로 참여할 수 있다. 두 앱 모두 완주와 저장, 중도 종료를 구분하며 상세 운동 기록과 영상은 분석 서비스로 보내지 않는다. 검증과 수집 조건은 [분석 계약](tracking-plan.md)에 정리한다.
 
 - `user_id`는 UTF-8 문자열 `portfolio:v1:golfer-maker-mvp:`에 대소문자를 유지한 UID를 이어 붙여 SHA-256으로 계산한 소문자 16진수 64자리다. 원본 UID, 이메일, 운동 상세, 영상, URL과 기기 ID를 포함하지 않는다.
-- `service_opened`는 앱을 열고 가입이 확인된 때 한 번, `workout_completed`는 회원 기기 사본에 운동을 완료해 저장한 경우에만 보낸다. 속성은 `service=baro-align`, `schema_version=1`, `display_mode=browser|standalone`이다. 이벤트마다 UUID와 밀리초 시각을 넣는다.
+- `service_opened`는 해당 화면에서 동의가 확인된 때 한 번, `workout_completed`는 동의한 사람이 운동을 끝까지 마치고 기기에 저장한 경우에만 보낸다. 속성은 `service=baro-align`, `schema_version=1`, `display_mode=browser|standalone`이다. 이벤트마다 UUID와 밀리초 시각을 넣는다.
 - 두 프로젝트의 Portfolio에서 같은 테스트 회원이 1명으로 집계되고 각 프로젝트에는 해당 서비스 이벤트만 들어오는지 확인한다. Portfolio에 별도 이벤트를 전송하지 않는다.
 
 ## 공개 후 확인
