@@ -231,11 +231,16 @@ async function offline({ context, page, errors }, base) {
   console.log('ok  오프라인 새로고침 · standalone 설치 정보와 아이콘, 시작 주소 · 비회원 홈');
 
   await page.locator('#settingsLink').click();
+  await page.locator('#settingsPanel').waitFor();
+  assert.equal(new URL(page.url()).hash, '#settings');
+  assert.equal(await page.locator('#settingsPanel details[open]').count(), 0);
+  await fits(page, '설정', ['#settingsPanel', '#accountOpen', '[data-st="prefs"] > summary', '[data-st="sound"] > summary']);
+  await page.locator('#settingsPanel [data-st="sound"] > summary').click();
   await page.locator('#voxD').filter({ hasText: '오프라인', hasNotText: '준비 중' }).waitFor();
   assert.equal(await page.locator('#voxSel').inputValue(), '');
   await page.locator('button#accountOpen').waitFor();
   assert.match(await page.locator('#accountDetail').textContent(), /비회원/);
-  await fits(page, '설정', ['#settingsPanel', '#accountOpen']);
+  await fits(page, '소리 설정', ['#settingsPanel', '#voxD', '#voxTry']);
   await page.locator('#accountOpen').click();
   await page.locator('#sheet #accountPanel #accountTitle').waitFor();
   await page.locator('#baroGoogle:disabled').waitFor();
@@ -266,6 +271,7 @@ async function standalone(base) {
     try {
       await cdp.send('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
       await page.locator('#settingsLink').click();
+      await page.locator('#settingsPanel [data-st="prefs"] > summary').click();
       await page.locator('#birthYear').fill('1994');
       await page.locator('#birthYear').blur();
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('baro.v1'))?.profile.birth === 1994);
@@ -276,6 +282,8 @@ async function standalone(base) {
       assert(await app.evaluate(() => matchMedia('(display-mode: standalone)').matches), 'PWA가 독립 창으로 열리지 않았어요');
       await app.setViewportSize({ width: 320, height: 568 });
       await app.locator('#settingsLink').click();
+      await app.locator('#settingsPanel [data-st="prefs"] > summary').click();
+      await fits(app, '설치한 앱의 운동 설정', ['#settingsPanel', '#birthYear']);
       assert.equal(await app.locator('#birthYear').inputValue(), '1994');
       await app.locator('#accountOpen').click();
       await app.locator('#baroLogin:disabled').waitFor();

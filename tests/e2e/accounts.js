@@ -98,7 +98,7 @@ const stored = (page, key = GUEST) => page.evaluate(k => JSON.parse(localStorage
 const click = (page, id) => page.locator('#' + id).click();
 const visible = (page, id) => page.locator('#' + id).waitFor();
 async function panel(page) {
-  await click(page, 'settingsLink');
+  if (new URL(page.url()).hash !== '#settings') await click(page, 'settingsLink');
   await click(page, 'accountOpen');
   await visible(page, 'accountPanel');
 }
@@ -254,6 +254,7 @@ async function run(browser, base) {
   assert.equal(merged.golf.coins, local.golf.coins);
   assert.deepEqual(await read('workouts', uid), saved);
   await second.click('#sheetBody .close');
+  await second.locator('#settingsPanel [data-st="prefs"] > summary').click();
   await second.fill('#birthYear', '1990');
   await second.locator('#birthYear').blur();
   await second.waitForFunction(k => JSON.parse(localStorage.getItem(k))?.profile.birth === 1990, linked);

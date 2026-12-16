@@ -72,11 +72,11 @@ if (process.argv.includes('--fix') && names.V && names.AIV) {
 ok(!!names.V && names.V[2] === want.V, `sw.js의 V 지문이 앱 파일과 맞음 (지금 ${names.V ? names.V[2] : '없음'}, 파일 ${want.V}) — 다르면: node tests/platform.test.js --fix`);
 ok(!!names.AIV && names.AIV[2] === want.AIV, `sw.js의 AIV 지문이 자세 인식 파일과 맞음 (지금 ${names.AIV ? names.AIV[2] : '없음'}, 파일 ${want.AIV})`);
 ok(/MediaPipe Tasks Vision 0\.10\.21/.test(read('README.md')) === /baro-ai-0\.10\.21-/.test(sw), 'AIV의 MediaPipe 버전이 README와 같음');
-// 판 이름표(app.js의 VER, v7.4): 기록 탭 맨 아래 맺음말의 '바로 v7.4 (NN)'. NN은 위의 V 앞부분(baro-vNN)과 같아야 한다 — 배포할 때 sw.js의 NN만 올리고 이름표를 잊으면 여기서 실패한다.
+// 판 이름표(app.js의 VER, v7.4): 설정 화면 맨 아래 맺음말의 '바로 v7.4 (NN)'. NN은 위의 V 앞부분(baro-vNN)과 같아야 한다 — 배포할 때 sw.js의 NN만 올리고 이름표를 잊으면 여기서 실패한다.
 // --fix는 지문(V · AIV의 끝 8글자)만 맞춘다. 이름표는 손으로 올린다(어느 판인지는 사람이 정한다)
 const appSrc = read('app.js'), ver = appSrc.match(/\nconst VER = \{ name: '(v\d+\.\d+)', sw: (\d+) \};\n/), nn = names.V ? +names.V[1].slice(6) : NaN;
 ok(!!ver && (appSrc.match(/\bconst VER\b/g) || []).length === 1 && +ver[2] === nn && /<p class="note">영상은 전송하지 않아요\. 운동 기록은 동의한 경우에만 계정에 저장해요\.<br>바로 \$\{VER\.name\} \(\$\{VER\.sw\}\)<\/p>/.test(appSrc),
-  `판 이름표(app.js의 VER)의 묶음 번호가 sw.js의 baro-vNN과 같고, 기록 탭 맺음말에 그 이름과 번호가 적힘 (지금 VER ${ver ? ver[1] + ' · ' + ver[2] : '없음'}, sw.js ${nn}) — 다르면 app.js의 VER을 손으로 올린다(--fix는 고치지 않는다)`);
+  `판 이름표(app.js의 VER)의 묶음 번호가 sw.js의 baro-vNN과 같고, 설정 화면 맺음말에 그 이름과 번호가 적힘 (지금 VER ${ver ? ver[1] + ' · ' + ver[2] : '없음'}, sw.js ${nn}) — 다르면 app.js의 VER을 손으로 올린다(--fix는 고치지 않는다)`);
 
 /* ---------- 3) 서비스 워커 동작 (가짜 캐시·네트워크로 실제 sw.js를 돌린다) ---------- */
 function world(net) { // net: url → 내용 (없으면 실패). 돌려주는 값: 이벤트 보내기, 캐시 들여다보기, 요청 기록
@@ -132,8 +132,8 @@ const Vn = sw.match(/const V = '([^']+)';/)[1], AIn = sw.match(/const AIV = '([^
   }
   { // 인터넷 없음
     const W2 = world({}); W2.seed(Vn, 'new', SHELL);
-    const h = await W2.get('', 'navigate'), deep = await W2.get('index.html#stats', 'navigate'), miss = await W2.get('nope.js'), wasm = await W2.get('vendor/mediapipe/wasm/vision_wasm_internal.wasm');
-    ok(h.body === 'new:./' && deep.body === 'new:index.html' && miss.status === 503 && wasm.status === 503, '오프라인: 저장된 앱은 열리고, 없는 파일은 503');
+    const h = await W2.get('', 'navigate'), deep = await W2.get('index.html#stats', 'navigate'), settings = await W2.get('index.html#settings', 'navigate'), miss = await W2.get('nope.js'), wasm = await W2.get('vendor/mediapipe/wasm/vision_wasm_internal.wasm');
+    ok(h.body === 'new:./' && deep.body === 'new:index.html' && settings.body === 'new:index.html' && miss.status === 503 && wasm.status === 503, '오프라인에서 홈과 기록, 설정을 열 수 있고 없는 파일은 503을 돌려준다');
   }
   { // 저장본이 비워진 뒤 온라인으로 열면: 네트워크로 보여 주고 앱 파일 전체를 한꺼번에 다시 채운다
     const W = world(site('new'));

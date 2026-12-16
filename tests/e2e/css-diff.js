@@ -2,7 +2,7 @@
 //   배포 전 확인(pages.yml의 smoke 작업)에는 넣지 않는다: 꾸밈을 지우거나 합칠 때 손으로 돌린다 (처음 한 번: tests/e2e에서 pnpm install --frozen-lockfile)
 //   한 화면에서 지금의 꾸밈으로 모든 요소(와 ::before · ::after)의 계산된 꾸밈을 속성 하나하나, 그리고 요소의 자리(상자)를 읽고,
 //   그 자리에서 꾸밈만 옛 것으로 바꿔 다시 읽어 견준다. 화면(상태)마다 · 화면 크기마다 · 밝은/어두운 테마마다. 다른 것이 하나도 없어야 '모두 같음'이다.
-//   지나는 화면: 처음 연 홈(예시) · 루틴 시트 · 운동 안내 · 새 동작 미리 익히기 / 쓰던 기록의 홈 · 기록 탭(접힌 줄을 모두 펼침 · 도감) · 도감의 운동 안내 · 주간 체크 · 일정 ·
+//   지나는 화면: 처음 연 홈(예시) · 루틴 시트 · 운동 안내 · 새 동작 미리 익히기 / 쓰던 기록의 홈 · 기록 탭(접힌 줄을 모두 펼침 · 도감) · 도감의 운동 안내 · 주간 체크 · 설정 · 일정 ·
 //     카메라 없이 하는 운동(준비 · 운동 · 휴식 · 반대쪽 준비 · 체감 · 결과) · 바로 투어 / 카메라로 하는 운동(크롬의 가짜 카메라: 익히기 · 기다림 · 운동 · 큰 숫자 칸과 인식 테두리를 바꿔 넣은 것 · 체감 · 결과)
 //   --kill: 거꾸로 확인(이 도구가 정말 잡아내는가). 지금 꾸밈에서 그 글을 지운 것을 '옛 것' 자리에 놓는다 → 다른 것이 나와야 통과다
 //   --probe '<선택자>;;<선택자>…': 지나는 화면마다 그 선택자에 걸리는 요소를 세어, 가장 많았던 수를 끝에 적는다 (지우려는 규칙이 정말 아무 데도 걸리지 않는지 볼 때)
@@ -89,8 +89,14 @@ async function walk(browser, base, css, w, h, scheme) {
   await T.page.evaluate(() => { for (const d of document.querySelectorAll('#view details')) { d.open = true; } }); await T.page.locator('#libBody button[data-ex]').first().waitFor(); await T.at('기록 탭(접힌 줄을 모두 펼침 · 도감)');
   await T.tap('#libBody button[data-ex]'); await T.page.locator('#sheetBody .lrn').waitFor(); await T.at('도감의 운동 안내'); await T.tap('#sheetBody [data-close]');
   await T.tap('#view [data-check]'); await T.page.locator('#sheetBody #saveCheck').waitFor(); await T.at('주간 체크 시트'); await T.tap('#sheetBody [data-close]');
+  await T.tap('#settingsLink'); await T.page.locator('#settingsPanel').waitFor(); await T.at('설정');
+  for (const key of ['prefs', 'sound', 'mng']) {
+    const row = '#settingsPanel [data-st="' + key + '"] > summary';
+    await T.tap(row); await T.at('설정 · ' + key); await T.tap(row);
+  }
   await T.tap('#view [data-plan]'); await T.page.locator('#sheetBody #planTime').waitFor(); await T.at('일정 시트'); await T.tap('#sheetBody [data-close]');
   await T.tap('#tabs a[data-r="home"]'); await T.page.locator('#view [data-min="5"]').waitFor(); await T.tap('#view [data-min="5"]');
+  await T.tap('#workoutOptions > summary'); await T.at('홈 · 난이도와 카메라');
   if (await T.page.locator('#view #camQuick[aria-checked="true"]').count()) await T.tap('#view #camQuick');
   await T.tap('#view [data-start]'); await T.page.locator('#play #quit').waitFor();
   const off = await T.play(['준비', '운동', '휴식', '반대쪽', 'rate', 'done']);

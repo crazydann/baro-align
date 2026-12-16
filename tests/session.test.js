@@ -509,7 +509,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
      여기서는 app.js가 그 함수를 그 자리에서 부르는지만 본다 */
   const fn = (name, end) => { const a = code.indexOf(name); return a < 0 ? '' : code.slice(a, code.indexOf(end || '\n}', a)); };
   ok(/const r = SC\.recommend\(SC\.recInput\(S, m, today\(\)\)\);/.test(fn('function rec(')) && /JSON\.stringify\(S\.profile\)/.test(fn('function rec(')), '추천: SC.recInput(S, 분, 오늘)을 그대로 넘긴다 (동작 구성·난이도·출생 연도가 빠지지 않는다)');
-  ok(/const keepPrefs = \(\) => SC\.prefsOf\(S\);/.test(code) && /Object\.assign\(demo\(\), SC\.prefsOf\(r\.state\)\)/.test(fn('function parse(')) && (code.match(/Object\.assign\(fresh\(\), keepPrefs\(\)\)/g) || []).length === 3, "이어 가는 설정은 SC.prefsOf 한 목록: 내 기록으로 시작 · 운동 기록 지우기 · 예시에서 회원 기록으로 전환 · 저장된 예시 기록 다시 만들기");
+  ok(/const keepPrefs = \(\) => SC\.prefsOf\(S\);/.test(code) && /Object\.assign\(demo\(\), SC\.prefsOf\(r\.state\)\)/.test(fn('function parse(')) && (code.match(/Object\.assign\(fresh\(\), keepPrefs\(\)\)/g) || []).length === 3, "이어 가는 설정은 SC.prefsOf 한 목록: 예시 기록 끄기 · 운동 기록 지우기 · 예시에서 회원 기록으로 전환 · 저장된 예시 기록 다시 만들기");
   const mg = fn('function mergeExt(');
   ok(/prefs = SC\.prefsOf\(S\)/.test(mg) && /prefs\.mode = SC\.pick3\(synced\.p\.mode, S\.mode, E\.mode\)/.test(mg) && /tip = SC\.pick3\(synced\.p\.tip, S\.tip, E\.tip\)/.test(mg) && /if \(tip\) S\.tip = tip; else delete S\.tip;/.test(mg) && /p: \{ mode: S\.mode, tip: S\.tip, voice: S\.voice, vox: S\.vox \}/.test(code), '두 탭 합치기: 설정은 같은 목록, 동작 구성과 알림은 이 탭에서 바꿨을 때만 이 탭 것');
   ok(/const learning = \(\) => !!P && SC\.isLearning\(P\.phase, P\.left\);/.test(code) && /const waiting = \(\) => SC\.isWaiting\(\{ gate: camGate\(\), stalled: camGate\(\) && camStalled\(\), phase: P\.phase, ready: P\.ready, left: P\.left \}\);/.test(code), '카메라 인식을 기다릴지·익히는 시간인지는 SC.isWaiting · SC.isLearning');
@@ -518,9 +518,9 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/case 'tipOk': delete S\.tip; save\(\); route\(\); break;/.test(code) && /case 'tipFull': S\.mode = 'full'; delete S\.tip; save\(\);/.test(code) && /S\.mode = okMode\(d\.mode\); delete S\.tip; save\(\);/.test(code), '알림은 확인 · 일반으로 되돌리기 · 설정에서 직접 고르기 어느 쪽이든 지워서 저장');
   ok(/SC\.importMode\(m, d, prev\);/.test(fn('async function importBackup(')) && /S\.profile = SC\.setBirth\(S\.profile, /.test(code), '백업의 동작 구성·알림은 SC.importMode, 출생 연도는 SC.setBirth로');
   ok(/P\.left = P\.total = h\.rest \|\| P\.rest;/.test(fn('function advance(')) && /if \(P\.left !== full \|\| P\.total !== full\) P\.left = P\.total = full;/.test(fn('function tick(')), '세트 사이 휴식은 그 운동의 값(rest)이 있으면 그 값, 인식을 기다릴 때 타이머 원은 가득 찬 데서');
-  // 도감은 기록 탭 맨 아래(설정 카드와 맺음말 다음)에 접힌 채로 있다
-  const sv = app.slice(app.indexOf('function statsView()'), app.indexOf('let draftCheck'));
-  ok(sv.indexOf('<h2>설정</h2>') > 0 && sv.indexOf('<h2>설정</h2>') < sv.indexOf('영상은 전송하지 않아요') && sv.indexOf('영상은 전송하지 않아요') < sv.indexOf('${libSection()}') && /\$\{libSection\(\)\}`;\s*\}\s*$/.test(sv.trim()), '도감은 기록 탭의 맨 끝: 설정 → 맺음말 → 도감');
+  // 기록 탭은 도감에서 끝난다. 계정과 설정은 따로 연다.
+  const sv = fn('function statsView(');
+  ok(!/settingsPanel|accountOpen|birthYear|swVoice|backupOut/.test(sv) && sv.trimEnd().endsWith('${libSection()}`;'), '기록 탭 맨 아래에는 접힌 도감이 남고 계정과 설정은 별도 화면에서 연다');
   ok(/<details class="card libd" id="libD"\$\{libOpen \? ' open' : ''\}><summary>/.test(app) && /\$\{libOpen \? libBody\(\) : ''\}/.test(app) && /if \(v\.dataset\.r !== r\) libOpen = false/.test(app), '도감은 details/summary: 접혀 있으면 안쪽을 만들지 않고, 탭을 새로 열면 접힌다');
   /* 그림을 그리는 길의 줄들 (통합 검토에서 하나씩 망가뜨려도 시험이 모르고 지나간 것들). 브라우저 없이 글자만 보므로 '그 줄이 그 자리에 있는가'까지만 지킨다 */
   // 그리지 못하면(false · 오류) 그 자리에서 막대 그림으로: 작은 그림과 큰 그림 모두
@@ -2022,7 +2022,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
         `고르는 중에 온 목록: 초점이 있는 동안에는 그대로(${during}번), 초점이 떠나면 한 박자 뒤 한 번 채우고(${after}번 · ${n2}칸 · 고른 것에 표시) 그 뒤로는 다시 그리지 않는다. 목록이 그대로였으면 초점이 떠나도 아무 일도 없다`); } }
   // 화면의 자리 (글자만 본다): 설정에서 '음성 안내' 바로 아래, 누르면 들어 보기, 고르면 저장
   { const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<div class="set"><span>카메라 코치/.test(code) && /case 'voxTry': if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \} Voice\.sample\(SC\.VOX\.SAMPLE\); break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
+    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<\/details>/.test(code) && /case 'voxTry': if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \} Voice\.sample\(SC\.VOX\.SAMPLE\); break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
       "화면: '목소리' 줄은 설정의 '음성 안내' 바로 아래. '들어 보기'는 선택한 목소리를 재생하고, 바꾸면 미리 듣기를 멈추고 바로 저장하고 설명 줄만 고친다(다음 말부터 그 목소리. 선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다). 두 탭이면 바꾼 쪽의 값"); }
 }
 
@@ -2073,9 +2073,9 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(["{ d: -1, name: '쉬움', label: '다음엔 조금 길게' }", "{ d: 0, name: '적당', label: '그대로' }", "{ d: 1, name: '힘듦', label: '다음엔 조금 짧게' }", "{ d: 2, name: '못 끝냄', label: '다음엔 더 짧게' }"].every(x => rate.includes(x)) && !/[%×]|\d/.test(rate.replace(/d: -?\d/g, '')), '체감 버튼: 쉬움 · 다음엔 조금 길게 / 적당 · 그대로 / 힘듦 · 다음엔 조금 짧게 / 못 끝냄 · 다음엔 더 짧게');
   const ld = fn('const lvDesc = ', '\n');
   ok(/SC\.growText\(Golf\.LVMUL\[lv\]\)/.test(ld) && !/성장 ×|×\$\{/.test(code), '난이도 설명 줄: 성장 배율 숫자 대신 SC.growText(그 난이도의 배율)');
-  const res = fn('function renderResult('), sv = fn('function statsView(');
+  const res = fn('function renderResult('), sv = fn('function statsView('), set = fn('function settingsView(');
   ok(/const adj = SC\.adjustText\(seenAdj\(\)\.map\(\(\[id, a, b\]\) => \[xName\(id, e\.lv\), a, b\]\)\);/.test(res) && !/×|배율|LVMUL/.test(res), '결과 화면: 달라진 시간은 SC.adjustText의 한 문장으로(적을 동작은 seenAdj가 고른다), 배율(×)은 적지 않음');
-  ok(!/배율|>×\$\{/.test(sv) && /동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요<\/small>/.test(sv) && /id="resetProg">되돌리기</.test(sv), "기록 탭: 표에 시간 배율 칸이 없고, 설정은 '동작별 시간 조절 되돌리기'");
+  ok(!/배율|>×\$\{/.test(sv) && /동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요<\/small>/.test(set) && /id="resetProg">되돌리기</.test(set), "기록 표에는 시간 배율 칸이 없고 설정에서 동작별 시간 조절을 되돌린다");
   // (v7.4) 이미 상한(한쪽 60초)에 닿은 정적 스트레칭의 '쉬움'은 '다음엔 조금 길게'가 아니라 '스트레칭은 60초까지'. RATE는 그대로 두고 그리는 자리(renderRate)에서만 바꾼다.
   //   app.js의 RATE · nbsp · renderRate를 그 글자 그대로 돌린다(가짜 화면): 모든 운동 × 난이도에서 그 운동의 상한 초와 5초 모자란 초를 넣어 본다
   { const RATE = new Function('return ' + rate.slice(rate.indexOf('[')) + ']')(), nbsp = new Function('return ' + (appSrc.match(/\nconst nbsp = (t => [^\n]*?); \/\//) || [, 'null'])[1])();
@@ -2099,12 +2099,16 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
   const inOrder = (src, list) => list.every((x, i) => src.indexOf(x) >= 0 && (!i || src.indexOf(x) > src.indexOf(list[i - 1])));
-  // 홈: 인사 → 수평계 한 줄 → 시간 · 난이도 → 한 번 보는 알림 → 루틴 카드(제목 · 칩 하나 · 그림 줄 · 미리 익히기 · 카메라 코치 · 자세히 · 시작) → 나머지
+  // 홈에서 운동 시작 버튼과 동작 미리 보기는 설정을 펼치지 않아도 사용할 수 있다.
   const hv = fn('function homeView(');
-  ok(inOrder(hv, ['class="hello"', '${levelRow()}', '오늘 몇 분 할까요?', '${timeSeg(S.min)}', '${lvPick()}', '${homeNote()}', '<div class="rec${pl.extra ? \' lrn\' : \'\'}">', '${recChip(r)}', 'class="strip"', "${learnBtn(pl, 'home')}", "${camSwitch('camQuick', !!pl.extra)}", 'data-routine>자세히</button>${startBtn()}', '${nextCard()}', '${weekCard()}']), '홈의 차례: 인사 → 수평계 한 줄 → 시간 · 난이도 → 알림 자리 → 루틴 카드 → 나머지');
-  ok(!/mixBar|whyd|이렇게 짠 이유|class="gs"|다음 체크|checkcta/.test(hv), '홈 카드에는 비율 막대 · 이렇게 짠 이유가 없고, 세 가지 점수와 다음 체크는 기록 탭으로');
+  ok(inOrder(hv, ['class="hello"', '${interruptedCard(S.draft)}', '${levelRow()}', '${timeSeg(S.min)}', '${homeNote()}', 'GOALS[r.focus]', 'r.steps.length', 'data-routine', '${gearNote(r)}', 'class="strip"', "${learnBtn(pl, 'home')}", 'id="workoutOptions"', '</details>', "${checkBtn('camQuick')}", '${startBtn()}', '${weekCard()}']),
+    '홈은 인사, 이어하기, 정렬 지수, 시간 선택과 알림, 루틴과 준비물, 새 동작 미리 익히기, 접힌 옵션, 카메라 점검, 운동 시작, 주간 기록 순서다');
+  const options = (hv.match(/<details\b[^>]*id="workoutOptions"[\s\S]*?<\/details>/) || [''])[0];
+  ok(inOrder(options, ["stFold('options')", '<summary', 'LEVELS[S.level].name', "S.cam ? '켬' : '끔'", '</summary>', '${lvPick()}', "${camSwitch('camQuick')}"]) && !/<details[^>]*\bopen\b/.test(options) && !/lvPick\(|camSwitch\(/.test(hv.replace(options, '')) && (hv.match(/startBtn\(\)/g) || []).length === 1,
+    '난이도 선택과 카메라 전환은 한 곳에 접혀 있고 홈의 시작 버튼은 하나다');
+  ok(!/nextCard\(\)|mixBar|whyd|이렇게 짠 이유|class="gs"|다음 체크|checkcta/.test(hv), '홈 카드에는 비율 막대 · 이렇게 짠 이유가 없고, 세 가지 점수와 다음 체크는 기록 탭으로');
   const lr = fn('function levelRow(');
-  ok(/level\(c, true\)/.test(lr) && /return due \? `<button class="hero lvrow" data-check>\$\{body\}<\/button>` : `<a class="hero lvrow" href="#stats">/.test(lr) && /1분 주간 체크로 시작/.test(lr) && /const homeNote = \(\) => /.test(code), '수평계 한 줄: 체크할 때면 주간 체크를 열고 아니면 기록 탭으로 (첫 체크의 입구도 이 줄)');
+  ok(/level\(c, true\)/.test(lr) && /return due \? `<button class="hero lvrow" data-check>\$\{body\}<\/button>` : `<a class="hero lvrow" href="#stats">/.test(lr) && /주간 체크 · 1분/.test(lr) && /const homeNote = \(\) => /.test(code), '수평계 한 줄: 체크할 때면 주간 체크를 열고 아니면 기록 탭으로 (첫 체크의 입구도 이 줄)');
   // 루틴 시트: 제목 한 줄 → 미리 익히기 → 목록 → 접힌 두 줄(난이도 · 카메라 코치 / 이렇게 짠 이유 안에 비율 막대) → 시작
   const rs = fn('function routineSheet(');
   ok(inOrder(rs, ['<h2 class="rtitle">오늘 루틴 · ${minLabel(r.min)} · ${r.steps.length}가지 · ${MODES[okMode(r.mode)].name}</h2>', "${learnBtn(pl, 'routine')}", '<ol class="steplist">', "${fold('opt', '난이도 · 카메라 코치', `${lvPick()}${camSwitch('camSheet')}`)}", "${fold('why', '이렇게 짠 이유', `${mixBar(r)}<ul class=\"why\">", '<div class="go2 stick">${startBtn()}</div>']), '루틴 시트의 차례: 제목 → 미리 익히기 → 목록 → 접힌 난이도·카메라 → 접힌 이유(비율 막대) → 시작');
@@ -2146,12 +2150,13 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
       '익히기 화면의 난이도 요령 줄: 번호를 세지도 붙이지도 않는다(단계 1~3 뒤에 4가 붙지 않게). 난이도 표시는 그대로 앞에');
     ok(/\n\.sheet \.lrn \.pcap\.half \.rs\{display:none\}/.test(css) && /\n\.pcap\.half \.rs\{display:inline-grid\}/.test(css) && /\n\.play \.pcap \.rs\{display:inline-grid\}/.test(css) && /<em class="hs">천천히<\/em>/.test(code) && /<span>천천히<\/span><i class="sw"/.test(fn('function lrnView(')),
       "익히기 화면(시트)의 템포 줄에는 '천천히'를 적지 않는다(바로 아래 스위치가 말한다). 운동 화면의 '천천히' 자리는 그대로"); }
-  // (v7.4) 처음 연 화면의 '예시 기록' 줄: 뼈대(index.html)와 꾸밈의 글자만 본다
+  // 홈에서 '시작'은 운동 한 곳에만 쓴다. 예시를 끄는 자리는 그대로 유지한다.
   { const css = require('fs').readFileSync(D + '/style.css', 'utf8'), html = require('fs').readFileSync(D + '/index.html', 'utf8');
-    const tap = (css.match(/\n\.top \.demo button::after\{content:"";position:absolute;inset:-(\d+)px -\d+px -(\d+)px\}/) || []).slice(1).map(Number), minH = +(css.match(/\n\.top \.demo button\{position:relative;min-height:(\d+)px\}/) || [])[1];
-    ok(/<header class="top">\s*<div class="brand">.*<\/div>\s*<div class="demo" id="demo" hidden>예시 기록 <button id="demoClear">내 기록으로 시작<\/button><\/div>\s*<button id="settingsLink" aria-label="설정으로 이동">.*<\/button>\s*<\/header>\s*<div class="demo warn" id="warn" role="status" hidden><\/div>/.test(html) && (html.match(/id="demo"/g) || []).length === 1
-      && /\n\.top \.demo\{margin:0;padding:0;background:none;box-shadow:none;border-radius:0;flex-wrap:nowrap;gap:6px;white-space:nowrap\}/.test(css) && tap.length === 2 && minH + tap[0] + tap[1] >= 44 && /\$\('#demo'\)\.hidden = !S\.demo;/.test(code),
-      `처음 연 화면의 '예시 기록'은 맨 위 줄(.top) 안에 있다(제 줄을 차지하지 않는다: 시작 버튼이 첫 화면에). 알림 줄(#warn)은 그 아래 제 줄. '내 기록으로 시작'의 누르는 자리는 ${minH + (tap[0] || 0) + (tap[1] || 0)}px`); }
+    const top = html.match(/<header class="top">([\s\S]*?)<\/header>/)[1];
+    ok(inOrder(top, ['class="brand"', 'id="demo" hidden', 'id="demoClear" aria-label="예시 기록 끄기">예시 기록', 'id="settingsLink"']) && !top.includes('시작') &&
+      /<\/header>\s*<div class="demo warn" id="warn" role="status" hidden>/.test(html) && (html.match(/id="demo"/g) || []).length === 1 &&
+      /\.top \.demo button\{[^}]*min-height:44px/.test(css) && /\$\('#demo'\)\.hidden = !S\.demo;/.test(code),
+      '예시 기록은 맨 위 줄에서 44px 이상 영역을 눌러 끌 수 있다. 다른 시작 버튼은 없고 알림은 아래에 따로 보인다'); }
   // (v7.4) 쓰이지 않던 꾸밈 규칙을 지웠다: 그 이름을 붙이는 곳이 화면 쪽 어디에도 없고(class= · classList), 꾸밈에도 남아 있지 않다.
   //   지워도 화면이 그대로인지는 tests/e2e/css-diff.js로 본다(손 도구: 화면마다 계산된 꾸밈을 지우기 전의 파일과 견준다)
   { const read = f => require('fs').readFileSync(D + '/' + f, 'utf8'), css = read('style.css'), src = ['app.js', 'golf.js', 'golf-art.js', 'pose-art.js', 'index.html'].map(read).join('\n').replace(/\$\{[^}]*\}/g, ' ');
@@ -2459,14 +2464,20 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   const fn = (name, end) => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf(end || '\n}', i)); };
   const inOrder = (src, list) => list.every((x, i) => src.indexOf(x) >= 0 && (!i || src.indexOf(x) > src.indexOf(list[i - 1])));
   const sv = fn('function statsView(');
-  ok(inOrder(sv, ['<h2>정렬 지수 추세</h2>', '<div class="gw sco">', 'data-check>주간 체크하기</button>', '다음 체크 ${md(SC.shift(c.date, 7))}', '${tourCard()}', '<div class="nums">', '<h2>최근 운동</h2>', "${stFold('more')}", '<h2>최근 4주</h2>', "<details class=\"card libd std\" ${stFold('det')}><summary><h2>자세한 기록</h2></summary>", '<h3>목적별 비중 · 이번 주</h3>', '<h3>단련 부위 · 이번 주 vs 지난주</h3>', '<h3>자세 점수 추세</h3>', '<h3>동작별 기록</h3>', '</div></details>\n  <section class="card" id="settingsPanel" tabindex="-1"><h2>설정</h2>', '영상은 전송하지 않아요', '${libSection()}']),
-    '기록 탭의 차례: 정렬 지수 추세(세 가지 점수 · 다음 체크) → 바로 투어 → 숫자 셋 → 최근 운동(더 보기) → 최근 4주 → 접힌 자세한 기록(넷) → 설정 → 맺음말 → 도감');
+  ok(inOrder(sv, ['<h2>정렬 지수 추세</h2>', '<div class="gw sco">', 'data-check>주간 체크하기</button>', '다음 체크 ${md(SC.shift(c.date, 7))}', '${tourCard()}', '<div class="nums">', '<h2>최근 운동</h2>', "${stFold('more')}", '<h2>최근 4주</h2>', "<details class=\"card libd std\" ${stFold('det')}><summary><h2>자세한 기록</h2></summary>", '<h3>목적별 비중 · 이번 주</h3>', '<h3>단련 부위 · 이번 주 vs 지난주</h3>', '<h3>자세 점수 추세</h3>', '<h3>동작별 기록</h3>', '${libSection()}']),
+    '기록 탭의 차례: 정렬 지수 추세(세 가지 점수 · 다음 체크) → 바로 투어 → 숫자 셋 → 최근 운동(더 보기) → 최근 4주 → 접힌 자세한 기록(넷) → 도감');
   ok(/rounds\.slice\(0, 3\)\.map\(round\)/.test(sv) && /rounds\.length > 3 \? `<details class="fold2" \$\{stFold\('more'\)\}><summary><span class="c">더 보기<\/span>/.test(sv) && /GKEYS\.map\(g => `<div><span>\$\{GOALS\[g\]\}<\/span><i><em class="\$\{g\}" style="width:\$\{sc\[g\] \|\| 0\}%"><\/em><\/i><b>\$\{sc\[g\] \?\? '–'\}<\/b><\/div>`\)/.test(sv), "최근 운동은 세 줄 + '더 보기', 정렬 지수 카드에 가장 최근 체크의 세 가지 점수");
   ok(/used = Object\.keys\(REGIONS\)\.filter\(r => Math\.round\(\(wk\[r\] \|\| 0\) \/ 60\) \|\| Math\.round\(\(prev\[r\] \|\| 0\) \/ 60\)\)/.test(sv) && /\$\{used\.map\(r => /.test(sv) && !/Object\.keys\(REGIONS\)\.map/.test(sv), '단련 부위: 두 주 모두 0분인 부위는 줄을 만들지 않음');
-  const set = sv.slice(sv.indexOf('<h2>설정</h2>')), keep = set.slice(0, set.indexOf('<details')), mng = set.slice(set.indexOf('<details'), set.indexOf('</details>'));
-  ok(inOrder(keep, ['동작 구성', '출생 연도', '성별', '다음 운동 일정·알림', 'id="swSound"', 'id="swVoice"', 'id="swCam"']) && !/backupOut|resetProg|id="wipe"|tourReset|오프라인 사용/.test(keep), '설정에 남는 줄: 동작 구성 · 출생 연도 · 성별 · 일정·알림 · 비프음 · 음성 안내 · 카메라 코치 (카메라 스위치는 세 곳 그대로: V6 7절)');
-  ok(/<details class="fold2 mng" \$\{stFold\('mng', hasLost\(\) \|\| saveBad\)\}><summary>기록 관리 · 백업 · 지우기<\/summary>/.test(mng) && inOrder(mng, ['오프라인 사용', 'id="backupOut"', 'id="backupIn"', 'id="lostOut"', 'id="resetProg"', 'id="wipe"', 'id="tourReset"']), "접힌 '기록 관리 · 백업 · 지우기': 오프라인 사용 · 기록 백업 · 시간 조절 되돌리기 · 운동 기록 지우기 · 바로 투어 처음부터 (읽지 못한 기록이 있거나 저장이 안 되면 펼친 채)");
-  ok(/let stOpen = \{\};/.test(code) && /const stFold = \(k, force\) => `data-st="\$\{k\}"\$\{stOpen\[k\] \|\| force \? ' open' : ''\}`;/.test(code) && /if \(v\.dataset\.r !== r\) stOpen = \{\};/.test(fn('function route(')) && /if \(d && d\.dataset && d\.dataset\.st\) stOpen\[d\.dataset\.st\] = d\.open;/.test(code), '접힌 줄은 details/summary: 탭을 새로 열면 접혀 있고, 같은 탭에서 다시 그릴 때는 펼친 그대로');
+  const set = fn('function settingsView('), keep = set.split('<details')[0];
+  const groups = set.match(/<details\b[\s\S]*?<\/details>/g) || [], [prefs = '', sound = '', mng = ''] = groups;
+  ok(/settings: settingsView/.test(code) && /id="settingsPanel"[^>]*tabindex="-1"/.test(keep) && inOrder(keep, ['id="accountOpen"', 'data-plan']) && !/birthYear|data-gender|data-mode|id="sw|backupOut|resetProg|id="wipe"|tourReset|오프라인 사용/.test(keep),
+    '설정 화면에서는 계정과 일정에 바로 접근하고 개인 정보와 운동 옵션, 기록 관리는 접어 둔다');
+  ok(groups.length === 3 && inOrder(prefs, ["stFold('prefs')", '<summary', '운동과 프로필', '</summary>', 'data-mode=', '출생 연도<small class="st">선택', 'id="birthYear"', '성별<small class="st">선택', 'data-gender=', 'id="swCam"']) && inOrder(sound, ["stFold('sound')", '<summary', '소리와 음성', '</summary>', 'id="swSound"', 'id="swVoice"', 'voxRow()']),
+    '운동 설정을 펼치면 동작 구성, 출생 연도, 성별과 카메라가 보이고 소리 설정을 펼치면 비프음, 음성 안내와 목소리가 보인다');
+  ok(inOrder(mng, ["stFold('mng', hasLost() || saveBad)", '<summary', '기록 관리', '</summary>', '오프라인 사용', 'id="backupOut"', 'id="backupIn"', 'id="lostOut"', 'id="resetProg"', 'id="wipe"', 'id="tourReset"']) && inOrder(set, ['id="tourReset"', '영상은 전송하지 않아요']),
+    '기록 관리에 오프라인 사용, 백업과 초기화 기능을 모으고 읽지 못한 기록이 있거나 저장에 실패하면 자동으로 펼친다. 맺음말에서 영상 전송 정책을 안내한다');
+  ok(/let stOpen = \{\};/.test(code) && /const stFold = \(k, force\) => `data-st="\$\{k\}"\$\{stOpen\[k\] \|\| force \? ' open' : ''\}`;/.test(code) && /if \(v\.dataset\.r !== r\) stOpen = \{\};/.test(fn('function route(')) && inOrder(code, ['key = d.dataset?.st', 'd.open && !stOpen[key]', 'stOpen[key] = d.open;', "area.scrollIntoView({ block: 'nearest' })"]),
+    '접힌 줄은 다른 화면에서 돌아왔을 때 접히고 같은 화면에서는 다시 그린 뒤에도 열려 있다. 처음 펼칠 때만 보이게 스크롤한다');
   // 홈의 알림 자리: 한 번에 하나 (동작 구성 알림이 먼저), 올리기 · 그대로
   ok(/const homeNote = \(\) => tipNote\(\) \|\| upNote\(\);/.test(code) && /const o = SC\.levelUp\(S, today\(\)\); if \(!o\) return '';/.test(fn('const upNote = ', '\n')) && /id="upYes">\$\{t\.yes\}<\/button><button class="btn ghost" id="upNo">\$\{t\.no\}<\/button>/.test(code), '홈의 알림 자리: 동작 구성 알림이 없을 때 쉬워졌어요 알림 (SC.levelUp · SC.upText)');
   ok(/case 'upYes': \{[^}]*const o = SC\.levelUp\(S, today\(\)\);[\s\S]{0,80}SC\.takeUp\(S, o, today\(\)\); save\(\); recCache = null;/.test(code) && /case 'upNo': SC\.keepUp\(S, today\(\)\); save\(\); route\(\);/.test(code) && /if \(SC\.backToSimple\(S, d\.mode\)\) SC\.keepUp\(S, today\(\)\);/.test(code), '올리기는 SC.takeUp(오늘 날짜와 함께: 둘째 길은 그날을 적는다), 그대로는 SC.keepUp으로 저장. 설정에서 하드 · 일반 → 단순으로 직접 돌아오면(SC.backToSimple) 4주 동안 묻지 않음');
@@ -2653,17 +2664,32 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     ok(a.redrawn === 1 && a.asked.join() === 'sheet button[data-lv="hard"]' && a.top === 220 && a.focus.length === 1 && !!a.focus[0] && a.focus[0].preventScroll === true && b.top === 220 && b.focus.length === 0 && c.asked.join() === 'sheet #camSheet' && c.top === 220 && d.asked.join() === 'view button[data-lv="easy"]' && d.top === 100 && d.focus.length === 1 && e.redrawn === 1 && e.asked.length === 0 && e.top === 100,
       'app.js keepFocus(실제 함수): 난이도 칸 · 카메라 스위치를 다시 찾아 스크롤을 옮기고(500 → 620px이면 +120), 초점은 있었을 때만. 홈에서는 스크롤을 건드리지 않는다');
   }
-  // 첫 화면에 들어오는지는 브라우저에서 잰다(배포 전 브라우저 확인). 여기서는 그 크기를 만든 규칙이 지워지거나 바뀌지 않았는지만 본다
-  ok(/\.today \.rec\.lrn\{padding-top:12px\}/.test(css) && /\.rec \.strip div\{width:96px;padding:6px 6px 8px\}/.test(css) && /\.go2\.stick\{position:sticky;bottom:calc\(-24px - env\(safe-area-inset-bottom,0px\)\);padding:12px 0/.test(css) && /\.rec\.lrn \.strip\{margin-top:8px;padding-bottom:2px\}/.test(css) && /\.rec\.lrn \.go2\{margin-top:10px\}/.test(css),
-    '크기를 만든 규칙: 새 동작이 있는 날의 카드 안쪽 여백 12px · 그림 줄의 칸 96px · 시트의 붙어 있는 시작 버튼 여백 12px');
+  // 실제 첫 화면은 브라우저에서 재고, 여기서는 작은 화면에서 누르는 자리와 시트의 고정 버튼을 점검한다.
+  const tapHeight = selector => {
+    const rule = css.split(selector + '{')[1]?.split('}')[0] || '';
+    return Number(rule.match(/min-height:(\d+)px/)?.[1] || 0);
+  };
+  ok(['.rec [data-routine],.week-plan', '.rec.lrn button.xtra', '#workoutOptions summary', '.workout-prefs .check-link', '.rec .go2 .btn'].every(selector => tapHeight(selector) >= 44) &&
+    /\.rec \.strip div\{width:96px;padding:6px 6px 8px\}/.test(css) && /\.go2\.stick\{position:sticky;bottom:calc\(-24px - env\(safe-area-inset-bottom,0px\)\);padding:12px 0/.test(css),
+    '홈의 자세히, 일정, 미리 익히기, 옵션, 점검, 시작 버튼은 높이가 44px 이상이고 그림은 96px 칸 안에 있다. 시트의 시작 버튼은 아래에 고정된다');
   ok(/const now = d\.open && !shOpen\[d\.dataset\.sh\];\s+shOpen\[d\.dataset\.sh\] = d\.open;\s+if \(now\) try \{ d\.scrollIntoView\(\{ block: 'nearest' \}\); \}/.test(code) && /\.sheet\{scroll-padding-bottom:calc\(96px \+ env\(safe-area-inset-bottom,0px\)\)\}/.test(css), '접힌 줄을 방금 펼쳤을 때만 보이는 자리로 올린다(붙어 있는 시작 버튼만큼은 뺀 자리)');
-  // 새 동작이 있는 날의 홈 카드: 미리 익히기 줄만큼 줄인다(카메라 코치의 작은 설명은 그날만 숨기되 스위치의 설명으로는 남는다)
-  { // 카메라 코치의 작은 설명: 그날의 홈 카드에서는 눈에 보이지 않게만(.sr) — 스위치의 설명(aria-describedby)으로는 읽혀야 하므로 display:none이 아니다(재검토). app.js의 camSwitch를 그대로 돌린다
-    const src = code.slice(code.indexOf('const camSwitch = '), code.indexOf('\n', code.indexOf('const camSwitch = '))), cs = new Function('env', 'with (env) { return (' + src.slice(src.indexOf('=') + 1).replace(/;\s*$/, '') + '); }')({ S: { cam: false } });
-    const quiet = cs('camQuick', true), plain = cs('camSheet');
-    ok(/<div class="rec\$\{pl\.extra \? ' lrn' : ''\}">/.test(fn('function homeView(')) && /\$\{camSwitch\('camQuick', !!pl\.extra\)\}/.test(fn('function homeView(')) && /<small id="camQuickD" class="sr">켜면 코인도 받아요 · 시작한 뒤엔 못 켜요<\/small>/.test(quiet) && /id="camQuick" aria-checked="false" aria-label="카메라 코치" aria-describedby="camQuickD"/.test(quiet) && /<small id="camSheetD">/.test(plain)
-      && /\.sr\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\);white-space:nowrap\}/.test(css) && !/\.camset small\{[^}]*display:none/.test(css) && /\.rec\.lrn button\.xtra\{[^}]*min-height:44px\}/.test(css),
-      '새 동작이 있는 날(.rec.lrn): 카메라 코치의 작은 설명은 눈에 보이지 않게만 하고(.sr — 스위치의 설명으로 읽힌다) 사이를 좁힘, 미리 익히기 줄은 44px. 루틴 시트의 설명은 그대로 보인다'); }
+  // 접혀 있을 때는 요약을 읽고, 펼쳤을 때는 실제 스위치에 연결된 도움말을 읽는다.
+  {
+    const src = code.slice(code.indexOf('const checkBtn = '), code.indexOf('\n', code.indexOf('const startBtn = ')));
+    const buttons = new Function('S', src + '\nreturn { checkBtn, camSwitch, startBtn };');
+    const { camSwitch: cs, checkBtn, startBtn } = buttons({ cam: false }), on = buttons({ cam: true });
+    const described = id => {
+      const html = cs(id);
+      return html.includes('<small id="' + id + 'D">켜면 코인도 받아요 · 시작한 뒤엔 못 켜요</small>') &&
+        html.includes('id="' + id + '" aria-checked="false" aria-label="카메라 코치" aria-describedby="' + id + 'D"');
+    };
+    ok(described('camQuick') && described('camSheet') && !/\.camset small\{[^}]*display:none/.test(css) && /\.sr\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\);white-space:nowrap\}/.test(css),
+      '홈 옵션과 루틴 시트 양쪽에서 카메라 스위치에 도움말을 연결하고 펼치면 화면에도 표시한다');
+    ok(!checkBtn('camQuick') && !cs('camSheet').includes('data-cam-check') && startBtn().includes('>운동 시작<') &&
+      on.checkBtn('camQuick').includes('data-cam-check="camQuick"') && !on.camSwitch('camQuick').includes('data-cam-check') &&
+      on.camSwitch('camSheet').includes('data-cam-check="camSheet"') && on.startBtn().includes('>카메라로 시작<'),
+      '카메라를 켰을 때만 홈 요약 옆과 루틴 시트 스위치 옆에 점검 버튼을 하나씩 표시하고 시작 버튼에도 카메라를 알린다');
+  }
   ok(/@media \(max-width:350px\)\{\.lvn>span\{flex-direction:column/.test(css), '폭 350px 아래: 변화 칩을 숫자 아래 줄로 (수평계가 줄어들지 않게)');
   // 내보내기(app.js의 sendFile · saveFile · exportBackup을 그 글자 그대로 돌린다): 공유 시트가 떠 있는 동안 다시 눌리면 아무것도 하지 않는다
   //   → 공유와 내려받기가 함께 나가지 않고, 닫은 시트가 백업으로 적히지 않는다. 답이 영영 오지 않아도 1분 뒤에는 다시 받는다(재검토: 앱을 다시 열 때까지 내보내기가 죽어 있었다)
@@ -2982,10 +3008,15 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(or(0, 0, 3)().join() === '0/3일,false' && or(1, 1, 3)().join() === '1/3일,false' && or(1, 4, 7)().join() === '4/7일,false' && or(2, 2, 3)().join() === '2일,true' && or(57, 7, 3)().join() === '57일,true',
     "연속 0일 · 1일이면 이번 주 목표('0/3일' · '1/3일' · '4/7일'), 이틀부터 연속 일수('2일' · '57일')");
   // 홈의 주간 카드: 작은 줄
-  const card = (n, wk, min) => { const f = or(n, wk, 3); return appFn('function weekCard() {', { weekRounds: () => wk, weekGoal: () => 3, workDays: () => new Set(), ymd: () => '', dayOff: () => new Date(), weekMin: () => min, streakOr: f })(); };
+  const next = (at, alert) => appFn('function nextCard() {', { S: { plan: { min: 10 } }, nextAt: () => at, reminder: () => alert, minLabel: m => m + '분', dayLabel: () => '내일 9:00' });
+  const card = (n, wk, min, nextCard = next(null, null)) => { const f = or(n, wk, 3); return appFn('function weekCard() {', { nextCard, weekRounds: () => wk, weekGoal: () => 3, workDays: () => new Set(), ymd: () => '', dayOff: () => new Date(), weekMin: () => min, streakOr: f })(); };
   const small = h => (h.match(/<div class="wtxt">.*<span>([^<]*)<\/span><\/div>/) || [])[1];
   ok(small(card(0, 0, 0)) === '0분' && small(card(1, 1, 21)) === '21분' && small(card(2, 2, 21)) === '2일 연속 · 21분' && small(card(56, 0, 0)) === '56일 연속 · 0분' && /<b>1<small>\/3<\/small><\/b>/.test(card(1, 1, 21)),
     `홈의 주간 카드: 연속이 이틀 미만이면 '연속' 없이 '${small(card(1, 1, 21))}', 이틀부터 '${small(card(2, 2, 21))}' (링의 1/3은 그대로)`);
+  const none = card(0, 0, 0), planned = card(0, 0, 0, next(new Date(), null)), now = card(0, 0, 0, next(new Date(), { state: 'now', n: new Date() }));
+  ok(/data-plan>운동 일정/.test(none) && !/일정 없음|일정 정하기|data-planstart/.test(none) && /data-plan>다음 운동/.test(planned) && planned.includes('내일 9:00 · 10분') &&
+    now.includes('data-planstart') && now.includes('바로 시작'),
+    '주간 카드에서 일정이 없으면 작은 일정 버튼만, 있으면 다음 시각과 운동 시간, 알림 때는 바로 시작 버튼을 보여 준다');
   // 기록 탭의 첫 숫자 · 결과의 셋째 칸: 그 조각을 돌린다
   const num = (sv, row) => tpl(/<div><b>\$\{sv\}<\/b><span>\$\{row \? '연속 운동' : '이번 주 목표'\}<\/span><\/div>/, { sv, row }), tile = (sv, row) => tpl(/<div><b>\$\{sv\}<\/b>\$\{row \? '연속' : '이번 주'\}<\/div>/, { sv, row });
   const fnOf = name => { const i = code.indexOf(name); return i < 0 ? '' : code.slice(i, code.indexOf('\n}', i)); }, used = n => /const \[sv, row\] = streakOr\(\);/.test(fnOf(n)) || /, \[sv, row\] = streakOr\(\);/.test(fnOf(n));
@@ -3000,12 +3031,12 @@ later.push(async () => {
   const day = k => SC.shift('2026-10-19', k), entry = k => { const r = SC.recommend(SC.recInput(Object.assign(SC.fresh(), { demo: false }), 10, day(k))); return SC.makeEntry(day(k), r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(day(k) + 'T08:00:00+09:00'), false); };
   const data = (n, c) => Object.assign(SC.fresh(), { demo: false, history: Array.from({ length: n }, (x, k) => entry(k)), checks: Array.from({ length: c }, (x, k) => ({ date: day(k * 7), wall: 2, rot: 2, core: 2 })) });
   const run = async (text, prev, yes = true) => { const log = [], lab = { textContent: '불러오기 ' };
-    const env = { S: prev, SC, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => '', save: () => { log.push('저장'); }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
+    const env = { S: prev, SC, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => { log.push('기록'); }, settingsView: () => { log.push('설정'); }, save: () => { log.push('저장'); }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
     await appFn('async function importBackup(file, input) {', env)({ text: async () => text }, { parentElement: { isConnected: true, firstChild: lab }, value: 'x' });
     return { notice: env.notice, log: log.join(' → '), S: env.S, lab: lab.textContent.trim(), asked: env.asked || '' }; };
   const wrap = d => JSON.stringify({ app: 'baro', exported: '2026-12-14', data: d }), empty = () => Object.assign(SC.fresh(), { demo: false });
   const a = await run(wrap(data(8, 4)), empty()), bare = await run(JSON.stringify(data(3, 0)), Object.assign(SC.fresh(), { demo: true }));
-  ok(a.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.log === '그려 봄 → 저장 → 그림 → 알림 줄:백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.S.history.length === 8 && a.S.checks.length === 4 && bare.notice === '백업을 불러왔어요 · 운동 3회 · 주간 체크 0회',
+  ok(a.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.log === '그려 봄 → 기록 → 설정 → 저장 → 그림 → 알림 줄:백업을 불러왔어요 · 운동 8회 · 주간 체크 4회' && a.S.history.length === 8 && a.S.checks.length === 4 && bare.notice === '백업을 불러왔어요 · 운동 3회 · 주간 체크 0회',
     `백업 불러오기가 끝나면 위쪽 알림 줄에 한 번: '${a.notice}' (들어온 운동 · 주간 체크 기록의 수. 저장하고 다시 그린 뒤에 띄운다: ${a.log})`);
   const had = Object.assign(empty(), { history: [entry(0), entry(1)] }), over = await run(wrap(data(8, 1)), had), no = await run(wrap(data(8, 1)), had, false);
   ok(over.asked === '지금 기록(2회)을 백업 기록(8회)으로 바꿀까요?' && over.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 1회' && no.notice === '' && no.S === had && !/알림 줄|저장/.test(no.log),

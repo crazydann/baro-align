@@ -1,13 +1,13 @@
 // 배포 전 브라우저 확인: node tests/e2e/smoke.js   (처음 한 번: tests/e2e에서 pnpm install --frozen-lockfile)
 //   배포 묶음을 pages.yml의 복사 목록 그대로 임시 폴더에 만들고, GitHub Pages처럼 하위 경로(/baro/) 아래에 올려 실제 브라우저(헤드리스 크롬)로 열어 본다.
-//   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 기록 탭의 설정에 있는 '목소리' 줄 · 도감 전체 → 바로 투어의 장면과 스윙 한 번
+//   A. 서비스 워커 없이 처음 연 앱: 홈(꾸밈이 먹었는지) → 루틴 시트 → 가장 짧은 운동을 끝까지(첫 운동에 '쉬움'을 누른다) → 월간 리포트 · 설정의 '목소리' 줄 · 도감 전체 → 바로 투어의 장면과 스윙 한 번
 //   B. 서비스 워커를 켠 앱: 앱·자세 인식·음성 파일 저장 → 인터넷 없이 다시 열기 → 바로 코치 미리 듣기와 운동 소개, 일시정지
 //   C. 쓰던 기록 위에 연 앱(업데이트한 뒤의 첫 실행): v7.0이 남긴 저장본(state-v70.json)을 넣고 토요일(주말 대회가 열리는 날)에 연다 → 홈 → 기록 탭 → 일정을 바꿔 저장 → 다시 열기 → 기록 백업을 내보내고 그 파일을 다시 불러오기(불러왔다는 알림 줄을 '확인'으로 닫는다) → 투어(치던 라운드)
 //   D. 말하기 기능을 말없는 가짜로 바꿔 끼운 앱: 설정의 '들어 보기' → 기본 목소리가 신호를 주지 않으면 목록의 첫 목소리로 넘어가 다시 읽고 설명 줄이 바뀐다 → 목소리를 고르면 · 자동으로 되돌리면 그 줄과 저장된 선택
 //   E. 크롬의 가짜 카메라를 준 앱(실제 시간): '카메라 코치'를 켜고 시작 → 인식 표시가 뜰 때까지(자세 인식 파일을 읽어 영상 한 장을 분석한다) → '카메라 끄기' → 나가기
 //   F. 작은 화면에서 첫 체감 입력 전 탭을 닫고 한 시간 뒤 이어하기 → 결과와 중복 방지 → 퍼팅 마지막 샷과 캐디 추천
 //   G. 카메라 판정과 음성을 모의로 주고 반복 오류가 결과와 다음 같은 동작의 첫 안내로 이어지는지 본다
-//   H. 320px 야간 테마와 동작 줄이기에서 네 탭, 운동 도감, 비교 시범, 옷장, 새 코스와 성장 기록을 확인한다
+//   H. 320px 야간 테마와 동작 줄이기에서 네 탭, 운동 옵션, 운동 도감, 비교 시범, 옷장, 새 코스, 설정과 성장 기록을 확인한다
 //   스크립트 오류, 콘솔 오류, 실패한 같은 출처 요청, 앱이 띄운 알림 줄(#warn)이 하나라도 있으면 실패한다(E에서 자세 인식 묶음이 남긴 콘솔 오류만은 적기만 한다). 브라우저를 못 열어도 실패한다(건너뛰지 않는다).
 //   보지 않는 것: 아이폰 사파리, 진짜 카메라 · 몸을 알아보는지 · 판정(E의 가짜 카메라 그림에는 사람이 없다), 스피커로 들리는 소리·발음·박자(B는 실제 음성 버퍼, D는 기기 음성의 안전장치 확인), 알림, 백업을 공유 시트로 내보내는 길(아이폰이 가는 길. 여기서는 내려받기 링크로 간다)
 // 환경 변수
@@ -193,9 +193,15 @@ const NOW = new Date('2026-12-16T10:00:00+09:00'); // A에서 쓰는 가짜 시�
 const SAT = new Date('2026-12-19T10:00:00+09:00'); // C에서 쓰는 가짜 시계의 지금: 토요일 오전 (주말 대회가 열리는 날, 견본의 마지막 운동 한 주 뒤)
 const stored = page => page.evaluate(k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, KEY); // 지금 저장돼 있는 기록
 
+// 설정에서 새로고침한 경우에도 소리 항목은 다시 접혀 있다.
+async function openSound(page) {
+  if (new URL(page.url()).hash !== '#settings') await page.locator('#settingsLink').click();
+  await page.locator('#settingsPanel [data-st="sound"] > summary').click();
+  await page.locator('#voxSel').waitFor();
+}
 // Web Audio의 시계는 Playwright의 가짜 시계와 별개다. 시간을 빨리 넘기는 운동은 기기 음성으로, 실제 음성 파일은 B에서 확인한다.
 async function selectDevice(page) {
-  await page.locator('#tabs [data-r="stats"]').click();
+  await openSound(page);
   await page.locator('#voxSel').selectOption(DEVICE);
   await page.locator('#tabs [data-r="home"]').click();
   await page.locator('#view [data-start]').waitFor();
@@ -251,9 +257,8 @@ async function flowA(browser, base, dir) {
     const min = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#view [data-min]')].map(b => +b.dataset.min)));
     await page.locator(`#view [data-min="${min}"]`).click();
     await page.locator(`#view [data-min="${min}"][aria-checked="true"]`).waitFor();
-    // 카메라 없이 한다 (카메라 권한은 주지 않는다): 카메라 스위치가 켜져 있으면 끈다
-    const cam = page.locator('#view #camQuick[aria-checked="true"]');
-    if (await cam.count()) await cam.click();
+    ok(await page.locator('#workoutOptions:not([open]) > summary').isVisible() && !await page.locator('#camQuick').isVisible() &&
+      await page.locator('#view [data-start]').isEnabled(), '시간만 골라도 난이도와 카메라를 펼치지 않고 바로 시작할 수 있음');
     await page.locator('#view [data-start]').click();
     await page.locator('#play #quit').waitFor();
     const fig = await waitDrawn('#play canvas.pfig.live'), stick0 = await page.locator('#play svg.pose.live').count();
@@ -319,6 +324,7 @@ async function flowA(browser, base, dir) {
       await metric('alignment') === '–' && await metric('camera') === '–', '월간 리포트는 내 운동 하루만 반영하고 미측정 지수와 카메라 인정률은 비워 둠');
     // 운동 전에 고른 기기 음성이 예시에서 내 기록으로 넘어온 뒤에도 유지되고, 음성 안내를 꺼도 미리 들을 수 있다.
     step('목소리 줄');
+    await openSound(page);
     const vox = await page.evaluate(() => {
       const speech = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function', row = document.querySelector('#view .set.vox'); if (!row) return { speech, row: false };
       const q = s => row.querySelector(s), sel = q('#voxSel'), btn = q('#voxTry'), lab = q('label'), help = sel && document.getElementById(sel.getAttribute('aria-describedby') || ''), sw = document.querySelector('#swVoice');
@@ -340,6 +346,7 @@ async function flowA(browser, base, dir) {
         `음성 안내를 꺼도 기기 음성으로 미리 듣기를 한 번 호출함 (${said[0]?.text || '없음'})`);
     }
     step('기록 탭');
+    await page.locator('#tabs [data-r="stats"]').click();
     await page.locator('#libD > summary').click();
     const tile = '#libBody button[data-ex]';
     await page.locator(tile).first().waitFor();
@@ -478,7 +485,7 @@ async function flowB(browser, base, dir, log) {
 
     step('인터넷 없이 바로 코치 들어 보기');
     const openVoice = async () => {
-      await page.locator('#tabs [data-r="stats"]').click();
+      await openSound(page);
       await page.locator('#voxD').filter({ hasText: /오프라인/, hasNotText: /준비 중/ }).waitFor();
       return page.locator('#voxSel').inputValue();
     };
@@ -552,6 +559,7 @@ async function flowC(browser, base) {
     // 저장 한 번: 일정 시트에서 견본에 없던 요일을 켠다(누르자마자 저장된다)
     step('일정 바꾸기');
     const day = [0, 1, 2, 3, 4, 5, 6].find(d => !(old.plan.days || []).includes(d)), on = s => !!s && !!s.plan && Array.isArray(s.plan.days) && s.plan.days.includes(day);
+    await page.locator('#settingsLink').click();
     await page.locator('#view [data-plan]').first().click();
     await page.locator('#sheetBody #planTime').waitFor();
     await fits(page, '일정 시트', ['#sheetBody']);
@@ -565,7 +573,7 @@ async function flowC(browser, base) {
 
     step('다시 열기');
     await page.reload();
-    await page.locator('#view #libD').waitFor();
+    await page.locator('#settingsPanel').waitFor();
     const s2 = await stored(page);
     ok(kept(s2) && on(s2), `다시 열어도 기록과 바꾼 일정이 그대로 (${told(s2)}${on(s2) ? '' : ' ✗ 켠 요일이 사라짐'})`);
 
@@ -605,6 +613,7 @@ async function flowC(browser, base) {
     await clean(bad, '백업 내보내기 · 불러오기', page);
 
     step('바로 투어');
+    await page.locator('#tabs [data-r="stats"]').click();
     await page.locator('#view [data-golf]').click();
     await page.locator('#golf [data-g]').first().waitFor();
     // 캐릭터를 이미 고른 기록이라 바로 투어 홈이 뜨고, 치던 라운드가 남아 있다(이어하기). 토요일이라 주말 대회 쪽 화면도 함께 그려진다(그 줄이 있는지는 따지지 않는다: 오류만 본다)
@@ -660,8 +669,7 @@ async function flowD(browser, base) {
     page = await ctx.newPage();
     await page.goto(base);
     await page.locator('#view [data-start]').waitFor();
-    await page.locator('#tabs a[data-r="stats"]').click();
-    await page.locator('#view #voxSel').waitFor();
+    await openSound(page);
     const initial = await view();
     ok(initial.vals.join('|') === ['', DEVICE, ...VOICES.map(vkey)].join('|') && initial.val === '' && initial.names[0] === COACH_LABEL &&
       initial.names[1] === DEVICE_LABEL && /준비 중|오프라인/.test(initial.help) && !initial.said.length,
@@ -709,6 +717,7 @@ async function flowD(browser, base) {
     });
     await page.reload();
     await run(2000); // 서비스 워커를 막은 환경에서 음성 파일을 직접 불러오기까지의 대기 시간
+    await openSound(page);
     await page.locator('#voxD').filter({ hasText: /불러오지 못해 기기/ }).waitFor();
     await page.locator('#voxTry').click();
     await run(300);
@@ -760,9 +769,13 @@ async function flowE(browser, base) {
     const min = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#view [data-min]')].map(b => +b.dataset.min)));
     await page.locator(`#view [data-min="${min}"]`).click();
     await page.locator(`#view [data-min="${min}"][aria-checked="true"]`).waitFor();
-    const sw = page.locator('#view #camQuick[aria-checked="false"]');
-    if (await sw.count()) await sw.click();
+    const options = page.locator('#workoutOptions > summary');
+    await options.click();
+    await page.locator('#view #camQuick[aria-checked="false"]').click();
     await page.locator('#view #camQuick[aria-checked="true"]').waitFor();
+    await options.click();
+    ok(!await page.locator('#camQuick').isVisible() && (await options.innerText()).includes('카메라 켬') &&
+      await page.locator('#view [data-cam-check]').isVisible(), '옵션을 접어도 카메라가 켜져 있음을 알 수 있고 10초 점검을 바로 열 수 있음');
     const st0 = await stored(page), label = (await page.locator('#view [data-start]').textContent()).trim();
     step('운동 전 카메라 점검');
     await page.locator('#view [data-cam-check]').click();
@@ -945,6 +958,7 @@ async function flowG(browser, base) {
       };
     });
     await page.locator('#view [data-min="5"]').click();
+    await page.locator('#workoutOptions > summary').click();
     await page.locator('#camQuick[aria-checked="false"]').click();
     await page.locator('#view [data-start]').click();
     await page.locator('#play #next').click();
@@ -961,6 +975,7 @@ async function flowG(browser, base) {
       /2번.*갈비뼈를 내려요/s.test(await page.locator('.res .posture').textContent()), '반복한 허리 젖힘을 두 번으로 세고 결과에 교정 안내 표시');
     await page.locator('#play #home').click();
     await page.reload();
+    await page.locator('#workoutOptions > summary').click();
     await page.locator('#camQuick[aria-checked="true"]').click();
     await page.locator('#view [data-start]').click();
     await page.locator('#play #pName').waitFor();
@@ -1041,9 +1056,40 @@ async function flowH(browser, base) {
     await golf('.gbar [data-g="home"]'); await golf('[data-g="close"]');
     await click('#tabs [data-r="home"]'); await page.locator('#heroAvatar').waitFor();
     ok(initial !== await avatar() && drawn((await figs(page, '#heroAvatar'))[0]), '투어에서 적용한 상의를 홈 캐릭터에 반영함');
-    STEP = 'H · 성장 기록';
+    STEP = 'H · 운동 옵션';
+    const options = page.locator('#workoutOptions > summary');
+    ok(await page.locator('#workoutOptions:not([open])').count() === 1 && (await options.innerText()).includes('보통') &&
+      (await options.innerText()).includes('카메라 끔') && !await page.locator('#camQuick').isVisible(), '처음에는 운동 옵션이 접혀 있고 난이도와 카메라 상태만 보임');
+    await options.press('Enter');
+    await click('#workoutOptions button[data-lv="easy"]');
+    ok(await page.locator('#workoutOptions[open] button[data-lv="easy"][aria-checked="true"]').isVisible() &&
+      await page.locator('#camQuick').isVisible() && (await stored(page)).level === 'easy', '키보드로 옵션을 열고 난이도를 바꿔도 펼친 상태와 선택이 유지됨');
+    await fits(page, '작은 화면에서 운동 옵션', ['#workoutOptions']);
+    ok(await startInView(page), '운동 옵션을 펼쳐도 시작 버튼을 하단 탭이 가리지 않음');
+    await options.click();
+    ok((await options.innerText()).includes('이지') && !await page.locator('#camQuick').isVisible(), '접은 뒤에도 바꾼 난이도가 표시됨');
+    STEP = 'H · 설정';
     await click('#settingsLink'); await page.locator('#settingsPanel').waitFor();
-    ok(await page.evaluate(() => document.activeElement.id === 'settingsPanel' && document.querySelector('#tabs [aria-current="page"]').dataset.r === 'stats'), '설정 바로가기가 기록 탭의 설정으로 초점을 이동함');
+    ok(await page.evaluate(() => location.hash === '#settings' && document.activeElement.id === 'settingsPanel' &&
+      !document.querySelector('#tabs [aria-current="page"], #growthGraph')), '설정 바로가기가 별도 설정 화면으로 초점을 이동함');
+    ok(await page.locator('#accountOpen').isVisible() && await page.locator('#settingsPanel [data-plan]').isVisible() &&
+      !await page.locator('#settingsPanel details[open], #birthYear:visible, #voxSel:visible, #wipe:visible').count(),
+      '계정과 일정은 바로 열 수 있고, 출생 연도·목소리·기록 삭제는 접혀 있음');
+    await fits(page, '작은 화면에서 설정', ['#settingsPanel']);
+    await click('#settingsPanel [data-st="prefs"] > summary');
+    ok(await page.locator('#birthYear').isVisible() && await page.locator('#swCam').isVisible() &&
+      await page.locator('button[data-mode]:visible').count() === 2 && await page.locator('button[data-gender]:visible').count() === 2 &&
+      !await page.locator('#voxSel').isVisible(), '운동 설정만 열어 동작 구성·출생 연도·성별·카메라를 확인함');
+    await fits(page, '작은 화면에서 운동 설정', ['#settingsPanel']);
+    await click('#swCam[aria-checked="false"]');
+    await click('#settingsLink[aria-label="설정 닫기"]');
+    await options.waitFor();
+    const summary = await options.innerText();
+    ok(summary.includes('이지') && summary.includes('카메라 켬') && !await page.locator('#camQuick').isVisible() &&
+      await page.locator('#view [data-cam-check]').isVisible(), '홈에 돌아오면 난이도와 설정에서 켠 카메라가 접힌 줄에 함께 반영됨');
+    STEP = 'H · 성장 기록';
+    await click('#tabs [data-r="stats"]'); await page.locator('#growthGraph').waitFor();
+    ok(!await page.locator('#settingsPanel, #birthYear, #voxSel').count(), '기록 탭에 설정 항목이 중복되지 않음');
     await click('[data-trend="minutes"]');
     ok((await page.locator('#growthGraph h2').textContent()).includes('운동 시간'), '성장 그래프 항목을 전환함');
     await click('[data-period="month"]'); await click('[data-muscle="abs"]');
