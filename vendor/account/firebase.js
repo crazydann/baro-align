@@ -84,7 +84,7 @@ function consentSnapshot(snap) {
   // Keep the receipt sequence, but never carry an older grant into the pilot.
   if (version === '20261216') return { golf: 0, baro: 0, link: false, revision, time, legacy: true };
   if (version !== consentVersion) throw error('consent/invalid');
-  return { ...consentChoice(data), revision, time };
+  return { ...consentChoice(data), revision, time, since: data.since };
 }
 
 // No Firebase User, credential, token, document reference or raw server error
@@ -261,7 +261,7 @@ export function connect(firebaseConfig, onUser, emulator = false) {
     readConsent() {
       return access(current()?.uid, 'analyticsConsents', async ref => consentSnapshot(await getDoc(ref)));
     },
-    saveConsent(expectedRevision, value) {
+    saveConsent(expectedRevision, value, since) {
       const uid = current()?.uid;
       const choice = consentChoice(value ?? {});
       const revision = expectedRevision + 1;
@@ -272,7 +272,7 @@ export function connect(firebaseConfig, onUser, emulator = false) {
           const previous = consentSnapshot(await tx.get(ref));
           check();
           if ((previous?.revision ?? 0) !== expectedRevision) throw error('consent/conflict');
-          const next = { ...choice, version: consentVersion, revision, updatedAt: serverTimestamp() };
+          const next = { ...choice, ...(since && { since }), version: consentVersion, revision, updatedAt: serverTimestamp() };
           tx.set(ref, next);
           tx.set(doc(db, 'analyticsConsents', uid, 'receipts', String(revision)), next);
         });

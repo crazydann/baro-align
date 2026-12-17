@@ -274,13 +274,18 @@ async function verifyFirstHome(browser, scenario) {
         logout() { delete sessionStorage.signedIn; observe(current = null); },
         enrolled: () => !!sessionStorage.joined,
         join() { sessionStorage.joined = '1'; return ${scenario !== 'other-device'}; },
-        readConsent: () => JSON.parse(sessionStorage.receipt || 'null') ||
-          (${scenario === 'syncing'} ? { golf: 15, baro: 0, link: false, revision: 1 } : null),
-        async saveConsent(revision, value) {
+        readConsent() {
+          const current = JSON.parse(sessionStorage.receipt || 'null');
+          if (current) return { ...current, since: JSON.parse(sessionStorage.since || 'null') };
+          return ${scenario === 'syncing'} ? { golf: 15, baro: 0, link: false, revision: 1,
+            since: { golf: Date.now() - 1000, baro: 0 } } : null;
+        },
+        async saveConsent(revision, value, since) {
           if (${scenario === 'syncing'}) await new Promise(resolve => { window.finishSync = resolve; });
           const next = { ...value, revision: revision + 1 };
           sessionStorage.receipt = JSON.stringify(next);
-          return next;
+          sessionStorage.since = JSON.stringify(since);
+          return { ...next, since };
         }
       };
     }

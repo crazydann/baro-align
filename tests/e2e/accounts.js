@@ -388,6 +388,23 @@ async function run(browser, base) {
   assert.equal(await read('workouts', google), null);
   assert.deepEqual(errors, []);
   console.log('ok   회원의 시범 서비스 전체 동의와 철회 내역 보존 · 계정에 운동 기록 전송 없음');
+  // Enable this against the updated shared rules during the coordinated rollout.
+  if (authOnly || process.env.BARO_CONSENT_DATES === '1') {
+    const approvedAt = Date.now() - 86400000;
+    const proof = await first.evaluate(async baro => {
+      const { connect } = await import('./vendor/account/firebase.js');
+      const api = connect(window.BaroConfig.firebase, () => {}, true);
+      try {
+        await api.ready;
+        await api.saveConsent(2, { baro: 15, golf: 0, link: false }, { baro, golf: 0 });
+        const saved = await api.readConsent();
+        await api.saveConsent(3, { baro: 0, golf: 0, link: false }, { baro: 0, golf: 0 });
+        return saved.since;
+      } finally { api.close(); }
+    }, approvedAt);
+    assert.deepEqual(proof, { baro: approvedAt, golf: 0 });
+    console.log('ok   동의 원본 시각 보존 및 철회');
+  }
 }
 
 async function main() {
