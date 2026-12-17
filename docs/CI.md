@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.19에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.20에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 `baro-v47`과 `47`이다. `VER.name`은 `v8.19`로 설정 화면에 **바로 v8.19 (47)** 이 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.19`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 `baro-v48`과 `48`이다. `VER.name`은 `v8.20`로 설정 화면에 **바로 v8.20 (48)** 이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.20`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -206,3 +206,14 @@ Firestore 에뮬레이터가 없는 개발 환경에서는 Auth 에뮬레이터�
 - `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`는 모바일 브라우저에서 실제 가입·참여 화면과 배포용 SDK 연결 코드를 사용한다. Firebase 응답, CDN 스크립트와 분석 서버는 로컬에서 대체한다. 첫 홈과 가이드 준비가 모두 확인되어야 `pilot_first_login_home_viewed`가 HTTP와 G&S에 각각 한 번 전달된다. 다른 기기의 선가입, 늦은 동의, 준비 중 화면 이동, 재로그인, 새로고침, 골퍼 메이커의 기존 동의 동기화 지연도 검사한다.
 - `tests/e2e/accounts.js`에서는 같은 테스트 계정으로 두 번 가입을 요청한다. 첫 요청만 신규 가입을 반환하고 회원 문서가 한 번만 작성되는지 확인한다. CI는 실제 Firebase SDK와 두 에뮬레이터를 사용한다.
 - [내부 시연용 콘솔 설정](camera-stand-guide.md)에서 초안의 모양과 링크를 확인한다. 공개 사이트 검사는 운영 계정 생성, Amplitude 운영 수신 확인, 캠페인 게시를 수행하지 않는다.
+
+
+## v8.20 보안 변경 검증
+
+공통 규칙의 원본은 골퍼 메이커 저장소의 `firestore.rules`이다. 앱보다 먼저 변경된 규칙을 게시한다. CI의 계정 호환성 검사는 기존 규칙 커밋을 고정하고 있다. 새 규칙과 함께 검사할 때 아래 명령으로 서버에 동의 원본 시각이 보존되는지도 검증한다. 골퍼 메이커 변경분이 원격에 반영되면 CI에서 고정한 규칙 커밋도 갱신한다.
+
+```bash
+BARO_CONSENT_DATES=1 SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/firebase.json --project demo-golfer-maker --only auth,firestore 'node tests/e2e/accounts.js'
+```
+
+별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
