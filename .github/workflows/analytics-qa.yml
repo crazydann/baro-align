@@ -41,9 +41,12 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+          for test in product-standards/browser.py product-standards/capture.py product-standards/engagement.py; do
+            "$RUNNER_TEMP/analytics-test/bin/python" -u "$test" 2>&1 | tee "$RUNNER_TEMP/report.txt" || {
+              grep -E 'File .*product-standards/|^Verified |^baro-align |^golfer-maker |Error:|assert |^AssertionError|Timeout|^  - waiting' "$RUNNER_TEMP/report.txt" | grep -Ev 'https?://|token|password|@' | tail -14 | cut -c1-165 | sed 's/^/::error::/' || true
+              exit 1
+            }
+          done
       - name: Exercise official SDKs with isolated service responses
         run: |
           export AMPLITUDE_SDK_DIR="$(mktemp -d)"
