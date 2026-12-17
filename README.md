@@ -75,7 +75,7 @@ node tests/resume-trial.test.js # 하루 첫 이어하기 안내 배정, 10분 �
 node tests/platform.test.js  # 배포·오프라인: 파일 목록, 서비스 워커 동작, 캐시 지문, 파일 사이 약속, 캐릭터 색, 배포 순서와 설치 규칙, 판 이름표(VER)
 ```
 
-v8.20의 단위 테스트는 11종입니다. 배포 전에는 회원 기능을 Auth와 Firestore 에뮬레이터로 함께 검사하고, 배포 후에는 공개 주소에서 캐시와 오프라인 실행을 확인합니다.
+v8.21의 단위 테스트는 11종입니다. 배포 전에는 회원 기능을 Auth와 Firestore 에뮬레이터로 함께 검사하고, 배포 후에는 공개 주소에서 캐시와 오프라인 실행을 확인합니다.
 
 브라우저 검사에서는 두 화면 크기의 시작 버튼, 운동 도감과 자세 비교, 휴식 연장, 옷장과 추가 코스, 성장 그래프와 근육 지도, 준비물, 운동 후 체감, 월간 리포트, 오프라인 재실행, 예전 기록과 백업, 음성, 카메라 점검, 중단 후 재개, 투어와 캐디 추천, 반복 자세 교정도 확인합니다. [검사 범위와 한계](docs/CI.md)를 참고하세요.
 
@@ -92,7 +92,7 @@ SMOKE_CHROME=/usr/bin/chromium node tests/e2e/upgrade.js
 [회원 첫 홈 가이드 설정과 시연 절차](docs/camera-stand-guide.md)에는 Amplitude 콘솔용 프롬프트가 있습니다. [분석 계약](docs/tracking-plan.md)에 따라 테스트에 참여한 바로 신규 회원의 첫 홈에서만 가상 팝업 실행 조건을 확인합니다.
 
 앱 파일(`index.html`, `*.js`, `*.css` 등)을 고치면 `sw.js`의 캐시 이름 끝 지문이 달라져야 새 버전이 사용자에게 전달됩니다.
-배포할 때 `sw.js`의 `baro-vNN`과 `app.js`의 `VER`를 함께 올립니다. 설정에 **바로 v8.20 (48)** 이 보이면 분석용 `app_version`은 `8.20`입니다. [버전 확인 절차](docs/CI.md#1-계산-시험-test)에 따라 값을 맞춘 뒤 **커밋 전에 `node tests/platform.test.js --fix`** 로 캐시 지문을 갱신합니다.
+배포할 때 `sw.js`의 `baro-vNN`과 `app.js`의 `VER`를 함께 올립니다. 설정에 **바로 v8.21 (49)** 이 보이면 분석용 `app_version`은 `8.21`입니다. [버전 확인 절차](docs/CI.md#1-계산-시험-test)에 따라 값을 맞춘 뒤 **커밋 전에 `node tests/platform.test.js --fix`** 로 캐시 지문을 갱신합니다.
 운동 설명(`data.js`의 cues)을 고치면 `pose.test.js`의 설명 지문표가 일부러 실패합니다: 그림과 여전히 맞는지 `tests/pose-lab.html?mode=teach&ids=운동id`로 본 뒤 값을 고칩니다.
 
 ## 구조

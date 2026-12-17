@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.20에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.21에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 `baro-v48`과 `48`이다. `VER.name`은 `v8.20`로 설정 화면에 **바로 v8.20 (48)** 이 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.20`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v49`와 `49`다. `VER.name`을 `v8.21`로 설정하면 설정 화면에 **바로 v8.21 (49)** 이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.21`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)

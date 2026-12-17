@@ -3,7 +3,7 @@
 (function (root) {
   const client = typeof module === 'undefined' ? root.ProductUsage : require('../amplitude/client.js')
   const product = {
-    version: '8.20',
+    version: '8.21',
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
     events: new Set(`service_opened replay_started session_started

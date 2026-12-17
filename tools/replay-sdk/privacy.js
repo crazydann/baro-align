@@ -1,3 +1,5 @@
+import { safeUrl, urlPlugin } from './heatmaps.js'
+
 // Readable controls on public screens. Free-form input, credentials and
 // personal records stay private independently of the project masking level.
 export const privacyConfig = {
@@ -111,7 +113,16 @@ export function cleanPacket(body, layout) {
   for (const raw of events) {
     const { type, timestamp, data } = JSON.parse(raw)
     if (type === 4) {
-      data.href = 'about:blank'
+      const { width, height } = data
+      if (!Number.isFinite(width) || !Number.isFinite(height)) continue
+      cleaned.push(JSON.stringify({ type, timestamp, data: { width, height, href: layout.heatmaps ? safeUrl(data.href) : 'about:blank' } }))
+      continue
+    } else if (type === 6 && layout.heatmaps && data.plugin === urlPlugin && data.payload?.type === 'url-change-event') {
+      const { href, viewportWidth, viewportHeight } = data.payload
+      if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight)) continue
+      const payload = { type: 'url-change-event', href: safeUrl(href), title: '', viewportWidth, viewportHeight }
+      cleaned.push(JSON.stringify({ type, timestamp, data: { plugin: urlPlugin, payload } }))
+      continue
     } else if (type === 2) {
       controls.clear()
       node(data.node, layout)
@@ -149,6 +160,9 @@ export function configResponse(response) {
   const blocked = new Set([...privacyConfig.blockSelector, ...blockSelector])
   return { configs: { sessionReplay: {
     sr_sampling_config, sr_targeting_config,
+    // Hourly batching merges identical coordinates across different SPA screens.
+    ...(config.sr_interaction_config?.enabled === true && sr_sampling_config?.capture_enabled !== false
+      ? { sr_interaction_config: { enabled: true, batch: false } } : {}),
     sr_privacy_config: {
       defaultMaskLevel, blockSelector,
       maskSelector: strings(remote?.maskSelector).filter(selector => !blocked.has(selector)),
