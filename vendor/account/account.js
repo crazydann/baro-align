@@ -185,10 +185,10 @@ window.BaroAccount = (() => {
       } else {
         html += note(host.linked() ? '이 기기의 회원 기록을 사용 중이에요. 새 운동은 직접 저장할 때만 계정에 반영돼요.' :
           '비회원 기록을 사용 중이에요. 저장하거나 가져오면 이 기기에 회원용 기록을 따로 만들고, 비회원 원본은 남겨 둬요.') +
-          button('Compare', '운동 기록 비교하기', 'big') +
-          note('로그아웃하면 비회원 기록으로 돌아가요. 골퍼 메이커의 로그인 상태는 바뀌지 않아요.');
+          button('Compare', '운동 기록 비교하기', 'big');
       }
-      return html + button('Logout','로그아웃','account-link');
+      return html + note('로그아웃해도 회원용 기록은 이 기기에 남아요. 비회원 기록은 이 기기를 함께 쓰는 사람도 볼 수 있어요.') +
+        button('Logout','로그아웃','account-link');
     }
 
     function privacyChoices() {

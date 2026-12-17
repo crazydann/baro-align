@@ -2529,7 +2529,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   const sf = fn('async function sendFile('), xb = fn('async function exportBackup(');
   ok(/navigator\.canShare && navigator\.share && navigator\.canShare\(\{ files: \[file\] \}\)/.test(sf) && /try \{ await navigator\.share\(\{ files: \[file\] \}\); return 'shared'; \}/.test(sf) && /if \(e && e\.name === 'AbortError'\) return 'cancel';/.test(sf) && /return \(await saveFile\(name, text, type\)\) \? 'saved' : 'fail';/.test(sf), '내보내기: 공유할 수 있으면 공유 시트(닫으면 cancel), 아니면 내려받기 링크');
   ok(/if \(S\.demo\) return 'none';/.test(xb) && /data: \{ \.\.\.S, bk: now \}/.test(xb) && /if \(how === 'shared' \|\| how === 'saved'\) \{ S\.bk = Math\.max\(SC\.bkAt\(S, Date\.now\(\)\), now\); save\(\); \}/.test(xb) && /case 'backupOut': case 'bkNow': \{/.test(code), '백업을 내보냈을 때만 그때를 적는다(파일에도 같은 값). 설정의 버튼과 결과의 한 줄이 같은 길');
-  ok(/const b = SC\.backupDue\(S, Date\.now\(\), didWork\); return b \? `<button class="bkn" id="bkNow">\$\{SC\.backupText\(b\)\} · <u>내보내기<\/u><\/button>` : '';/.test(fn('const resultNote = ', '\n')), '결과 화면의 한 줄: SC.backupDue가 알릴 때만, 줄 전체가 내보내기 버튼');
+  ok(/const b = SC\.backupDue\(S, Date\.now\(\), didWork\); return b \? `<button class="bkn" id="bkNow">\$\{SC\.backupText\(b\)\} · <u>내보내기<\/u><br><small>\$\{backupPrivacy\}<\/small><\/button>` : '';/.test(fn('const resultNote = ', '\n')), '결과 화면에서 SC.backupDue가 알릴 때만 백업 보관 안내와 내보내기 버튼 표시');
   ok(/m\.bk = Date\.now\(\);/.test(fn('async function importBackup(')) && /const marks = SC\.laterMarks\(S, E, Date\.now\(\)\);/.test(fn('function mergeExt(')) && /Object\.assign\(S, marks\);/.test(fn('function mergeExt(')), '백업을 불러온 날 = 백업한 날, 두 탭을 합칠 때는 나중 것(SC.laterMarks)');
   const css = require('fs').readFileSync(D + '/style.css', 'utf8');
   ok(/\.fold2 summary\{[^}]*min-height:48px/.test(css) && /\.bkn\{[^}]*min-height:44px/.test(css) && /\.how summary\{min-height:0;padding:12px 0\}/.test(css) && /\.fold2 \.o,\.fold2\[open\] \.c\{display:none\}/.test(css), "누르는 자리: 접힌 줄 48px · 결과의 백업 줄 44px · '어떻게 계산하나요' 45px");
@@ -2766,7 +2766,12 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     ok(await appFn('async function saveFile(', dom(false))('n', 't', 'a') === true && await appFn('async function saveFile(', dom(true))('n', 't', 'a') === false, '내려받기 링크를 누르지 못하면 saveFile은 false');
     // 백업한 때는 보냈을 때만 적는다. 파일에도 같은 값
     const backupEvents = [], backupResult = appFn('function backupResult(', { usage: { record: name => backupEvents.push(name) } });
-    const xb = async (how, demo) => { const env = { SC, sending: 0, backupResult, S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await appFn('async function exportBackup(', env)(); return { got, env }; };
+    const exporter = env => {
+      env.localOwner = env.signedInUid = null;
+      env.backupOwner = appFn('function backupOwner(', env);
+      return appFn('async function exportBackup(', env);
+    };
+    const xb = async (how, demo) => { const env = { SC, sending: 0, backupResult, S: { demo: !!demo, history: [], bk: 5 }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', file: null, sendFile: async (n, t) => { env.file = JSON.parse(t); return how; } }; const got = await exporter(env)(); return { got, env }; };
     const x1 = await xb('shared'), x2 = await xb('saved'), x3 = await xb('cancel'), x4 = await xb('fail'), x5 = await xb('shared', true);
     ok(backupEvents.join() === 'backup_finished,backup_finished,backup_cancelled,backup_failed', '백업 파일의 내용 없이 기기 내보내기 성공·취소·실패만 구분');
     ok(x1.got === 'shared' && x1.env.S.bk > 5 && x1.env.file.data.bk === x1.env.S.bk && x1.env.file.app === 'baro' && x1.env.saved === 1 && x2.env.S.bk > 5 && x2.env.saved === 1 && x3.env.S.bk === 5 && x3.env.saved === 0 && x4.env.S.bk === 5 && x4.env.saved === 0 && x5.got === 'none' && x5.env.file === null,
@@ -2774,7 +2779,16 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     // (v7.4) 백업한 때는 뒤로 가지 않는다: 첫 공유가 답이 없어 61초 뒤에 다시 눌러 내려받았고(그때를 적음), 그 뒤에야 첫 공유가 '보냄'으로 끝난 경우.
     //   전에는 먼저 누른 때로 되돌아가서, 가장 새 파일에 적힌 때보다 61초 앞이 됐다. 파일에 적는 값은 저마다 누른 때 그대로다
     const mk2 = bk => { const env = { SC, sending: 0, backupResult, S: { demo: false, history: [], bk }, saved: 0, save: () => { env.saved++; }, today: () => '2026-12-13', now: 1e12, Date: Object.assign(function (t) { return new Date(t); }, { now: () => env.now }), files: [], answers: [],
-      sendFile: (n, t) => { env.files.push(JSON.parse(t)); return new Promise(res => env.answers.push(res)); } }; env.run = appFn('async function exportBackup(', env); return env; };
+      sendFile: (n, t) => { env.files.push(JSON.parse(t)); return new Promise(res => env.answers.push(res)); } }; env.run = exporter(env); return env; };
+    const replaced = mk2(0), previousEvents = backupEvents.length, sending = replaced.run();
+    replaced.S = { bk: 24 };
+    replaced.answers[0]('shared');
+    ok(await sending === 'cancel' && replaced.S.bk === 24 && !replaced.saved && backupEvents.length === previousEvents,
+      '공유 시트가 늦게 닫혀도 다른 프로필의 백업 시각이나 분석 기록을 바꾸지 않음');
+    let current = true;
+    const moved = mk(() => { current = false; return refuse(); });
+    ok(await moved.send('f', 't', 'a', () => current) === 'cancel' && !moved.saves,
+      '공유 중에 계정을 바꾸면 이전 회원의 파일을 대신 내려받지 않음');
     const L = mk2(5), p1 = L.run(); L.now += 61000; const p2 = L.run(); L.answers[1]('saved'); const r2 = await p2, mid = L.S.bk; L.now += 3000; L.answers[0]('shared'); const r1 = await p1;
     ok(r1 === 'shared' && r2 === 'saved' && mid === 1e12 + 61000 && L.S.bk === mid && L.saved === 2 && L.files[0].data.bk === 1e12 && L.files[1].data.bk === mid && L.files[1].exported === new Date(mid).toISOString(),
       `먼저 연 공유가 나중 내려받기보다 늦게 끝나도 백업한 때는 나중 것 그대로 (뒤로 간 시간 ${(mid - L.S.bk) / 1000}초 · 파일의 값은 저마다 누른 때)`);
@@ -2799,6 +2813,8 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const st = Object.assign(SC.fresh(), { demo: false }); st.history.push(SC.makeEntry('2026-12-01', SC.recommend({ minutes: 5, today: '2026-12-01' }), [{ d: 0, form: null, reps: null }, { d: 0, form: null, reps: null }, { d: 0, form: null, reps: null }], 300, 5, false));
     const A = newTab(), B = oldTab(); tabs.push(A, B);
     store.v = JSON.stringify(st); A.S = SC.readState(JSON.parse(store.v), null).state; A.lastRaw = store.v; store.writes = 0;
+    ok(!A.save(null) && !A.save('outdated') && store.writes === 0 && store.v === A.lastRaw,
+      '백업 저장 직전 최신 값이 선택 당시와 다르면 빈 저장소에서 시작한 복원도 중단');
     B.deliver(store.v); const n1 = pump(), w1 = store.writes; // 옛 탭이 열려 제 모양으로 한 번 쓴다 → 새 탭이 받아 다시 그린다
     ok(w1 === 1 && n1 === 1 && A.renders === 1 && A.dryAt.join() === 'true' && A.dry === false && A.lastRaw === store.v && !('bk' in JSON.parse(store.v)), `옛 버전 탭 + 새 버전 탭(둘 다 기록 탭): 옛 탭이 한 번 쓰고 끝 — 저장 ${w1}번, 새 탭은 저장 없이 ${A.renders}번 다시 그림 (고치기 전에는 끝없이 주고받았다)`);
     // 그 뒤 새 탭에서 무언가 누르면(직접 저장) 저장되고, 옛 탭이 한 번 더 고쳐 쓴 뒤 멈춘다
@@ -3076,9 +3092,19 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
 later.push(async () => {
   const day = k => SC.shift('2026-10-19', k), entry = k => { const r = SC.recommend(SC.recInput(Object.assign(SC.fresh(), { demo: false }), 10, day(k))); return SC.makeEntry(day(k), r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(day(k) + 'T08:00:00+09:00'), false); };
   const data = (n, c) => Object.assign(SC.fresh(), { demo: false, history: Array.from({ length: n }, (x, k) => entry(k)), checks: Array.from({ length: c }, (x, k) => ({ date: day(k * 7), wall: 2, rot: 2, core: 2 })) });
-  const run = async (text, prev, yes = true) => { const log = [], lab = { textContent: '불러오기 ' };
+  const run = async (text, prev, yes = true, hooks = {}) => { const log = [], lab = { textContent: '불러오기 ' };
     const env = { S: prev, SC, backupResult: how => { env.outcome = how; }, Golf: { clean: null }, confirm: q => { log.push('물음'); env.asked = q; return yes; }, recCache: 1, dry: false, notice: '', homeView: () => { log.push('그려 봄'); return ''; }, statsView: () => { log.push('기록'); }, settingsView: () => { log.push('설정'); }, save: () => { log.push('저장'); return true; }, route: () => { log.push('그림'); }, renderTop: () => { log.push('알림 줄:' + env.notice); } };
-    await appFn('async function importBackup(file, input) {', env)({ text: async () => text }, { parentElement: { isConnected: true, firstChild: lab }, value: 'x' });
+    Object.assign(env, {
+      P: null, newer: false, saveBad: false, tourOpen: () => false, signedInUid: null, localOwner: null,
+      KEY: 'baro.v1', lastRaw: 'old', accountKey: uid => 'baro.v1.account.' + uid,
+      localStorage: { getItem: key => key === env.KEY ? env.raw : env.memberRaw }, raw: 'old'
+    });
+    env.backupOwner = appFn('function backupOwner(', env);
+    hooks.start?.(env);
+    const input = { parentElement: { isConnected: true, firstChild: lab }, value: 'x' };
+    const file = { text: async () => { await Promise.resolve(); hooks.read?.(env); return text; } };
+    await appFn('async function importBackup(file, input) {', env)(file, input);
+    if (input.disabled || input.value || env.dry) throw Error('복원 뒤 파일 선택 또는 그리기 상태가 복구되지 않음');
     return { outcome: env.outcome, notice: env.notice, log: log.join(' → '), S: env.S, lab: lab.textContent.trim(), asked: env.asked || '' }; };
   const wrap = d => JSON.stringify({ app: 'baro', exported: '2026-12-14', data: d }), empty = () => Object.assign(SC.fresh(), { demo: false });
   const a = await run(wrap(data(8, 4)), empty()), bare = await run(JSON.stringify(data(3, 0)), Object.assign(SC.fresh(), { demo: true }));
@@ -3087,6 +3113,24 @@ later.push(async () => {
   const had = Object.assign(empty(), { history: [entry(0), entry(1)] }), over = await run(wrap(data(8, 1)), had), no = await run(wrap(data(8, 1)), had, false);
   ok(over.asked === '지금 기록(2회)을 백업 기록(8회)으로 바꿀까요?' && over.notice === '백업을 불러왔어요 · 운동 8회 · 주간 체크 1회' && no.notice === '' && no.S === had && !/알림 줄|저장/.test(no.log),
     '기록이 있으면 전처럼 먼저 묻고, 바꾸면 알린다. 바꾸지 않겠다고 답하면 기록도 알림 줄도 그대로');
+  // 파일 읽기와 확인 창은 다른 프로필을 연 뒤에 끝날 수 있다. 예외 처리도 옛 기록을 덮어쓰면 안 된다.
+  const other = data(1, 0), file = wrap(data(4, 0));
+  const switchUser = { read(env) { env.S = other; env.localOwner = env.signedInUid = 'other'; } };
+  const changed = await run(file, had, true, switchUser), invalid = await run('bad', had, true, switchUser);
+  const signIn = await run(file, had, true, { read(env) { env.signedInUid = 'member'; } });
+  const linked = await run(file, had, true, { start(env) { env.signedInUid = 'member'; }, read(env) { env.memberRaw = 'new'; } });
+  ok(changed.S === other && invalid.S === other && signIn.S === had && linked.S === had &&
+    [changed, invalid, signIn, linked].every(r => !r.log && !r.outcome && !r.notice),
+    '읽는 동안 회원 전환·로그인·회원 기록 연결 시 묻기, 이전 기록 덮어쓰기, 다른 회원으로 결과 전송 모두 중단');
+  const write = await run(file, had, true, { read(env) { env.raw = 'new'; } });
+  const saved = await run(file, had, true, { read(env) { env.raw = env.lastRaw = 'new'; } });
+  const confirmWrite = await run(file, had, true, { start(env) { env.confirm = () => { env.raw = 'new'; return true; }; } });
+  ok([write, saved, confirmWrite].every(r => r.S === had && !/저장/.test(r.log) && !r.notice && !r.outcome),
+    '읽는 동안 또는 확인 창에서 다른 탭이나 현재 탭이 저장하면 최신 저장본 유지');
+  const failed = await run(file, had, true, { start(env) { env.save = () => false; } });
+  const previewFailed = await run(file, had, true, { start(env) { env.statsView = () => { throw Error('preview'); }; } });
+  ok([failed, previewFailed].every(r => r.S === had && !r.notice && r.outcome === 'fail'),
+    '저장 실패와 미리 보기 오류 시 기기의 메모리 상태를 유지하고 성공을 알리지 않음');
   const d9 = data(8, 2); d9.history[3] = { date: '엉터리' }; const drop = await run(wrap(d9), empty()), bad = await run('{"hello":1}', had), junk = await run('바로 아님', had);
   ok(a.outcome === 'saved' && no.outcome === 'cancel' && junk.outcome === 'fail', '복원 요청의 완료·취소·실패 결과 구분');
   ok(drop.notice === '백업에서 읽을 수 없는 기록 1개는 빼고 불러왔어요' && drop.S.history.length === 7 && bad.notice === '' && bad.lab === '바로 백업 파일이 아니에요' && bad.S === had && junk.notice === '' && junk.lab === '바로 백업 파일이 아니에요' && !/알림 줄/.test(bad.log + junk.log),

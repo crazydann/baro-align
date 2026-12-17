@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.19', sw: 47 };
+const VER = { name: 'v8.20', sw: 48 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -134,13 +134,16 @@ function mergeExt(raw) {
   recCache = null;
 }
 // 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
-function save() {
+function save(expectedRaw) {
   if (dry || newer) return false;
   try {
-    const cur = localStorage.getItem(KEY);
-    if (cur != null && cur !== lastRaw) mergeExt(cur);
+    const restoring = expectedRaw !== undefined;
+    const cur = restoring ? expectedRaw : localStorage.getItem(KEY);
+    if (!restoring && cur != null && cur !== lastRaw) mergeExt(cur);
     SC.rememberWeekGoal(S, today());
     const raw = JSON.stringify(S);
+    // 파일 복원은 선택 당시의 저장본만 대체한다. 직렬화 중에 바뀐 기록과도 합치지 않는다.
+    if (restoring && localStorage.getItem(KEY) !== expectedRaw) return false;
     if (raw !== cur) localStorage.setItem(KEY, raw);
     lastRaw = raw; markSynced();
     if (saveBad) { saveBad = false; renderTop(); }
@@ -983,9 +986,15 @@ async function saveFile(name, text, type) {
 //   sending = 내보내기를 시작한 때(ms, 0 = 하고 있지 않음). 나중에 시작한 내보내기가 있으면 먼저 것이 끝나도 그 표시를 지우지 않는다
 const SEND_HOLD = 60000;
 let sending = 0;
-async function sendFile(name, text, type) {
+const backupPrivacy = '백업 파일에는 운동 기록과 설정이 암호화 없이 담겨요. 나만 볼 수 있는 곳에 보관해 주세요.';
+// 계정 전환이나 다른 탭의 저장으로 상태가 교체된 뒤에는 이전 파일 작업을 이어 가지 않는다.
+function backupOwner() {
+  const state = S, uid = signedInUid;
+  return () => state === S && uid === signedInUid && (!localOwner || localOwner === uid);
+}
+async function sendFile(name, text, type, current = () => true) {
   const t0 = Date.now();
-  if (sending && t0 - sending < SEND_HOLD) return 'cancel';
+  if (!current() || (sending && t0 - sending < SEND_HOLD)) return 'cancel';
   sending = t0;
   try {
     let file = null;
@@ -993,6 +1002,7 @@ async function sendFile(name, text, type) {
     if (file) {
       try { await navigator.share({ files: [file] }); return 'shared'; }
       catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+      if (!current()) return 'cancel';
     }
     return (await saveFile(name, text, type)) ? 'saved' : 'fail';
   } finally { if (sending === t0) sending = 0; }
@@ -1003,7 +1013,9 @@ async function sendFile(name, text, type) {
 async function exportBackup() {
   if (S.demo) return 'none';
   if (sending && Date.now() - sending < SEND_HOLD) return 'cancel'; // 진행 중에 다시 누른 탭은 취소로 집계하지 않는다.
-  const now = Date.now(), how = await sendFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S, bk: now } }), 'application/json');
+  const current = backupOwner();
+  const now = Date.now(), how = await sendFile(`baro-backup-${today()}.json`, JSON.stringify({ app: 'baro', exported: new Date(now).toISOString(), data: { ...S, bk: now } }), 'application/json', current);
+  if (!current()) return 'cancel';
   if (how === 'shared' || how === 'saved') { S.bk = Math.max(SC.bkAt(S, Date.now()), now); save(); }
   backupResult(how);
   return how;
@@ -1721,6 +1733,7 @@ function settingsView() {
   </details>
   <details class="fold2 mng" ${stFold('mng', hasLost() || saveBad)}><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8v12h16V8M3 4h18v4H3zM10 12h4"/></svg>기록 관리와 백업</summary>
   <div class="set"><span>오프라인 사용<small class="st" id="offlineState">${offlineText()}</small></span></div>
+  <p class="note">${backupPrivacy}</p>
   <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
@@ -1806,6 +1819,7 @@ const ROUTES = Object.assign(Object.create(null), { home: homeView, exercises: e
 // 화면을 그리지 못했을 때(뜻밖의 기록 모양·코드 오류)의 마지막 화면: 기록을 내보내고, 다른 백업을 불러오거나, 처음부터 시작할 수 있다
 const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했어요</h1>
   <section class="card"><p class="note">기록은 이 기기에 그대로 있어요. 먼저 백업을 내보내 두고, 다시 열어도 같으면 백업을 불러오거나 처음부터 시작해 주세요.</p>
+  <p class="note">${backupPrivacy}</p>
   <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   <div class="set"><span>처음부터 시작<small class="st">이 기기의 기록과 설정을 모두 지워요</small></span><button class="btn ghost" id="wipeAll">지우기</button></div></section>`;
 function route() {
@@ -2953,9 +2967,9 @@ function updBig() {
 }
 
 /* 결과 */
-// 결과 화면에 한 줄로 보이는 조용한 알림의 자리(v7.2): 홈으로 버튼 바로 위. 한 번에 한 줄만 (백업한 지 오래됐을 때의 알림이 여기에 온다)
+// 홈으로 버튼 바로 위에서 백업 시기와 파일 보관 방법을 안내한다.
 //   백업한 지 30일이 지났거나 그 뒤로 운동을 20번 했을 때(한 번도 안 했으면 운동 20번째부터): '백업한 지 N일 · 내보내기'. 줄 전체가 버튼이고 누르면 바로 내보낸다(SC.backupDue · exportBackup)
-const resultNote = () => { const b = SC.backupDue(S, Date.now(), didWork); return b ? `<button class="bkn" id="bkNow">${SC.backupText(b)} · <u>내보내기</u></button>` : ''; };
+const resultNote = () => { const b = SC.backupDue(S, Date.now(), didWork); return b ? `<button class="bkn" id="bkNow">${SC.backupText(b)} · <u>내보내기</u><br><small>${backupPrivacy}</small></button>` : ''; };
 // 결과의 한 문장에 적을 동작(v7.2 검토): 배율이 바뀐 동작 가운데 다음에 열릴 루틴에서 한 세트가 실제로 달라지는 것만(SC.seenChanges). 한 번만 셈해 둔다(P.result.seen)
 //   견주는 것은 방금 한 루틴(P.r)과, 이 운동을 기록에 넣은 지금 상태로 같은 시간을 골랐을 때 오늘부터 이레 뒤까지 추천될 루틴들(SC.nextRoutines)이다.
 //   난이도와 동작 구성은 운동을 시작할 때의 것으로 견준다
@@ -3364,7 +3378,7 @@ document.addEventListener('click', async e => {
       break;
     case 'lostOut': {
       let raw = null; try { raw = localStorage.getItem(LOST_KEY); } catch (e) {}
-      const how = raw == null ? 'fail' : await sendFile(`baro-unreadable-${today()}.json`, raw, 'application/json');
+      const how = raw == null ? 'fail' : await sendFile(`baro-unreadable-${today()}.json`, raw, 'application/json', backupOwner());
       if (SENT[how]) t.textContent = SENT[how];
       break;
     }
@@ -3397,9 +3411,19 @@ document.addEventListener('change', e => {
 // 읽을 수 없어 뺀 기록이 있으면 전처럼 그것을 알린다
 async function importBackup(file, input) {
   const lab = input.parentElement, tell = t => { if (lab.isConnected) lab.firstChild.textContent = t + ' '; };
-  const prev = S;
+  const prev = S, current = backupOwner(), stamp = lastRaw;
+  const unchanged = () => {
+    if (!current() || !lab.isConnected || P || tourOpen() || dry || newer || saveBad || stamp !== lastRaw) return false;
+    try {
+      return localStorage.getItem(KEY) === stamp &&
+        (!signedInUid || localOwner || localStorage.getItem(accountKey(signedInUid)) == null);
+    } catch { return false; }
+  };
+  input.disabled = true;
   try {
-    const j = JSON.parse(await file.text()), d = j && j.app === 'baro' ? j.data : j;
+    const text = await file.text();
+    if (!unchanged()) return tell('다시 선택');
+    const j = JSON.parse(text), d = j && j.app === 'baro' ? j.data : j;
     const r = SC.readState(d, Golf.clean);
     if (!r) throw new Error('형식');
     const m = r.state;
@@ -3409,12 +3433,22 @@ async function importBackup(file, input) {
     m.demo = false; delete m.draft;
     m.bk = Date.now(); // 불러온 파일이 곧 오늘의 백업이다 (결과 화면의 '백업한 지 N일'은 오늘부터 센다)
     S = m; recCache = null; dry = true; // 저장하지 않고 먼저 그려 본다
-    try { homeView(); statsView(); settingsView(); } finally { dry = false; }
-    const saved = save(); route();
-    backupResult(saved ? 'saved' : 'fail');
+    try { homeView(); statsView(); settingsView(); }
+    finally { S = prev; dry = false; recCache = null; }
+    // 확인 창을 읽는 동안에도 다른 탭이 저장할 수 있다. 저장에 실패하면 미리 본 기록도 남기지 않는다.
+    if (!unchanged()) return tell('다시 선택');
+    S = m;
+    if (!save(stamp)) {
+      S = prev; renderTop(); tell('다시 선택');
+      return backupResult('fail');
+    }
+    route();
+    backupResult('saved');
     notice = r.dropped ? `백업에서 읽을 수 없는 기록 ${r.dropped}개는 빼고 불러왔어요` : `백업을 불러왔어요 · 운동 ${m.history.length}회 · 주간 체크 ${m.checks.length}회`; renderTop();
-  } catch (e) { S = prev; recCache = null; tell('바로 백업 파일이 아니에요'); backupResult('fail'); }
-  finally { input.value = ''; }
+  } catch (e) {
+    if (!current()) return;
+    tell('바로 백업 파일이 아니에요'); backupResult('fail');
+  } finally { input.value = ''; input.disabled = false; }
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { draftCheck = null; closeSheet(); } });
 // 도감을 펼치거나 접었다 (toggle은 위로 올라오지 않는 이벤트라 내려가는 길에서 받는다). 펼치면 안쪽을 만들어 그림을 그리고, 접으면 비우고 그림 캐시를 놓는다

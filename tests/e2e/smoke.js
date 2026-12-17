@@ -593,6 +593,7 @@ async function flowC(browser, base) {
     try { // 여기서 멈춰도 뒤의 투어는 본다
       const day8 = SAT.toLocaleDateString('sv-SE', { timeZone: VIEW.timezoneId }), want = `baro-backup-${day8}.json`, line = '마지막 백업 ' + day8.slice(5).replace('-', '/'); // 가짜 시계의 오늘: 2026-12-19
       await page.locator('#view details.mng > summary').click();
+      ok(await page.locator('details.mng .note:visible').filter({ hasText: '암호화 없이' }).count() === 1, '내보내기 전에 백업 파일의 보관 주의사항을 보여 줌');
       const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), page.locator('#view #backupOut').click()]);
       let text = '', bk = null;
       try { text = fs.readFileSync(await dl.path(), 'utf8'); bk = JSON.parse(text); } catch (e) {}
@@ -619,6 +620,18 @@ async function flowC(browser, base) {
         if (w1.shown && w1.btn === '확인') await page.locator('#warn #warnOk').click();
         const w2 = await top();
         ok(w1.shown && w1.text === line && w1.btn === '확인' && !w2.shown, `불러온 뒤 위쪽 알림 줄이 들어온 것을 알림: ${w1.shown ? `'${w1.text}'` : '안 뜸'}${w1.text === line ? '' : ` ✗ '${line}'이어야 함`} — '확인'을 누르면 사라짐${w2.shown ? ' ✗ 그대로 떠 있음' : ''}`);
+        // 확인 창이 열린 동안 다른 창이 먼저 저장하고 아직 storage 알림이 오지 않은 상황.
+        step('백업 확인 중 저장본 변경');
+        const newer = { ...s4, sound: !s4.sound };
+        await page.evaluate(({ key, newer }) => {
+          window.confirm = () => { localStorage.setItem(key, JSON.stringify(newer)); return true; };
+        }, { key: KEY, newer });
+        await page.locator('#view #backupIn').setInputFiles({ name: want, mimeType: 'application/json', buffer: Buffer.from(text, 'utf8') });
+        await page.locator('#view details.mng label').filter({ hasText: '다시 선택' }).waitFor({ state: 'attached' });
+        ok(JSON.stringify(await stored(page)) === JSON.stringify(newer) && !(await top()).shown &&
+          await page.locator('#backupIn').isEnabled(), '다른 창에서 바꾼 기록을 유지하고 복원 성공 표시 없이 다시 파일을 고를 수 있음');
+        await page.reload();
+        await page.locator('#settingsPanel').waitFor();
       }
     } catch (e) { ok(false, `${at}: ${first(e)}`); }
     await clean(bad, '백업 내보내기 · 불러오기', page);
