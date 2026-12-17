@@ -27,7 +27,8 @@ ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.jo
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
 const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split(';').map(s => s.trim()) || [];
-ok(policy.includes("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' https://apis.google.com https://cdn.amplitude.com/engagement-browser/prod/ https://cdn.amplitude.com/script/") &&
+ok(["default-src 'none'", "base-uri 'none'", "object-src 'none'", "manifest-src 'self'", "worker-src 'self'", "font-src 'self'"].every(d => policy.includes(d)) &&
+  policy.includes("script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://cdn.amplitude.com/engagement-browser/prod/ https://cdn.amplitude.com/script/") &&
   policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com https://flag.lab.amplitude.com https://gs.amplitude.com") &&
   policy.includes("img-src 'self' data: blob: https://engagement-static.amplitude.com") &&
   policy.includes("frame-src https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
