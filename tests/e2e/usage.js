@@ -270,6 +270,7 @@ async function verifyFirstHome(browser, scenario) {
       let current = sessionStorage.signedIn ? user : null;
       return {
         current: () => current, ready: Promise.resolve().then(() => observe(current)),
+        verifiedEmail: uid => current?.uid === uid && current.verified ? current.email : null,
         login() { sessionStorage.signedIn = '1'; observe(current = user); },
         logout() { delete sessionStorage.signedIn; observe(current = null); },
         enrolled: () => !!sessionStorage.joined,
@@ -295,6 +296,7 @@ async function verifyFirstHome(browser, scenario) {
     window.engagement = {
       boot({ user }) {
         if (!user.user_id || window.finishBoot) return;
+        window.guideUser = user.user_id;
         window.guideEvents = [];
         return new Promise(resolve => { window.finishBoot = resolve; });
       },
@@ -303,7 +305,8 @@ async function verifyFirstHome(browser, scenario) {
     };
   `)));
   async function login() {
-    await page.fill('#baroEmail', 'tester@example.test');
+    // Firebase's verified account can differ from the submitted address.
+    await page.fill('#baroEmail', 'typed@example.test');
     await page.fill('#baroPassword', 'SyntheticPass');
     await tap('#baroLogin');
   }
@@ -341,9 +344,15 @@ async function verifyFirstHome(browser, scenario) {
       assert.equal(e.event_properties.service, 'baro-align');
       assert.equal(e.event_properties.visitor_type, 'member');
       assert.equal(e.event_properties.identity_scope, scenario === 'syncing' ? 'member_linked' : 'member_app');
-      assert.match(e.user_id, /^[a-f0-9]{64}$/);
     }
-    assert.doesNotMatch(JSON.stringify([events, forwarded]), /SyntheticBaro01|tester@|SyntheticPass/);
+    for (const { user_id, ...event } of events) {
+      assert.equal(user_id, event.event_properties.visitor_type === 'member' ? 'tester@example.test' : undefined);
+      assert.doesNotMatch(JSON.stringify(event), /SyntheticBaro01|@example\.test|SyntheticPass/);
+    }
+    assert.match(await page.evaluate(() => window.guideUser), /^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(forwarded), /SyntheticBaro01/);
+    assert.doesNotMatch(await page.evaluate(() => JSON.stringify([window.guideEvents, localStorage, sessionStorage])),
+      /@example\.test|SyntheticPass/);
   }
 
   const dialog = page.locator('#consent-center[open]');
@@ -355,8 +364,8 @@ async function verifyFirstHome(browser, scenario) {
       sessionStorage.receipt = JSON.stringify({ golf: 0, baro: 0, link: false, revision: 4, legacy: true });
       localStorage.setItem('baro.auth.present', '1');
       localStorage.setItem('portfolio.choice.v3.SyntheticBaro01', JSON.stringify({
-        golf: 0, baro: 5, link: false, projects: { baro: 'US:' + window.BaroConfig.amplitude.projectKey },
-        version: '20261216', time: Date.now(), revision: 4, dirty: false, age: true, overseas: true
+        golf: 0, baro: 15, link: false, projects: { baro: 'US:' + window.BaroConfig.amplitude.projectKey },
+        version: '20261216-pilot-v1', time: Date.now(), revision: 4, dirty: false, age: true, overseas: true
       }));
     });
     await page.reload();
@@ -440,6 +449,8 @@ async function verifyFirstHome(browser, scenario) {
     await assertDelivery(1);
     await page.reload();
     await finishBoot(1);
+    const ids = await page.evaluate(() => [window.experimentIntegration.getUser().user_id, window.guideUser]);
+    assert.equal(ids[0], ids[1]);
     await assertDelivery(1, 0);
     console.log('ok   신규 회원 첫 홈에서 HTTP·G&S 각 1회, 재로그인과 새로고침 중복 없음');
   } else {

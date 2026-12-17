@@ -5,7 +5,7 @@ const fs = require('node:fs'), vm = require('node:vm');
 const modulePath = require.resolve('../vendor/account/portfolio.js');
 const portfolio = require(modulePath);
 const uid = 'demoSharedMember01';
-const unlinked = '1c4db275c7f97929702a41752b21ff67eb64bafd91dd09cf50ffa16ae4a7acbe'
+const verified = 'verified+player@example.test';
 const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1';
 const project = { projectKey: 'only-this-app', region: 'US' };
 const open = 'service_opened', complete = 'workout_completed';
@@ -27,7 +27,7 @@ function fixture(settings = project, location = {}, storage = new Map()) {
     }
   };
   const member = () => auth.current;
-  return { client: portfolio.create(settings, member, env), member, auth, storage, env, calls };
+  return { client: portfolio.create(settings, member, env, undefined, id => id === auth.current ? verified : null), member, auth, storage, env, calls };
 }
 
 async function check() {
@@ -107,6 +107,7 @@ async function check() {
   for (const mode of ['member', 'stats-only', 'no-marketing', 'private-url', 'hidden', 'offline', 'switched',
     'revoked', 'marketing-revoked']) {
     const { client, env, auth } = fixture(project, { hash: '#home' });
+    const boot = Promise.withResolvers();
     let frame, bridge, ready = false, seen = 0;
     env.document = { querySelector: () => null, getElementById: () => null };
     env.MutationObserver = class { observe() {} disconnect() {} };
@@ -114,6 +115,7 @@ async function check() {
     env.cancelAnimationFrame = () => { frame = null; };
     env.ProductEngagement = { start(options) {
       bridge = options;
+      boot.resolve();
       return { get ready() { return ready; }, forward() {}, visible() {} };
     } };
     if (mode === 'private-url') env.location.search = '?test=1';
@@ -136,8 +138,11 @@ async function check() {
       assert.equal(seen, 0);
       continue;
     }
-    await client.record(complete); // 같은 회원 ID의 비동기 계산을 기다린다.
+    await client.record(complete);
+    const timeout = setTimeout(() => boot.reject(Error('Guide did not start')), 3000);
+    try { await boot.promise } finally { clearTimeout(timeout) }
     assert.ok(bridge);
+    assert.equal(bridge.userId, '1c4db275c7f97929702a41752b21ff67eb64bafd91dd09cf50ffa16ae4a7acbe');
     assert.equal(seen, 0);
     if (mode === 'hidden') env.document.hidden = true;
     if (mode === 'offline') env.navigator.onLine = false;
@@ -188,7 +193,7 @@ async function check() {
       assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
-        app_version: '8.21', user_id: unlinked, event_type: i ? complete : open, time, insert_id, device_id, session_id,
+        app_version: '8.22', user_id: verified, event_type: i ? complete : open, time, insert_id, device_id, session_id,
         event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser',
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' }
       }] });
@@ -233,7 +238,7 @@ async function check() {
     assert.equal(await client.record(complete), false);
     assert.equal(aborted, true);
   }
-  console.log('ok   해시 계산 중 동의 철회 · 로그아웃 · 계정 전환 · 다른 탭의 철회 · 오프라인 감지 · 전송 중 취소');
+  console.log('ok   전송 직전 동의 철회 · 로그아웃 · 계정 전환 · 다른 탭의 철회 · 오프라인 감지 · 전송 중 취소');
 
   {
     const { client, calls, env, storage } = fixture({ ...project, region: 'EU' });

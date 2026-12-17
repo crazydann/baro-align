@@ -46,13 +46,86 @@ test('a duplicate signal or sender outside the adapter fails', () => {
   }
 })
 
+test('match metadata is restricted to a single reviewed call and its fixed property types', () => {
+  const call = "usage.record('match_hole_played', match)"
+  const f = fixture(call)
+  f.events.events.push({name:'match_hole_played', status:'defined', trigger:'기기 저장 완료', guard:'재시도 제외',
+    properties:['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'], proposedProperties:[]})
+  f.properties.planned = []
+  Object.assign(f.properties.defined, {mode:['link', 'online'], strategy:['safe', 'bold'],
+    use_focus:[false, true], match_rules:['legacy', 'course'], match_format:['stroke', 'tactical', 'standard', 'handicap']})
+  assert.deepEqual(validate(f), [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({'app.js': "usage.record('match_hole_played', { email })"}).problems.length)
+  f.properties.defined.use_focus = ['false', 'true']
+  f.events.events[0].properties = ['strategy']
+  const errors = validate(f).join()
+  assert.match(errors, /property contract/)
+  assert.match(errors, /Unreviewed event properties on demo_done/)
+})
+
+test('sound settings accept only the reviewed fields and a bare failure event', () => {
+  const call = "usage.record('audio_preferences_changed', { audio_channel: channel, audio_level: setting })"
+  assert.deepEqual(inventory({'app.js': call}).problems, [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({'app.js': call.replace(' }', ', audio_data }')}).problems.length)
+  assert.ok(inventory({'app.js': "usage.record('audio_preferences_failed', { error })"}).problems.length)
+})
+
+test('shot controls require a reviewed adjustment or cancellation without raw input', () => {
+  for (const call of [
+    "usage.record('shot_setup_changed', setup)",
+    "usage.record('tour_setup_changed', setup)",
+    "usage.record('shot_setup_cancelled', shotControl(control, method, tour))",
+  ]) {
+    assert.deepEqual(inventory({'app.js': call}).problems, [])
+    assert.ok(inventory({'assets/field.js': call}).problems.length)
+    assert.ok(inventory({'app.js': call.replace(/, .*/, ', { x, y })')}).problems.length)
+    assert.ok(inventory({'app.js': call + call}).problems.length)
+  }
+})
+
+test('room status and filter events require reviewed expressions and no room identifiers', () => {
+  const file = 'assets/online-view.js'
+  for (const call of [
+    "usage.record('online_filter_selected', { room_filter: filter })",
+    "usage.record('online_status_viewed', { room_status: status })",
+  ]) {
+    assert.deepEqual(inventory({[file]: call}).problems, [])
+    assert.ok(inventory({[file]: call.replace(' }', ', token }')}).problems.length)
+    assert.ok(inventory({'app.js': call}).problems.length)
+  }
+})
+
 test('invalid properties, destinations and duplicate event names fail', () => {
   const f = fixture()
   f.events.events.push(f.events.events[0])
-  f.properties.planned.push('user_email','phone','email','full_url')
+  f.properties.planned.push('user_email','phone','email','full_url','audio_buffer')
   f.events.project = 'mk-demo-baro-align'
   const errors = validate(f).join()
-  for (const name of ['destination','duplicate event','user_email','phone','full_url']) assert.ok(errors.includes(name))
+  for (const name of ['destination','duplicate event','user_email','phone','full_url','audio_buffer']) assert.ok(errors.includes(name))
+})
+
+test('duel settlement permits a single result category and no opponent or ledger fields', () => {
+  const call = "usage.record('arena_settled', { result_band: band })"
+  const file = 'assets/arena.js'
+  assert.deepEqual(inventory({[file]: call}).problems, [])
+  for (const extra of ['opponent', 'balance', 'score', 'payout']) {
+    assert.ok(inventory({[file]: call.replace(' }', ', ' + extra + ' }')}).problems.length)
+  }
+  assert.ok(inventory({[file]: call + call}).problems.length)
+  assert.ok(inventory({'other.js': call}).problems.length)
+})
+
+test('tour delivery allows only a reviewed source and the declared argument', () => {
+  const call = "usage.record('tour_setup_viewed', { tour_type: kind(draft) })"
+  const file = 'assets/tour-view.js'
+  assert.deepEqual(inventory({[file]: call}).problems, [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({[file]: "usage.record('tour_setup_viewed')"}).problems.length)
+  assert.ok(inventory({[file]: call.replace('kind(draft)', 'draft')}).problems.length)
+  assert.ok(inventory({[file]: call.replace('tour_setup_viewed', 'tour_invite_viewed')}).problems.length)
+  assert.ok(inventory({[file]: call + call}).problems.length)
 })
 
 test('design or logic changes need a filled review, docs alone do not', () => {

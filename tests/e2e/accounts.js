@@ -90,10 +90,31 @@ const read = (group, uid) => readDocument(docKey(group, uid));
 async function readDocument(key) {
   if (authOnly) return memory.get(key) || null;
   const result = await request(STORE + '/v1/projects/' + PROJECT + '/databases/(default)/documents/' + key, undefined, true);
-  return result && Object.fromEntries(Object.entries(result.fields).map(([k, v]) =>
-    [k, v.integerValue != null ? Number(v.integerValue) : v.stringValue ?? v.booleanValue ?? v.timestampValue]));
+  const decode = fields => Object.fromEntries(Object.entries(fields).map(([k, v]) =>
+    [k, v.mapValue ? decode(v.mapValue.fields) :
+      v.integerValue != null ? Number(v.integerValue) : v.stringValue ?? v.booleanValue ?? v.timestampValue]));
+  return result && decode(result.fields);
 }
 
+// Only the demo emulator can seed the previous notice. Read and replace it
+// through the app's normal authenticated adapter, preserving the old receipt.
+async function seedPriorConsent(key, time) {
+  const paths = [key, key + '/receipts/1'], version = '20261216-pilot-v1';
+  if (authOnly) {
+    for (const path of paths) memory.set(path, { version, revision: 1, updatedAt: time,
+      golf: 0, baro: 15, link: false, since: { golf: 0, baro: time } });
+    return;
+  }
+  const root = 'projects/' + PROJECT + '/databases/(default)/documents';
+  const fields = {
+    version: { stringValue: version }, revision: { integerValue: '1' }, link: { booleanValue: false },
+    baro: { integerValue: '15' }, golf: { integerValue: '0' }, updatedAt: { timestampValue: new Date(time).toISOString() },
+    since: { mapValue: { fields: { baro: { integerValue: String(time) }, golf: { integerValue: '0' } } } },
+  };
+  await request(STORE + '/v1/' + root + ':commit', {
+    writes: paths.map(path => ({ update: { name: root + '/' + path, fields }, currentDocument: { exists: false } })),
+  }, true);
+}
 const stored = (page, key = GUEST) => page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
 const click = (page, id) => page.locator('#' + id).click();
 const visible = (page, id) => page.locator('#' + id).waitFor();
@@ -352,59 +373,55 @@ async function run(browser, base) {
     try {
       await api.ready;
       const { uid } = api.current();
-      return [await api.join(uid), await api.join(uid)];
+      return [await api.join(uid), await api.join(uid),
+        api.verifiedEmail(uid), api.verifiedEmail('not-the-current-member')];
     } finally { api.close(); }
   });
-  assert.deepEqual(created, [true, false]);
+  assert.deepEqual(created, [true, false, 'baro-emulator@example.test', null]);
   assert.equal(writes.filter(key => key === docKey('members', google)).length, 1);
   assert.equal(await read('workouts', google), null);
   assert.deepEqual(errors, []);
   console.log('ok   바로 가입을 확정한 요청만 신규 회원으로 판정 · 두 번째 가입 요청에는 쓰기 없음');
 
-  // 에뮬레이터에서 회원 본인이 동의 범위를 넓힌 후 철회한다. 각 변경 증빙은 그대로 남는다.
-  const consents = await first.evaluate(async () => {
+  const consentPath = 'analyticsConsents/' + google;
+  const approvedAt = Date.now() - 86400000;
+  await seedPriorConsent(consentPath, approvedAt - 86400000);
+  const archived = await readDocument(consentPath + '/receipts/1');
+  const consents = await first.evaluate(async approvedAt => {
     const { connect } = await import('./vendor/account/firebase.js');
     const api = connect(window.BaroConfig.firebase, () => {}, true);
     try {
       await api.ready;
-      try {
-        await api.saveConsent(0, { baro: 13, golf: 0, link: false });
-        throw new Error('부분 동의가 저장됐어요.');
-      } catch (e) { if (e.code !== 'consent/invalid') throw e; }
-      const grant = await api.saveConsent(0, { baro: 15, golf: 0, link: false });
-      const stop = await api.saveConsent(grant.revision, { baro: 0, golf: 0, link: false });
+      const prior = await api.readConsent();
+      const allow = { baro: 15, golf: 0, link: false };
+      const since = { baro: approvedAt, golf: 0 };
+      for (const [choice, dates] of [[{ ...allow, baro: 13 }, since], [allow, undefined]]) {
+        try {
+          await api.saveConsent(prior.revision, choice, dates);
+          throw new Error('부분 동의 또는 시각이 없는 동의가 저장됐어요.');
+        } catch (e) { if (e.code !== 'consent/invalid') throw e; }
+      }
+      const grant = await api.saveConsent(prior.revision, { ...allow, email: 'unused@example.test' },
+        { ...since, email: 'unused@example.test' });
+      const stop = await api.saveConsent(grant.revision, { ...allow, baro: 0 });
       const current = await api.readConsent();
-      return [grant, stop, current].map(value => [value.revision, value.baro]);
+      return [prior, grant, stop, current].map(({ time, ...value }) => value);
     } finally { api.close(); }
-  });
-  assert.deepEqual(consents, [[1, 15], [2, 0], [2, 0]]);
-  const consentPath = 'analyticsConsents/' + google;
-  for (const [revision, baro] of [[1, 15], [2, 0]]) {
+  }, approvedAt);
+  assert.deepEqual(consents[0], { revision: 1, golf: 0, baro: 0, link: false, legacy: true });
+  assert.deepEqual(await readDocument(consentPath + '/receipts/1'), archived);
+  for (const [revision, baro] of [[2, 15], [3, 0]]) {
     const receipt = await readDocument(consentPath + '/receipts/' + revision);
     assert.ok(receipt.updatedAt);
-    assert.deepEqual(receipt, { version: '20261216-pilot-v1', revision, baro, golf: 0, link: false, updatedAt: receipt.updatedAt });
-    if (revision === 2) assert.deepEqual(await readDocument(consentPath), receipt);
+    const expected = { revision, baro, golf: 0, link: false, since: { baro: baro ? approvedAt : 0, golf: 0 } };
+    assert.deepEqual(consents[revision - 1], expected);
+    assert.deepEqual(receipt, { version: '20261217-pilot-v2', ...expected, updatedAt: receipt.updatedAt });
+    if (revision === 3) assert.deepEqual(await readDocument(consentPath), receipt);
   }
+  assert.deepEqual(consents[3], consents[2]);
   assert.equal(await read('workouts', google), null);
   assert.deepEqual(errors, []);
-  console.log('ok   회원의 시범 서비스 전체 동의와 철회 내역 보존 · 계정에 운동 기록 전송 없음');
-  // Enable this against the updated shared rules during the coordinated rollout.
-  if (authOnly || process.env.BARO_CONSENT_DATES === '1') {
-    const approvedAt = Date.now() - 86400000;
-    const proof = await first.evaluate(async baro => {
-      const { connect } = await import('./vendor/account/firebase.js');
-      const api = connect(window.BaroConfig.firebase, () => {}, true);
-      try {
-        await api.ready;
-        await api.saveConsent(2, { baro: 15, golf: 0, link: false }, { baro, golf: 0 });
-        const saved = await api.readConsent();
-        await api.saveConsent(3, { baro: 0, golf: 0, link: false }, { baro: 0, golf: 0 });
-        return saved.since;
-      } finally { api.close(); }
-    }, approvedAt);
-    assert.deepEqual(proof, { baro: approvedAt, golf: 0 });
-    console.log('ok   동의 원본 시각 보존 및 철회');
-  }
+  console.log('ok   이전 안내 권한 미승계 · 새 동의 시각과 철회 이력 보존 · 증빙에 이메일 없음');
 }
 
 async function main() {

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from shutil import which
+from time import monotonic
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,9 +25,22 @@ PROBE = """
 """
 
 
-def local_asset(route):
+def staged(relative):
+    # Synthetic state for controls a fresh page cannot reach. Only the app's
+    # own files under analytics/stages/ can stand in for one of its modules.
+    path = (ROOT / relative).resolve()
+    if not path.is_relative_to(ROOT / "analytics" / "stages") or not path.is_file():
+        raise ValueError(f"{relative} must be a file in analytics/stages/")
+    return path
+
+
+def local_asset(route, serve=None):
     url = urlsplit(route.request.url)
-    path = (ROOT / (unquote(url.path).lstrip("/") or "index.html")).resolve()
+    relative = unquote(url.path).lstrip("/") or "index.html"
+    # A replacement can still import the original with a query string.
+    if serve and not url.query and relative in serve:
+        return route.fulfill(path=staged(serve[relative]))
+    path = (ROOT / relative).resolve()
     if (url.scheme + "://" + url.netloc != ORIGIN or not path.is_relative_to(ROOT)
             or not path.is_file() or ".git" in path.relative_to(ROOT).parts):
         route.abort()
@@ -51,10 +65,13 @@ def exercise(browser, key, binding, *, check_start=False):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
-        context.route("**/*", local_asset)
+        serve = binding.get("serve", {})
+        context.route("**/*", lambda route: local_asset(route, serve))
         page = context.new_page()
         page.set_default_timeout(5000)
-        page.goto(ORIGIN + "/")
+        page.goto(ORIGIN + "/", wait_until="domcontentloaded", timeout=20000)
+        if "stage" in binding:
+            page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"))
         for control in binding.get("before", []):
             page.locator(selector(control)).tap()
         page.evaluate("window.qaSignals.length = 0")
@@ -74,6 +91,438 @@ def exercise(browser, key, binding, *, check_start=False):
         context.close()
 
 
+def capture_bindings(browser, bindings):
+    """Run app-specific scenarios as one consenting guest in an offline context."""
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    try:
+        receiver = Receiver(guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route("**/assets/arena-api.js", lambda route: route.fulfill(path=staged("analytics/stages/arena-api.js")))
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        ConsentForm(page).save()
+        nested = {}
+        for key, binding in bindings:
+            if binding.get("frame") == "club-jobs":
+                nested[key] = binding
+                continue
+            exercise_capture(page, receiver, key, binding)
+        if nested:
+            exercise_club_jobs(page, receiver, nested)
+        if any(key == "do:tourStart" for key, _ in bindings):
+            exercise_tour(page, receiver)
+            exercise_shot_controls(page, receiver)
+    finally:
+        context.close()
+
+
+def exercise_capture(page, receiver, key, binding):
+    """Verify an allowlisted tap and its outcome on the actual HTTP V2 transport."""
+    from capture import until
+    receiver.events.clear()
+    page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
+    for control in binding.get("before", []):
+        page.locator(selector(control)).tap()
+    if key == "do:socialPin":
+        page.locator(".rival-compare table[data-private]").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("friend_comparison_viewed"), "Missing comparison impression")
+        assert len(receiver.properties("friend_comparison_viewed")) == 1
+    # Adjustment is enabled only once the course image has loaded.
+    if key in ("id:shot-reset", "id:putt-reset"):
+        receiver.events.clear()
+        page.locator("#" + binding["screen"] + "-hit:enabled").wait_for()
+        page.locator('#shot-right' if key == "id:shot-reset" else '[data-aim="1"]').tap()
+        until(page, lambda: receiver.properties("shot_setup_changed"), "Missing initial adjustment")
+    # A screen transition can happen during the click. The action must
+    # retain the source screen even if the destination appears immediately.
+    target = page.locator(selector(key))
+    if "index" in binding:
+        target = target.nth(binding["index"])
+    target.wait_for()
+    frames = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    page.evaluate(frames)
+    receiver.events.clear()
+    target.tap()
+    name = binding["event"]
+    deadline = monotonic() + 5
+    while not receiver.properties("control_activated") or not receiver.properties(name):
+        if monotonic() > deadline or receiver.errors:
+            raise AssertionError((key, name, [e["event_type"] for e in receiver.events], receiver.errors))
+        page.wait_for_timeout(50)
+    page.evaluate(frames)
+    taps = receiver.properties("control_activated")
+    assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
+    assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
+    assert not receiver.errors, (key, receiver.errors)
+    if name == "audio_preferences_changed":
+        exercise_audio(page, receiver, key, target)
+    if key == "do:statsPreview":
+        target.tap()
+        until(page, lambda: len(receiver.properties("control_activated")) == 2, "Missing second preview tap")
+        assert len(receiver.properties(name)) == 1
+        assert not receiver.properties("schedule_changed")
+    if key == "do:arenaShareStats":
+        target.tap()
+        until(page, lambda: receiver.properties("arena_stats_hidden"), "Missing sharing revocation")
+        assert len(receiver.properties("arena_stats_shared")) == len(receiver.properties("arena_stats_hidden")) == 1
+    if key == "do:arenaConfirm":
+        until(page, lambda: receiver.properties("arena_matched"), "Registration must confirm the accepted invitation")
+    if key == "do:arenaPlay":
+        assert receiver.properties(name)[0]["tour_type"] == "duel"
+    if key == "do:arenaSubmit":
+        until(page, lambda: receiver.properties("arena_settled"), "Missing saved settlement")
+        page.evaluate("Arena.refresh()")
+        page.evaluate(frames)
+        assert [p["result_band"] for p in receiver.properties("arena_settled")] == ["tie"]
+    if key.startswith("do:arena"):
+        assert "ab" * 16 not in json.dumps(receiver.events), "Raw competition identifier in telemetry"
+        assert not receiver.errors, receiver.errors
+    if key == "do:onlineFilter":
+        # Re-selecting the same filter is a tap, not another change.
+        target.tap()
+        until(page, lambda: len(receiver.properties("control_activated")) >= 2, "Missing repeat filter tap")
+        page.locator("#online-list [data-do=onlineRoom]").tap()
+        page.locator("#online-room .online-summary").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("online_status_viewed")
+              and any(p["screen_id"] == "online_round" for p in receiver.properties("screen_viewed"))
+              and any(p["screen_id"] == "online_list" for p in receiver.properties("screen_exited")),
+              "Missing match status or list-to-room transition")
+        assert [p["room_filter"] for p in receiver.properties(name)] == ["finished"]
+        assert [p["room_status"] for p in receiver.properties("online_status_viewed")] == ["finished"]
+        assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
+        assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_club_jobs(page, receiver, bindings):
+    """Trace real taps inside the iframe through the parent guest's HTTP V2 client."""
+    from capture import until
+    page.evaluate(staged("analytics/stages/duels.js").read_text(encoding="utf-8"), "jobs")
+    receiver.events.clear()
+    page.locator("[data-do=clubJobs]").first.tap()
+    frame = page.frame_locator("#club-jobs")
+    props = receiver.properties
+    seen = set()
+
+    def tap(key, control=None, *, index=0, item=None, keyboard=False):
+        action = control or "tap_" + key.split(":")[1]
+        query = selector(key)
+        if item is not None:
+            query += f'[data-i="{item}"]'
+        node = frame.locator(query + ":visible").nth(index)
+        start = len(props("club_job_action"))
+        if keyboard:
+            node.press("ArrowRight")
+        else:
+            node.tap()
+        until(page, lambda: len(props("club_job_action")) > start, "Missing iframe action " + action)
+        assert [p["job_control"] for p in props("club_job_action")[start:]] == [action], key
+        seen.add(key)
+
+    def receipt():
+        frame.locator(".receipt").wait_for()
+
+    tap("do:sound")
+    tap("do:start", item=0)
+    tap("analytics:picker-stop", "picker_add")
+    tap("analytics:picker-undo", "picker_undo")
+    for i in range(3):
+        tap("analytics:picker-stop", "picker_add", index=i)
+    tap("analytics:picker-start", "picker_start")
+    receipt()
+    tap("do:again")
+    tap("do:back")
+    tap("id:cancel")
+    assert not props("club_job_cancelled")
+    tap("do:back")
+    tap("id:accept")
+    tap("do:start", item=1)
+    for _ in range(15):
+        if frame.locator(".wg-polish").is_visible():
+            break
+        tap("analytics:wedge-assist", "wedge_assist")
+    tap("analytics:wedge-polish", "wedge_polish")
+    receipt()
+    tap("do:work")
+    tap("do:start", item=2)
+    tap("data:cf-remove", "cafe_remove")
+    for i in range(2):
+        tap("data:cf-add", "cafe_add", index=i)
+    tap("data:cf-submit", "cafe_serve")
+    tap("do:back")
+    tap("id:accept")
+
+    tap("do:golf")
+    tap("do:start", item=3)
+    tap("analytics:drive-power", "drive_power")
+    tap("analytics:drive-nudge", "drive_nudge")
+    tap("analytics:drive-aim", "drive_aim", keyboard=True)
+    for action in ["drive_hit", "drive_next", "drive_hit", "drive_review"]:
+        tap("analytics:drive-go", action)
+    receipt()
+    tap("do:golf")
+    tap("do:start", item=4)
+    tap("analytics:advice", "caddie_requested")
+    tap("id:accept")
+    tap("data:delta", "putt_line")
+    tap("data:delta", "putt_length", index=3)
+    tap("analytics:putt-hit", "putt_hit")
+    receipt()
+    tap("do:again")
+    tap("analytics:putt-hit", "putt_hit")
+    receipt()
+    tap("do:golf")
+    tap("do:start", item=5)
+    tap("data:hj-club", "hole_club")
+    tap("data:hj-aim", "hole_aim")
+    tap("data:hj-hit", "hole_shot")
+    receipt()
+
+    tap("do:fit")
+    tap("do:select")
+    tap("do:finish")
+    tap("do:buy")
+    tap("do:trial")
+    tap("do:fit")
+    tap("do:store")
+    tap("analytics:effects", "tap_effects")
+    tap("do:category", item=1)
+    tap("do:item", item=1)
+    tap("analytics:rates", "tap_rates")
+    tap("do:purchase")
+    tap("id:cancel")
+    tap("do:purchase")
+    tap("id:accept")
+    tap("do:equip")
+    tap("do:preview", item=1)
+    tap("do:skin")
+    tap("id:accept")
+    assert not props("club_job_load_failed") and not props("club_job_save_failed")
+    # A local rollback must never generate a successful upgrade.
+    tap("do:purchase")
+    page.evaluate("""() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function(key, value) {
+        if (key === saveKey) {
+          Storage.prototype.setItem = set
+          throw Error('private-club-error')
+        }
+        return set.call(this, key, value)
+      }
+    }""")
+    tap("id:accept")
+    until(page, lambda: props("club_job_save_failed"), "Missing rollback")
+    tap("do:log")
+    tap("do:exit")
+    until(page, lambda: any(p["screen_id"] == "club_jobs" for p in props("screen_exited")), "Missing exit")
+    assert all(entry["event"] == "club_job_action" and key in seen for key, entry in bindings.items()), set(bindings) - seen
+    assert [p["job_kind"] for p in props("club_job_cancelled")] == ["picker", "cafe"]
+    assert [(p["job_kind"], p["job_reward"]) for p in props("club_job_completed")] == [
+        ("picker", "paid"), ("wedge", "paid"), ("drive", "paid"), ("putt", "paid"), ("putt", "free"), ("hole", "paid")]
+    assert [p["job_kind"] for p in props("club_job_feedback")] == ["drive", "drive", "putt", "putt", "hole"]
+    assert [p["caddie_change"] for p in props("club_caddie_changed")] == ["earned", "used", "earned"]
+    assert [p["equipment_change"] for p in props("club_equipment_changed")] == [
+        "club_upgraded", "gear_bought", "gear_unequipped", "skin_bought"]
+    assert [p["action_id"] for p in props("control_activated")] == ["do:clubJobs"]
+    assert len(props("club_job_save_failed")) == len(props("season_save_failed")) == 1
+    assert "private-club-error" not in json.dumps(receiver.events)
+    # A shell without a working game must not report a rendered activity.
+    page.route("**/assets/jobs/index.html", lambda route: route.fulfill(content_type="text/html", body=""))
+    receiver.events.clear()
+    page.locator("[data-do=clubJobs]").first.tap()
+    until(page, lambda: props("club_job_load_failed"), "Missing load failure")
+    assert len(props("club_job_load_failed")) == 1 and not props("club_job_viewed")
+    page.unroute("**/assets/jobs/index.html")
+    page.evaluate("popup.close()")
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 club activities, rewards, caddie and shop", len(seen), "control IDs")
+
+
+def exercise_audio(page, receiver, key, target):
+    """Separate settings taps from actual saves and failed persistence."""
+    from capture import until
+    channel = {"do:musicVolume": "music", "do:volume": "effects", "do:sound": "master"}[key]
+    levels = ["off", "on"] if channel == "master" else ["off", "high"]
+    if channel == "master":
+        target.tap()
+    else:
+        assert target.get_attribute("data-n") == "-1"
+        target.tap()  # same level, tap only
+        page.locator(selector(key) + '[data-n="2"]').tap()
+    if channel == "music":
+        page.evaluate("""() => {
+          const save = Storage.prototype.setItem
+          Storage.prototype.setItem = function (key, value) {
+            if (key === 'golfer-maker-mix') {
+              Storage.prototype.setItem = save
+              throw Error('private-storage-error')
+            }
+            return save.call(this, key, value)
+          }
+        }""")
+        page.locator(selector(key) + '[data-n="0"]').tap()
+        until(page, lambda: receiver.properties("audio_preferences_failed"), "Missing audio save failure")
+    taps = {"music": 4, "effects": 3, "master": 2}[channel]
+    until(page, lambda: len(receiver.properties("control_activated")) >= taps
+          and len(receiver.properties("audio_preferences_changed")) >= 2, "Missing audio taps or saves")
+    assert [(p["action_id"], p["screen_id"]) for p in receiver.properties("control_activated")] == [(key, "settings")] * taps
+    assert [(p["audio_channel"], p["audio_level"]) for p in receiver.properties("audio_preferences_changed")] == [
+        (channel, level) for level in levels]
+    failures = receiver.properties("audio_preferences_failed")
+    assert len(failures) == (1 if channel == "music" else 0)
+    assert not any({"audio_level", "audio_channel"}.intersection(p) for p in failures)
+    assert "private-storage-error" not in json.dumps(receiver.events)
+    assert not receiver.errors, receiver.errors
+
+
+def exercise_shot_controls(page, receiver):
+    """Inspect adjustment payloads after gesture, cancellation and keyboard input."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    touch = page.context.new_cdp_session(page)
+
+    def gesture(selector, offset, cancel=False):
+        bounds = page.locator(selector).bounding_box()
+        x = bounds["x"] + bounds["width"] / 2
+        y = bounds["y"] + bounds["height"] / 2
+
+        def send(kind, points):
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+        send("touchStart", [{"x": x, "y": y}])
+        for delta in (offset / 2, offset):
+            send("touchMove", [{"x": x + delta, "y": y}])
+        send("touchCancel" if cancel else "touchEnd", [])
+
+    def verify(event, expected):
+        until(page, lambda: len(receiver.properties(event)) >= len(expected), event)
+        page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        actual = receiver.properties(event)
+        assert [(p["shot_stage"], p["control_type"], p["gesture_type"]) for p in actual] == expected, actual
+        assert not receiver.errors, receiver.errors
+        return actual
+
+    page.evaluate(stage, "putt")
+    page.locator("#putt-hit:enabled").wait_for()
+    receiver.events.clear()
+    gesture(".field-view", 0)
+    gesture(".field-view", 55, cancel=True)
+    gesture(".field-view", 55)
+    gesture(".field-view", -55)
+    gesture("#putt-power", 42)
+    page.locator("#putt-power").press("ArrowLeft")
+    page.locator('[data-step="0.1"]').tap()
+    drag = ("putt", "aim", "drag")
+    cancelled, = verify("shot_setup_cancelled", [drag])
+    assert "adjustment_reversed" not in cancelled
+    changes = verify("shot_setup_changed", [drag, drag, ("putt", "power", "slider"),
+                                             ("putt", "power", "keyboard"), ("putt", "power", "button")])
+    assert [p.get("adjustment_reversed") for p in changes] == [None, True, None, True, True], changes
+    assert not receiver.properties("shot_played")
+    page.evaluate(stage, "shot")
+    page.locator("#shot-hit:enabled").wait_for()
+    receiver.events.clear()
+    page.locator("#shot-left").tap()
+    page.locator("#shot-right").tap()
+    verify("shot_setup_changed", [("approach", "aim", "button")] * 2)
+    until(page, lambda: len(receiver.properties("control_activated")) == 2, "Missing aim taps")
+    assert [p["action_id"] for p in receiver.properties("control_activated")] == ["data:aim"] * 2
+    page.evaluate(stage, "tourTee")
+    receiver.events.clear()
+    gesture("#tp-forecast", 60)
+    page.locator('[data-do="tourAim"][data-n="-2"]').tap()
+    changes = verify("tour_setup_changed", [("tour_approach", "aim", "drag"),
+                                            ("tour_approach", "aim", "button")])
+    assert [p.get("adjustment_reversed") for p in changes] == [None, True], changes
+    assert not receiver.properties("tour_shot_played")
+    page.evaluate(stage, "tourRead")
+    receiver.events.clear()
+    gesture("#tp-read", 60)
+    gesture("#tp-ruler", 35, cancel=True)
+    page.locator("#tp-ruler").press("ArrowRight")
+    verify("shot_setup_cancelled", [("tour_putt", "power", "slider")])
+    verify("tour_setup_changed", [("tour_putt", "aim", "drag"), ("tour_putt", "power", "keyboard")])
+    assert not receiver.properties("tour_putt_played") and not receiver.properties("shot_setup_changed")
+    touch.detach()
+    print("Verified HTTP V2 · taps, drag release, sliders, reversals, keyboard and cancellation")
+
+
+def exercise_tour(page, receiver):
+    """Verify saved gameplay, duplicate taps, card reads and failures on HTTP V2."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    # In addition to the trusted taps above, run a whole seeded round with
+    # the same adapter. Repeating an action after a save must have no effect.
+    receiver.events.clear()
+    page.evaluate(stage, "tourInvite")
+    result = page.evaluate("""() => {
+      const a = TourView.actions, p = TourPlay.actions
+      a.tourAccept()
+      a.tourStart()
+      a.tourStart()
+      for (let i = 0; i < 18; i++) {
+        if (i % 2 && document.querySelector('[data-do=tourRoute]')) p.tourRoute(1)
+        p.tourStrike()
+        p.tourStrike()
+        const direct = i % 2 && TourView.current().holes[i].green.distance > 0
+        if (direct) p.tourRead()
+        p.tourPutt(direct)
+        p.tourPutt(direct)
+        if (i === 8) {
+          a.tourHub()
+          if (!$('tour-hub')) throw Error('Missing tour lobby')
+          a.tourResume(0)
+        }
+        p.tourNext()
+      }
+      return $('tour-board').dataset.result
+    }""")
+    props = receiver.properties
+    until(page, lambda: props("tour_comparison_viewed") and len(props("tour_hole_completed")) >= 18,
+          "Missing persisted tour outcomes")
+    for name in ["tour_setup_viewed", "tour_round_started", "tour_round_completed"]:
+        assert [p["tour_type"] for p in props(name)] == ["friendly"], (name, props(name))
+    for name in ["tour_invite_viewed", "tour_invite_accepted", "tour_result_viewed"]:
+        assert len(props(name)) == 1, name
+    assert [p["result_band"] for p in props("tour_comparison_viewed")] == [result]
+    for name in ["tour_shot_played", "tour_hole_completed"]:
+        assert sorted(p["half"] for p in props(name)) == ["back"] * 9 + ["front"] * 9
+        assert sorted(p["hole_index"] for p in props(name)) == list(range(1, 19))
+    for name in ["tour_round_exited", "tour_round_resumed"]:
+        assert [(p["half"], p["hole_index"]) for p in props(name)] == [("back", 10)]
+    for p in props("tour_shot_played"):
+        expected = "none" if p["par"] == 3 else "safe" if p["hole_index"] % 2 else "attack"
+        assert p["shot_route"] == expected
+    assert sum(p["par"] for p in props("tour_shot_played")) == 72
+    assert {p["putt_mode"] for p in props("tour_putt_played")} == {"direct", "auto"}
+    assert not props("tour_save_failed") and not props("tour_load_failed")
+
+    # Change storage from under a draft, then try malformed data and a
+    # card for a previous day without any matching round on this device.
+    receiver.events.clear()
+    page.evaluate(stage, "tourSetup")
+    page.evaluate("""() => {
+      const key = TourBook.storageKey()
+      localStorage.setItem(key, '[]')
+      TourView.actions.tourStart()
+      localStorage.setItem(key, 'unreadable')
+      TourView.actions.tourHub()
+      TourView.fromLink('#tour=invalid')
+    }""")
+    page.evaluate(stage, "tourExpired")
+    for name in ["tour_save_failed", "tour_load_failed", "tour_invite_rejected", "tour_entry_blocked"]:
+        until(page, lambda: props(name), name)
+        assert len(props(name)) == 1
+    assert not props("tour_round_started") and not props("tour_invite_accepted")
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 tour · 18 holes, par 72, comparison and storage/link failures")
+
+
 def main():
     reviewed = json.loads((ROOT / "analytics/components.json").read_text(encoding="utf-8"))["reviewed"]
     bindings = [(key, entry) for controls in reviewed.values()
@@ -85,8 +534,12 @@ def main():
         try:
             if service == "baro-align":
                 exercise(browser, "data:start", {"event": "workout_completed"}, check_start=True)
+            captures = [(key, entry) for key, entry in bindings if "screen" in entry]
+            if captures:
+                capture_bindings(browser, captures)
             for key, entry in bindings:
-                exercise(browser, key, entry)
+                if "screen" not in entry:
+                    exercise(browser, key, entry)
         finally:
             browser.close()
 

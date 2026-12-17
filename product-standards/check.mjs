@@ -14,6 +14,50 @@ const eventPattern = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/
 const sensitive = /(?:^|_)(?:uid|email|phone|password|address|token|secret|url|href|referrer|nickname|name|text|query(?!_type$)|cookie|ip|camera|image|audio|pose|health|latitude|longitude|coordinates|birthdate|age|gender|body|raw)(?:_|$)/
 const narrative = x => typeof x === 'string' && x.trim().length >= 4
 
+// Review the exact source expressions as well as the HTTP event contract.
+// A second argument at any other delivery site must fail the check.
+const payloads = {
+  'vendor/amplitude/client.js': { control_activated: 'control' },
+  'assets/portfolio.js': {
+    club_job_viewed: '{ job_area: area }',
+    club_job_action: '{ job_control: action }',
+    club_job_feedback: "{ job_kind: action.split('_')[0] }",
+    club_job_started: '{ job_kind: kind }',
+    club_job_cancelled: '{ job_kind: kind }',
+    club_job_completed: '{ job_kind: kind, job_reward: round[2] }',
+    club_caddie_changed: '{ caddie_change: action.slice(7) }',
+    club_equipment_changed: '{ equipment_change: change }',
+  },
+  'app.js': {
+    shot_setup_changed: 'setup', tour_setup_changed: 'setup',
+    shot_setup_cancelled: 'shotControl(control, method, tour)',
+    match_hole_played: 'match', match_result_viewed: 'result',
+    audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
+  },
+  'assets/online-view.js': {
+    online_filter_selected: '{ room_filter: filter }',
+    online_status_viewed: '{ room_status: status }',
+  },
+  'assets/arena.js': {
+    arena_settled: '{ result_band: band }',
+  },
+  'assets/tour-play.js': {
+    tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
+    tour_putt_played: '{ ...progress(), putt_mode: mode }',
+    tour_hole_completed: 'progress()',
+  },
+  'assets/tour-view.js': {
+    tour_setup_viewed: '{ tour_type: kind(draft) }',
+    tour_round_started: '{ tour_type: kind(draft) }',
+    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other, arena: active.arena }) }',
+    tour_round_resumed: 'progress()',
+    tour_round_exited: 'progress()',
+    tour_comparison_viewed: '{ result_band: band }',
+  },
+}
+
+const needsPayload = new Set(Object.values(payloads).flatMap(calls => Object.keys(calls)))
+
 // Source counts are for detecting changes, never estimates of users or interactions.
 export function inventory(files) {
   const controls = {}, calls = new Map(), problems = []
@@ -22,12 +66,16 @@ export function inventory(files) {
     const counts = {}
     for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
     if (Object.keys(counts).length) controls[file] = counts
-    // The only optional argument is a control ID, filtered by the product's literal set.
-    const delivery = file === 'vendor/amplitude/client.js'
-      ? source.replace("usage.record('control_activated', control)", "usage.record('control_activated')")
-      : source
+    let delivery = source
+    const reviewed = new Set()
+    for (const [event, expression] of Object.entries(payloads[file] || {})) {
+      const call = `usage.record('${event}', ${expression})`
+      if (delivery.includes(call)) reviewed.add(event)
+      delivery = delivery.replace(call, `usage.record('${event}')`)
+    }
     for (const hit of delivery.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
-      if (!hit[1]) problems.push(file + ': use a literal event name and a reviewed payload')
+      if (!hit[1] || (needsPayload.has(hit[1]) && !reviewed.has(hit[1])))
+        problems.push(file + ': use a literal event name and a reviewed payload')
       else calls.set(hit[1], (calls.get(hit[1]) || 0) + 1)
     }
     if (/\b(?:amplitude|analytics)\s*\.\s*(?:track|identify|logEvent|setUserId)\s*\(/.test(source))
@@ -42,8 +90,58 @@ export function validate({events, properties, components, actual, baseline, chan
   const {service, project} = events
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
+  const contracts = service === 'golfer-maker' ? {
+    club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
+    club_job_started: ['job_kind'], club_job_cancelled: ['job_kind'], club_job_completed: ['job_kind', 'job_reward'],
+    club_caddie_changed: ['caddie_change'], club_equipment_changed: ['equipment_change'],
+    shot_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
+    tour_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
+    shot_setup_cancelled: ['shot_stage', 'control_type', 'gesture_type'],
+    audio_preferences_changed: ['audio_channel', 'audio_level'],
+    online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
+    arena_settled: ['result_band'],
+    match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
+    match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
+    tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
+    tour_round_resumed: ['half', 'hole_index'], tour_round_exited: ['half', 'hole_index'], tour_hole_completed: ['half', 'hole_index'],
+    tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
+  } : {}
+  const allowed = {
+    job_area: ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item'],
+    job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'],
+    job_reward: ['paid', 'free'],
+    job_control: [
+      'tap_work', 'tap_golf', 'tap_fit', 'tap_store', 'tap_log', 'tap_start', 'tap_again', 'tap_back',
+      'tap_exit', 'tap_accept', 'tap_cancel', 'tap_sound', 'tap_effects', 'tap_rates', 'tap_select',
+      'tap_finish', 'tap_trial', 'tap_buy', 'tap_category', 'tap_item', 'tap_preview', 'tap_equip',
+      'tap_purchase', 'tap_skin', 'caddie_requested',
+      'picker_add', 'picker_remove', 'picker_swap', 'picker_undo', 'picker_start',
+      'wedge_swipe', 'wedge_tap', 'wedge_assist', 'wedge_polish',
+      'cafe_add', 'cafe_remove', 'cafe_retry', 'cafe_serve',
+      'drive_power', 'drive_nudge', 'drive_aim', 'drive_next', 'drive_review', 'drive_hit',
+      'putt_line', 'putt_length', 'putt_hit', 'hole_aim', 'hole_club', 'hole_shot',
+    ],
+    caddie_change: ['earned', 'used'],
+    equipment_change: ['club_upgraded', 'gear_bought', 'gear_upgraded', 'gear_equipped', 'gear_unequipped',
+      'skin_bought', 'skin_applied'],
+    shot_stage: ['approach', 'putt', 'tour_approach', 'tour_putt'],
+    control_type: ['aim', 'power', 'club', 'shape', 'reset'],
+    gesture_type: ['button', 'drag', 'slider', 'keyboard'],
+    adjustment_reversed: [false, true],
+    audio_channel: ['master', 'music', 'effects'], audio_level: ['off', 'on', 'low', 'medium', 'high'],
+    room_filter: ['all', 'playing', 'waiting', 'finished'],
+    room_status: ['playing', 'waiting', 'finished', 'syncing', 'inviting'],
+    mode: ['link', 'online'], strategy: ['safe', 'bold'],
+    use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
+    match_format: ['stroke', 'tactical', 'standard', 'handicap'],
+    tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
+    hole_index: Array.from({ length: 18 }, (_, i) => i + 1), shot_route: ['safe', 'attack', 'none'],
+  }
+  const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))
+  const common = ['action_id','display_mode','entry_type','identity_scope','schema_version','screen_id','service','visitor_type']
   check(defined.service === service && defined.schema_version === 1 &&
-    Object.keys(defined).sort().join() === 'action_id,display_mode,entry_type,identity_scope,schema_version,screen_id,service,visitor_type' &&
+    Object.keys(defined).sort().join() === [...common, ...options].sort().join() &&
+    [...options].every(key => JSON.stringify(defined[key]) === JSON.stringify(allowed[key])) &&
     JSON.stringify(defined.entry_type) === '["sms_link","unmarked"]' &&
     JSON.stringify(defined.identity_scope) === '["guest_app","guest_linked","member_app","member_linked"]' &&
     JSON.stringify(defined.visitor_type) === '["guest","member"]' &&
@@ -61,6 +159,8 @@ export function validate({events, properties, components, actual, baseline, chan
     check(eventPattern.test(name) && !names.has(name), 'Invalid or duplicate event: ' + name)
     names.add(name)
     check(narrative(item.trigger) && narrative(item.guard) && ['defined','planned'].includes(status), 'Missing event contract: ' + name)
+    const expected = contracts[name] || []
+    check(JSON.stringify(item.properties ?? []) === JSON.stringify(expected), 'Unreviewed event properties on ' + name)
     check(new Set(props).size === props.length && props.every(p => propSet.has(p)), 'Unknown or duplicate property on ' + name)
     if (status === 'defined') {
       active.add(name)

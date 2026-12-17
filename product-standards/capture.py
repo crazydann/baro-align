@@ -23,7 +23,7 @@ KEY_DIGEST = {
 }[SERVICE]
 PEER_PROJECT = re.search(r"\b" + PEER + r": '(US:[a-f0-9]{32})'", (ROOT / "vendor/amplitude/client.js").read_text())[1]
 MEMBER = "demoSharedMember01"
-PSEUDONYM = sha256(f"app:v3:{SERVICE}:{MEMBER}".encode()).hexdigest()
+EMAIL = "verified+profile@example.test"
 REPLAY_ID = "[Amplitude] Session Replay ID"
 ENDPOINT = "https://api2.amplitude.com/2/httpapi"
 CONFIG = "https://sr-client-cfg.amplitude.com/config/"
@@ -37,7 +37,8 @@ PROBE = """
   const create = mod.create
   mod[golf ? 'start' : 'create'] = () => {
     const config = golf ? mod.config : window.BaroConfig.amplitude
-    const client = create(config, () => window.__member, window)
+    const client = create(config, () => window.__member, window, undefined,
+      uid => uid === window.__member ? 'verified+profile@example.test' : null)
     let receipt = null
     const api = {
       async readConsent() { return receipt },
@@ -184,6 +185,9 @@ class Receiver:
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
         assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME)), \
             "Sensitive fixture data or source UID in request"
+        # The only reviewed occurrence is the top-level member HTTP V2 user_id.
+        expected = 1 if request.url == ENDPOINT and not self.guest else 0
+        assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
         result = {}
         if url.hostname == "cdn.amplitude.com":
             # All pilot purposes start together. Keep external SDK scripts inert
@@ -220,7 +224,7 @@ class Receiver:
                 if self.guest:
                     assert "user_id" not in event, "Guest linked to an account"
                 else:
-                    assert event["user_id"] == PSEUDONYM
+                    assert event["user_id"] == EMAIL
                 assert event["event_properties"]["service"] == SERVICE
                 assert event["event_properties"]["identity_scope"] == self.scope
                 assert event["session_id"] > 0 and event["device_id"]
@@ -410,6 +414,7 @@ def exercise(browser):
     ui = ConsentForm(page)
     ui.check_unselected()
     assert page.evaluate("__client.choice().pending && __client.choice().paired && !__client.choice().guest")
+    assert "이메일" in ui.dialog.inner_text() and "사용자 ID" in ui.dialog.inner_text()
     ui.decline()
     assert page.evaluate("__client.choice().pending && !__client.consent()")
     ui.back()
@@ -470,6 +475,7 @@ def exercise(browser):
             assert props[REPLAY_ID] in links
             assert props[REPLAY_ID] == f'{event["device_id"]}/{event["session_id"]}'
     assert len({e["insert_id"] for e in receiver.events}) == len(receiver.events)
+    assert page.evaluate("email => !JSON.stringify([localStorage, sessionStorage]).includes(email)", EMAIL)
 
     close_panel()
     assert page.evaluate("__client.choice().save({golf: 0, baro: 0, link: false})")
@@ -498,6 +504,32 @@ def exercise(browser):
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified consent, isolated HTTP V2, screen transitions, taps, masked replay, private URL and logout")
+
+
+def competition_replay(page, receiver):
+    """Inspect real UI mutations. Inject only the transport and synthetic match data."""
+    stage = (ROOT / "analytics/stages/duels.js").read_text(encoding="utf-8")
+    page.route("**/assets/arena-api.js", lambda route: route.fulfill(path=ROOT / "analytics/stages/arena-api.js"))
+    page.locator('.induction-tools [data-do="close"]').tap()
+    for scenario, protected in [
+        ("stats", "#player-stats .ps-condition strong"),
+        ("social", ".rival-compare td b"),
+        ("arena:lobby", ".ar-balance"),
+        ("arena:invited", "#arena-detail .ar-cover small"),
+        ("arena:setup", "#arena-setup .ar-cover h3 span"),
+        ("arena:ranks", ".ar-board td"),
+    ]:
+        page.evaluate(stage, scenario)
+        if scenario == "social":
+            page.locator("[data-do=socialPlayer]").tap()
+        # The receiver rejects the marker anywhere in an HTTP or Replay payload.
+        page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
+        page.wait_for_timeout(100)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위"}
+    until(page, lambda: public <= {s.strip() for s in receiver.additions if isinstance(s, str)},
+          "Missing public labels in arena replay")
+    print(SERVICE, "verified personal stats, rival and arena masking with readable controls")
 
 
 def guest_entry(browser, query=""):
@@ -611,6 +643,8 @@ def guest_entry(browser, query=""):
     else:
         expected.update({"나가기", "일시정지"})
     assert expected <= receiver.additions, "Replay lost public controls added after navigation"
+    if GOLF and sms:
+        competition_replay(page, receiver)
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")

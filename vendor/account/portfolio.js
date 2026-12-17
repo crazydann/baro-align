@@ -3,7 +3,7 @@
 (function (root) {
   const client = typeof module === 'undefined' ? root.ProductUsage : require('../amplitude/client.js')
   const product = {
-    version: '8.21',
+    version: '8.22',
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
     events: new Set(`service_opened replay_started session_started
@@ -52,8 +52,8 @@
         .map(n => 'data:' + n.slice(5)).find(k => product.actions.has(k))
     },
   }
-  function create(config, currentMember, env = root, guestReady) {
-    return client.create(product, config, currentMember, env, guestReady)
+  function create(config, currentMember, env = root, guestReady, verifiedEmail) {
+    return client.create(product, config, currentMember, env, guestReady, verifiedEmail)
   }
   const api = { create, userId: client.userId }
   if (root) root.BaroPortfolio = api

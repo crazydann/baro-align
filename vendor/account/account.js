@@ -45,8 +45,11 @@ window.BaroAccount = (() => {
       (matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(navigator.userAgent));
     const active = () => !!panel?.isConnected;
     const account = () => user?.verified && api?.current()?.uid === user.uid ? user.uid : null;
+    function verifiedEmail(uid) {
+      return member && uid && user?.uid === uid ? api?.verifiedEmail(uid) : null;
+    }
     const usage = BaroPortfolio.create(config.amplitude, () => member ? account() : null, window,
-      () => !user && !localStorage.getItem(HINT));
+      () => !user && !localStorage.getItem(HINT), verifiedEmail);
     usage.bindConsentCloud(() => api);
     const consent = window.ConsentCenter;
     const legal = () => '<div class="account-legal">' + consent.links() +

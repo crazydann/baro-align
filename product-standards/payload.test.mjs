@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
@@ -11,7 +10,7 @@ assert.ok(['golfer-maker', 'baro-align'].includes(service))
 const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
 const uid = 'demoSharedMember01'
-const userId = createHash('sha256').update('app:v3:' + service + ':' + uid).digest('hex')
+const userId = 'verified+member@example.test'
 const projectKey = 'test-only-' + service
 
 // Exercise both apps' real senders against the registry, never against a live project.
@@ -35,7 +34,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       },
       fetch: async (url, request) => { calls.push({ url, request }); return { ok: true } },
     }
-    const client = portfolio.create({ projectKey, region }, () => uid, env)
+    const client = portfolio.create({ projectKey, region }, () => uid, env, undefined,
+      id => id === uid ? userId : null)
     const screen_id = golf ? 'creator' : 'home'
     const action_id = golf ? 'do:induction' : 'id:settingsLink'
     env.document = {
@@ -54,12 +54,17 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     assert.equal(await client.record('first_login_home_viewed'), false)
     const ids = new Set()
     for (const name of defined) {
-      // Each reviewed match event may publish only its own approved subset.
+      // Each reviewed event may publish only its own approved subset.
+      const audio = { audio_channel: 'music', audio_level: 'low' }
       const match = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'standard' }
       const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
       const tour = { tour_type: 'daily', putt_mode: 'direct', par: 4, half: 'back', hole_index: 13, shot_route: 'attack' }
-      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
-        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
+      const room = { room_filter: 'finished', room_status: 'inviting' }
+      const setup = { control_type: 'aim', gesture_type: 'drag',
+        shot_stage: name === 'tour_setup_changed' ? 'tour_approach' : 'putt' }
+      const privateData = { ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
+        opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
@@ -72,6 +77,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.equal(request.credentials, 'omit')
       assert.equal(request.referrerPolicy, 'no-referrer')
       assert.doesNotMatch(JSON.stringify(request), /demoSharedMember01|private-|private@|github\.io/)
+      assert.ok(!JSON.stringify({ ...request, body: undefined }).includes(userId), 'No email in request metadata')
       const body = JSON.parse(request.body)
       const { time, insert_id, session_id, device_id } = body.events[0]
       assert.match(device_id, /^[a-f0-9-]{36}$/)
@@ -84,6 +90,11 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
         event_type: name, user_id: userId, time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
+          ...(golf && name === 'audio_preferences_changed' && audio),
+          ...(golf && ['shot_setup_changed', 'tour_setup_changed'].includes(name) && { ...setup, adjustment_reversed: true }),
+          ...(golf && name === 'shot_setup_cancelled' && setup),
+          ...(golf && name === 'online_filter_selected' && { room_filter: room.room_filter }),
+          ...(golf && name === 'online_status_viewed' && { room_status: room.room_status }),
           ...(golf && name === 'match_hole_played' && match),
           ...(golf && name === 'match_result_viewed' && result),
           ...(golf && ['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].includes(name) &&
@@ -92,7 +103,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
             { half: tour.half, hole_index: tour.hole_index }),
           ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
-          ...(golf && name === 'tour_comparison_viewed' && { result_band: result.result_band }),
+          ...(golf && ['tour_comparison_viewed', 'arena_settled'].includes(name) && { result_band: result.result_band }),
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })
@@ -100,11 +111,13 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     for (const { name, status } of events) {
       if (status !== 'defined') assert.equal(await client.record(name), false, name)
     }
+    assert.ok(!JSON.stringify([...values]).includes(userId), 'No email in the active analytics grant')
     assert.equal(await client.record('unknown_event'), false)
     assert.equal(client.setConsent(false), true)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(ids.size, defined.length - restricted.size)
     assert.equal(calls.length, defined.length - restricted.size)
+    assert.ok(!JSON.stringify([...values]).includes(userId), 'No analytics storage of email')
     assert.equal(network.mock.callCount(), 0)
   })
 }
