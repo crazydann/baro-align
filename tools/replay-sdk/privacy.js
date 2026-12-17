@@ -1,17 +1,35 @@
-// rrweb masks text, but URL changes, attributes, inline styles and other plugins
-// can also contain private data. Only allow the layout and pointer streams.
+// Readable controls on public screens. Free-form input, credentials and
+// personal records stay private independently of the project masking level.
 export const privacyConfig = {
-  defaultMaskLevel: 'conservative',
-  maskSelector: ['*'],
-  maskAttributes: ['title', 'value', 'alt', 'aria-label', 'placeholder', 'name', 'data-field', 'data-match'],
+  defaultMaskLevel: 'light',
+  maskSelector: [
+    'input[type="password"]', 'input[type="hidden"]', 'input[type="email"]', 'input[type="tel"]',
+    'input[autocomplete^="cc-"]', 'input[autocomplete*="cc-" i]',
+    'input[autocomplete~="one-time-code" i]', 'input[autocomplete~="current-password" i]',
+    'input[autocomplete~="new-password" i]', 'input[autocomplete~="username" i]',
+    'input[autocomplete~="email" i]', 'input[autocomplete~="tel" i]',
+    'input[name*="code" i]', 'input[id*="code" i]', 'input[name*="token" i]', 'input[id*="token" i]',
+    'input[name*="otp" i]', 'input[id*="otp" i]', 'input[name*="password" i]', 'input[id*="password" i]',
+    'input[type="time"]', 'input[type="file"]', 'textarea', '[contenteditable]',
+    '#birthYear', '#planTime', '#exerciseQuery',
+  ],
   blockSelector: [
-    '.amp-private', '[data-private]', '[contenteditable]', 'input', 'textarea', 'select', 'form', 'iframe',
-    'canvas', 'video', 'audio', 'svg', 'object', 'embed', 'script', 'style', '[role=status]',
-    '#membership', '#member-intro', '#social', '#friendly', '#creator', '#toast',
-    '#accountPanel', '#settingsPanel', '#sheet', '#play', '#live', '#warn',
-    '#view[data-r=stats]', '#view > .growth-title ~ *', '.home-records', '.workout-prefs',
-    '.strip', '.cam', '.rec > .rh', '.caddie-note', '.cgrow', '.bm', '.check-growth',
-    '.lvrow', '[data-interrupted]', '.xtra',
+    '.amp-private', '[data-private]', '#accountPanel', '#baroForm', '#accountDetail', '#accountOpen',
+    'iframe', 'canvas', 'video', 'audio', 'object', 'embed', 'script', 'style', 'head title',
+    // Only the known workout toolbar and playback buttons are public.
+    // New panels, camera, timer, cues, ratings and all results stay blocked.
+    '#play:not(.play)', '#play > :not(.in)', '#play > .res',
+    '#play > .in > :not(.pbar, #pMain)', '#play .pbar > :not(#quit, #voiceBtn)',
+    '#play #pMain > :not(.fold)', '#play .fold > :not(.ctrl)',
+    '#play .ctrl > :not(#pause, #skip, #next)',
+    '.cam', '.cgrow', '.check-msg', '#live', '#warn', '#voxSel', '#voxD', '#bkD',
+    '[data-gender]', '.days', '[data-pmin]', '[data-plead]', '.q .opts', '.tipn',
+    '#view[data-r=stats]', '#view > .growth-title ~ *', '.home-records', '.check-growth',
+    '.strip', '.rec > .rh', '.caddie-note', '.bm', '.lvrow', '[data-interrupted]', '.xtra',
+    '.steplist', '.why', '.rtitle', '.lrp', '.reps', '.quick-plan b', '.week-plan span', '.next.hot',
+    '.gcard.me', '.gcw', '.gdays', '.gwk', '.gcbar > div', '.gvs', '.grank', '.gcres .gnote',
+    '[data-g="gender"]', '[data-g="pick"]', '[data-g="resume"] + .gnote',
+    '.gnums', '.grow', '.gsc', '.gfive button > span:last-child', '.caddie', '[data-g="caddie"]',
   ],
 }
 
@@ -33,45 +51,84 @@ export function layouts() {
   return { css, selectors }
 }
 
-function attributes(attrs, layout, tag) {
+function attributes(attrs, layout, tag, control) {
   const safe = {}
   if (tag === 'link' && layout.css.has(attrs.href)) return { _cssText: layout.css.get(attrs.href) }
   if (typeof attrs.class === 'string') {
     safe.class = attrs.class.split(/\s+/).filter(c => layout.selectors.has('.' + c)).join(' ')
   } else if (attrs.class === null) safe.class = null
   if (layout.selectors.has('#' + attrs.id)) safe.id = attrs.id
-  for (const key of ['hidden', 'open', 'disabled', 'inert']) {
+  for (const key of ['hidden', 'open', 'disabled', 'inert', 'checked', 'selected']) {
     if (Object.hasOwn(attrs, key)) safe[key] = attrs[key] === null ? null : ''
   }
+  for (const key of ['aria-checked', 'aria-busy', 'aria-expanded', 'aria-selected', 'aria-pressed']) {
+    if (['true', 'false', 'mixed', null].includes(attrs[key])) safe[key] = attrs[key]
+  }
+  if (['date', 'step', 'page', null].includes(attrs['aria-current'])) safe['aria-current'] = attrs['aria-current']
+  // rrweb needs the mode as well as [open] to restore the top layer.
+  if (['modal', 'non-modal'].includes(attrs.rr_open_mode)) safe.rr_open_mode = attrs.rr_open_mode
   for (const key of ['rr_width', 'rr_height']) {
     if (/^\d+(?:\.\d+)?px$/.test(attrs[key])) safe[key] = attrs[key]
+  }
+  if (control) {
+    if (tag === 'input') safe.type = control
+    if (control === 'range') {
+      for (const key of ['value', 'min', 'max', 'step']) {
+        if (numeric(attrs[key])) safe[key] = attrs[key]
+      }
+    }
   }
   return safe
 }
 
-const masked = text => typeof text === 'string' ? text.replace(/[^\s]/g, '*') : ''
+const numeric = value => typeof value === 'string' && /^-?\d{1,6}(?:\.\d{1,5})?$/.test(value)
+// rrweb has already applied the mask and block selectors. Also redact
+// addresses, contact details and long opaque values in otherwise public text.
+const privateText = /(?:Bearer\s+|https?:\/\/|www\.|[?#][\w-]+=|\b(?:token|code|otp|uid|id|password)\s*[:=]\s*)\S+|[^\s@]+@[^\s@]+|(?:\+?\d[-. ()]*){9,}|[A-Za-z0-9_-]{24,}/gi
+const publicText = text => typeof text === 'string' ? text.replace(privateText, '***') : ''
+
 function node(n, layout) {
-  if (n.attributes) n.attributes = attributes(n.attributes, layout, n.tagName)
-  if ('textContent' in n) n.textContent = masked(n.textContent)
+  if (n.attributes) {
+    const type = n.attributes.type
+    layout.controls.delete(n.id)
+    if (n.tagName === 'input' && Number.isInteger(n.id) && !n.attributes.autocomplete &&
+        ['range', 'checkbox', 'radio'].includes(type)) {
+      layout.controls.set(n.id, type)
+    }
+    n.attributes = attributes(n.attributes, layout, n.tagName, layout.controls.get(n.id))
+  }
+  if ('textContent' in n) n.textContent = n.type === 3 ? publicText(n.textContent) : ''
   for (const child of n.childNodes || []) node(child, layout)
 }
 
-// Format pinned to the rrweb event types in the lockfile. Unrecognised streams,
-// including URL tracking, console/network plugins and input events, never leave.
+// Format pinned to the rrweb event types in the lockfile. Keep only numeric
+// slider values and on/off state across batches. Never retain raw input.
 export function cleanPacket(body, layout) {
   const { version, events } = JSON.parse(body)
   if (![1, 2].includes(version)) throw Error('replay protocol')
   const cleaned = []
+  const controls = layout.controls ??= new Map()
   for (const raw of events) {
     const { type, timestamp, data } = JSON.parse(raw)
     if (type === 4) {
       data.href = 'about:blank'
     } else if (type === 2) {
+      controls.clear()
       node(data.node, layout)
     } else if (type === 3 && data.source === 0) {
+      for (const remove of data.removes || []) controls.delete(remove.id)
       for (const add of data.adds) node(add.node, layout)
-      for (const attr of data.attributes) attr.attributes = attributes(attr.attributes, layout)
-      for (const text of data.texts) text.value = masked(text.value)
+      for (const attr of data.attributes) {
+        if (['type', 'name', 'autocomplete'].some(key => key in attr.attributes)) controls.delete(attr.id)
+        attr.attributes = attributes(attr.attributes, layout, undefined, controls.get(attr.id))
+      }
+      for (const text of data.texts) text.value = publicText(text.value)
+    } else if (type === 3 && data.source === 5) {
+      const control = controls.get(data.id)
+      if (!control || (control === 'range' && !numeric(data.text))) continue
+      const input = { source: 5, id: data.id, text: control === 'range' ? data.text : '', isChecked: !!data.isChecked }
+      cleaned.push(JSON.stringify({ type, timestamp, data: input }))
+      continue
     } else if (type !== 0 && type !== 1 &&
                !(type === 3 && [1, 2, 3, 4, 6, 12].includes(data.source))) continue
     cleaned.push(JSON.stringify({ type, timestamp, data }))
@@ -79,15 +136,23 @@ export function cleanPacket(body, layout) {
   return cleaned.length ? JSON.stringify({ version, events: cleaned }) : null
 }
 
-// Respect remote sampling, minimum duration, targeting and stricter blocks.
-// Remote logging, unmasking, network bodies and separate heatmaps have no grant.
+// Retain stricter project controls. The SDK merges local and remote selectors
+// by exact key, so a remote mask must never replace a local block.
 export function configResponse(response) {
   const config = response?.configs?.sessionReplay
   if (!config || typeof config !== 'object') return null
-  const { sr_sampling_config, sr_targeting_config, sr_privacy_config } = config
-  const blockSelector = sr_privacy_config?.blockSelector
+  const { sr_sampling_config, sr_targeting_config, sr_privacy_config: remote } = config
+  const strings = value => [value].flat().filter(v => typeof v === 'string' && v)
+  const defaultMaskLevel = ['medium', 'conservative'].includes(remote?.defaultMaskLevel)
+    ? remote.defaultMaskLevel : privacyConfig.defaultMaskLevel
+  const blockSelector = strings(remote?.blockSelector)
+  const blocked = new Set([...privacyConfig.blockSelector, ...blockSelector])
   return { configs: { sessionReplay: {
     sr_sampling_config, sr_targeting_config,
-    sr_privacy_config: { defaultMaskLevel: 'conservative', blockSelector: blockSelector || [] },
+    sr_privacy_config: {
+      defaultMaskLevel, blockSelector,
+      maskSelector: strings(remote?.maskSelector).filter(selector => !blocked.has(selector)),
+      maskAttributes: strings(remote?.maskAttributes),
+    },
   } } }
 }

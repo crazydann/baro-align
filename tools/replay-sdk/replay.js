@@ -41,6 +41,11 @@ async function start({ projectKey, deviceId, sessionId, allowed }) {
   if (!live()) return false
   const run = current = { controller, live, sdk, startKey, configKey }
   const layout = layouts()
+  // Never expose recognition feedback through CSS classes on the outer
+  // toolbar containers, even when only the camera status changes.
+  for (const key of layout.selectors) {
+    if (/^\.(?:rec-|(?:oncam|lcam|cm|hl)$)/.test(key)) layout.selectors.delete(key)
+  }
 
   async function handleFetchConfig({ url, headers, signal: timeout }) {
     const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
