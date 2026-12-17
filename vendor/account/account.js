@@ -437,7 +437,7 @@ window.BaroAccount = (() => {
       });
       try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, homeShown, clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
   }
   return { create };

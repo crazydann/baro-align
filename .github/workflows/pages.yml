@@ -76,6 +76,8 @@ jobs:
       - run: node tests/voice.test.js
       - run: node tests/portfolio.test.js
       - run: node tests/records.test.js
+      - run: node tests/delivery.test.js
+      - run: node tests/resume-trial.test.js
       - run: node tests/platform.test.js
 
   # 배포 전 브라우저 확인: 배포할 파일 그대로를 러너에 깔린 크롬으로 열어 본다(첫 화면 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기).
@@ -98,6 +100,8 @@ jobs:
         working-directory: tests/e2e
       - run: node tests/e2e/smoke.js
       - run: node tests/e2e/usage.js
+      - run: node tests/e2e/weekly.js
+      - run: node tests/e2e/upgrade.js
 
   accounts:
     runs-on: ubuntu-24.04
@@ -159,6 +163,8 @@ jobs:
         run: node tests/e2e/node_modules/playwright-core/cli.js install --with-deps webkit
       - name: Check Google popup recovery in WebKit
         run: BARO_WEBKIT=1 node tests/e2e/google.js
+      - name: Check the weekly recap in mobile WebKit
+        run: BARO_WEBKIT=1 node tests/e2e/weekly.js
 
   build:
     needs: [test, smoke, accounts, webkit, analytics]
@@ -169,7 +175,7 @@ jobs:
       - name: Collect site files
         run: |
           mkdir _site
-          cp -r index.html style.css golf.css data.js session.js coach.js pose-art.js golf-art.js golf.js app.js sw.js manifest.webmanifest icons vendor models _site/
+          cp -r index.html style.css golf.css data.js session.js coach.js pose-art.js golf-art.js golf.js resume-trial.js app.js sw.js manifest.webmanifest icons vendor models _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

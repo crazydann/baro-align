@@ -5,6 +5,8 @@ import test from 'node:test'
 
 const require = createRequire(import.meta.url)
 const { service, events } = require('../analytics/events.json')
+const { protocol: { app_version } } = require('../analytics/properties.json')
+assert.match(app_version, /^\d+(?:\.\d+)+$/)
 assert.ok(['golfer-maker', 'baro-align'].includes(service))
 const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
@@ -42,17 +44,22 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     }
     const defined = events.filter(e => e.status === 'defined').map(e => e.name)
     assert.ok(defined.includes('service_opened'))
-    // Real replay/transition state is exercised in capture.py. Baro verifies
-    // first-login marketing consent and delivery through tests/e2e/usage.js.
+    // Replay and transition states use capture.py. Marketing eligibility
+    // requires a live guide bridge and cannot use the public record API.
     const restricted = new Set(['replay_started', 'screen_exited'])
-    if (!golf) restricted.add('pilot_first_login_home_viewed')
+    restricted.add(golf ? 'pilot_training_home_viewed' : 'pilot_first_login_home_viewed')
     for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(client.setConsent(true), true)
     assert.equal(await client.record('first_login_home_viewed'), false)
     const ids = new Set()
     for (const name of defined) {
-      const privateData = { uid, email: 'private@example.test', ...location }
+      // Each reviewed match event may publish only its own approved subset.
+      const match = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'standard' }
+      const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
+      const tour = { tour_type: 'daily', putt_mode: 'direct', par: 4, half: 'back', hole_index: 13, shot_route: 'attack' }
+      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
@@ -74,9 +81,18 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, user_id: userId, time, insert_id, session_id, device_id,
+        event_type: name, user_id: userId, time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
+          ...(golf && name === 'match_hole_played' && match),
+          ...(golf && name === 'match_result_viewed' && result),
+          ...(golf && ['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].includes(name) &&
+            { tour_type: tour.tour_type }),
+          ...(golf && ['tour_shot_played', 'tour_putt_played', 'tour_hole_completed', 'tour_round_exited', 'tour_round_resumed'].includes(name) &&
+            { half: tour.half, hole_index: tour.hole_index }),
+          ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
+          ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
+          ...(golf && name === 'tour_comparison_viewed' && { result_band: result.result_band }),
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })

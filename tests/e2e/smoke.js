@@ -877,11 +877,19 @@ async function flowF(browser, base) {
     page = await ctx.newPage();
     await page.goto(base);
     await selectDevice(page);
+    const localTrial = () => page.evaluate(() => JSON.parse(localStorage.getItem('baro.resume-trial.v1.guest')));
+    await click('#settingsLink');
+    await click('#settingsPanel [data-st="prefs"] > summary');
+    ok(await page.getAttribute('.amp-private #swResumeTrial', 'aria-checked') === 'false' && await localTrial() === null,
+      '이어하기 안내 비교는 기본으로 꺼져 있고 설정과 결과는 리플레이에서 가림');
+    await click('#swResumeTrial');
+    await click('#tabs [data-r="home"]');
     await click('#view [data-min="5"]');
     await click('#view [data-start]');
     await until('#pRate [data-rate="0"]');
     const checkpoint = (await stored(page)).draft;
     ok(checkpoint && checkpoint.res.length === 1 && checkpoint.res[0].pending && checkpoint.dur > 0, '첫 동작의 체감을 고르기 전부터 완료한 분량이 남아 있음');
+    ok((await localTrial()).length === 0, '운동 시작과 첫 동작 완료는 이어하기 실험에 포함하지 않음');
     await page.close();
     await ctx.clock.fastForward(3600000);
     STEP = 'F · 다음 동작부터 이어하기';
@@ -892,8 +900,16 @@ async function flowF(browser, base) {
     await click('[data-continue-workout]');
     await page.locator('#pCount').waitFor();
     ok(await page.locator('#pCount').textContent() === '2/2' && !(await stored(page)).history.length, '다음 동작부터 재개하고 중간 기록은 따로 남지 않음');
+    const [trial] = await localTrial();
+    ok(trial.result === 'unknown' && ['A', 'B'].includes(trial.arm) &&
+      await page.locator('#resumeNote').isVisible() === (trial.arm === 'B') &&
+      await page.locator('#next').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight),
+      '이어하기 준비 화면에서만 해당 안내를 보여 주고 320px에서도 시작 버튼이 보임');
     const elapsed = await until('#play #home');
     const end = await stored(page), e = end.history[0];
+    const comparison = await localTrial();
+    ok(comparison.length === 1 && comparison[0].result === 'done' && comparison[0].arm === trial.arm &&
+      !JSON.stringify(end).includes('resumeTrial'), '재개한 다음 동작 완료를 한 번만 비교하고 운동 저장본과 분리');
     ok(!end.draft && end.history.length === 1 && e.holes.length === 2 && e.started === checkpoint.t0 &&
       e.dur >= checkpoint.dur && e.dur <= checkpoint.dur + elapsed + 1 && e.t - e.started >= 3600000, '완료한 두 동작을 한 번만 기록하고 닫힌 한 시간은 제외함');
     // 과거 탭의 낡은 임시 기록이 다시 섞인 상황. 투어는 퍼팅 네 타를 친 상태로 준비한다.

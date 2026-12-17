@@ -22,7 +22,7 @@ const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js'
 ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 분석 SDK는 오프라인 저장 후 필요할 때만 불러옴');
 ok(shellJs.every(f => scripts.includes(f) || deferred.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f) && !deferred.includes(f)).join(', '));
 ok(SHELL.includes('vendor/amplitude/privacy.html') && refs.includes('vendor/amplitude/consent.css'), '오프라인에서도 약관과 선택 동의 화면을 열 수 있음');
-const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/amplitude/consent.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'app.js'];
+const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/amplitude/consent.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'vendor/auto-update.js', 'resume-trial.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
 ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
@@ -77,6 +77,8 @@ ok(/MediaPipe Tasks Vision 0\.10\.21/.test(read('README.md')) === /baro-ai-0\.10
 // 판 이름표(app.js의 VER, v7.4): 설정 화면 맨 아래 맺음말의 '바로 v7.4 (NN)'. NN은 위의 V 앞부분(baro-vNN)과 같아야 한다 — 배포할 때 sw.js의 NN만 올리고 이름표를 잊으면 여기서 실패한다.
 // --fix는 지문(V · AIV의 끝 8글자)만 맞춘다. 이름표는 손으로 올린다(어느 판인지는 사람이 정한다)
 const appSrc = read('app.js'), ver = appSrc.match(/\nconst VER = \{ name: '(v\d+\.\d+)', sw: (\d+) \};\n/), nn = names.V ? +names.V[1].slice(6) : NaN;
+ok(!!ver && JSON.parse(read('analytics/properties.json')).protocol.app_version === ver[1].slice(1),
+  '분석용 앱 버전과 앱 화면의 출시 버전 일치');
 ok(!!ver && (appSrc.match(/\bconst VER\b/g) || []).length === 1 && +ver[2] === nn && /<p class="note">영상은 전송하지 않아요\. 운동 기록은 동의한 경우에만 계정에 저장해요\.<br>바로 \$\{VER\.name\} \(\$\{VER\.sw\}\)<\/p>/.test(appSrc),
   `판 이름표(app.js의 VER)의 묶음 번호가 sw.js의 baro-vNN과 같고, 설정 화면 맺음말에 그 이름과 번호가 적힘 (지금 VER ${ver ? ver[1] + ' · ' + ver[2] : '없음'}, sw.js ${nn}) — 다르면 app.js의 VER을 손으로 올린다(--fix는 고치지 않는다)`);
 
@@ -200,7 +202,7 @@ const Vn = sw.match(/const V = '([^']+)';/)[1], AIn = sw.match(/const AIV = '([^
   const sj = job('smoke'), at = t => sj.indexOf(t), steps = ['- run: corepack enable\n', `- run: corepack prepare ${pm} --activate\n`, '- run: pnpm install --frozen-lockfile\n        working-directory: tests/e2e\n', '- run: node tests/e2e/smoke.js\n', '- run: node tests/e2e/usage.js\n'];
   ok(!!pm && steps.every((t, n) => at(t) >= 0 && (!n || at(steps[n - 1]) < at(t))) && sj.search(/run: *pnpm\b/) > at(steps[1]) && !/\b(npm (install|i|ci|exec)|npx|yarn)\b/.test(yml), '배포 작업이 packageManager와 같은 pnpm(버전·해시)을 corepack으로 준비하고 잠금 파일 그대로 설치함 (--frozen-lockfile · npm/yarn 없음)');
   // smoke 작업이 하는 일은 이 다섯 명령과 액션 둘뿐이다: 내려받아 돌리는 스크립트나 브라우저 내려받기 같은 단계가 끼어들면 실패한다
-  const wantRun = ['corepack enable', `corepack prepare ${pm} --activate`, 'pnpm install --frozen-lockfile', 'node tests/e2e/smoke.js', 'node tests/e2e/usage.js'], usesS = [...sj.matchAll(/\buses: *([^@\s]+)/g)].map(m => m[1]);
+  const wantRun = ['corepack enable', `corepack prepare ${pm} --activate`, 'pnpm install --frozen-lockfile', 'node tests/e2e/smoke.js', 'node tests/e2e/usage.js', 'node tests/e2e/weekly.js', 'node tests/e2e/upgrade.js'], usesS = [...sj.matchAll(/\buses: *([^@\s]+)/g)].map(m => m[1]);
   ok(runsOf('smoke').join('\n') === wantRun.join('\n') && usesS.join() === 'actions/checkout,actions/setup-node', `smoke 작업의 단계는 정해진 것뿐: 액션 2개(checkout · setup-node)와 명령 ${wantRun.length}개 (지금 액션 ${usesS.length}개 · 명령 ${runsOf('smoke').length}개)`);
   const uses = [...yml.matchAll(/\buses: *(\S+)(.*)/g)], badU = uses.filter(m => !/^actions\/[\w-]+@[0-9a-f]{40}$/.test(m[1]) || !/^ # v\d/.test(m[2])).map(m => m[1]);
   ok(uses.length >= 5 && !badU.length, `워크플로의 액션 ${uses.length}개가 모두 actions/* 이고 커밋 SHA로 고정(태그는 주석)` + (badU.length ? ' ✗ ' + badU.join(', ') : ''));

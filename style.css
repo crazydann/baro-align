@@ -732,6 +732,27 @@ h2{font-size:20px;font-weight:750;margin:34px 0 12px}
 .check-growth .gw i{height:5px}
 .check-growth .how{margin-bottom:-8px}
 .check-growth .how[open]{margin-bottom:0}
+/* 지난 8주. 접힌 줄에는 주간 달성만, 펼치면 목표가 남아 있지 않은 주도 운동 기록을 볼 수 있다. */
+#weeklyToggle{flex-wrap:wrap;gap:5px 10px;padding-block:10px}
+#weeklyToggle h2{margin-right:auto}
+#weeklyToggle b{font-size:14px;font-weight:650}
+#recapIntro{padding:15px;border-radius:16px;color:#fffef8;background:#171914;scroll-margin-block:8px calc(100px + env(safe-area-inset-bottom,0px))}
+#recapIntro strong{display:block;font-size:23px;color:var(--vial);margin-bottom:3px;letter-spacing:-.03em}
+#weeklyRecap p{font-size:14px}
+#weeklyRecap .recap-label,#weeklyRecap .recap-hint,#recapDetail small{font-size:13px;color:var(--soft)}
+.recap-label,.recap-hint{margin-top:14px}
+.recap-grid,.recap-days{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0 14px}
+.recap-grid button{border-radius:13px;border:2px solid transparent;display:grid;place-items:center;gap:2px;padding:6px 0;min-height:52px;background:var(--card)}
+.recap-grid button span{font-size:12px;font-weight:560}
+.recap-grid button b{font-size:15px}
+.recap-grid button.met{background:var(--vial);color:#111318}
+.recap-grid button.unknown{background:none;color:var(--soft);border:2px dashed var(--line)}
+.recap-grid button[aria-pressed=true]{border:2px solid var(--ink);box-shadow:inset 0 0 0 2px var(--surface)}
+#recapDetail{border-top:1px solid var(--line);padding-top:12px}
+#recapDetail h3{margin:5px 0}
+.recap-days{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;font-size:13px}
+.recap-days b{display:grid;place-items:center;background:var(--card);border-radius:50%;width:min(100%,28px);aspect-ratio:1;margin:4px auto}
+.recap-days b.active{background:var(--ink);color:var(--bg)}
 /* 월간 운동 리포트 */
 #monthlyReport .note{margin-top:0}
 #monthlyReport dl{display:grid;grid-template-columns:1fr 1fr;margin:14px 0 0;border-block:1px solid var(--line)}

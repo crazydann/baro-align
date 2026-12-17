@@ -216,6 +216,51 @@ async function verify(browser) {
 }
 
 // Firebase와 CDN만 대체한다. 가입 화면, 참여 설정, G&S 전달·대기열은 배포 코드를 거친다.
+// Success means ten seconds elapsed. No recognition or camera sample goes into the event.
+async function verifyCheck(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  try {
+    await page.goto(base);
+    await acceptPilot(page);
+    await page.evaluate(() => {
+      window.Coach.open = hooks => {
+        window.cameraFixture = hooks;
+        return { stop() { window.stopped = (window.stopped || 0) + 1; } };
+      };
+    });
+    await tap('#workoutOptions > summary');
+    await tap('#camQuick');
+    await tap('#view [data-cam-check]');
+    await page.evaluate(() => cameraFixture.onState('denied'));
+    await expectCounts({ camera_check_started: 0, camera_check_failed: 1, camera_check_completed: 0 });
+    await tap('#checkAgain');
+    await page.evaluate(() => cameraFixture.onFrame({ hint: 'body' }));
+    await tap('#sheetBody [data-close]');
+    await page.evaluate(() => cameraFixture.onState('error'));
+    await expectCounts({ camera_check_started: 1, camera_check_interrupted: 1, camera_check_failed: 1 });
+    await tap('#view [data-cam-check]');
+    await page.evaluate(() => {
+      const start = performance.now();
+      try {
+        for (let elapsed = 0; elapsed <= 11000; elapsed += 1000) {
+          performance.now = () => start + elapsed;
+          cameraFixture.onFrame({ hint: 'body' });
+        }
+      } finally { delete performance.now; }
+    });
+    await tap('#sheetBody [data-close]');
+    await expectCounts({ camera_check_started: 2, camera_check_completed: 1, camera_check_failed: 1,
+      camera_check_interrupted: 1, workout_started: 0, workout_completed: 0 });
+    assert.equal(await page.evaluate(() => window.stopped), 3);
+    for (const e of events.filter(e => e.event_type.startsWith('camera_check_'))) {
+      assert.equal(e.app_version, require('../../analytics/properties.json').protocol.app_version);
+      assert.deepEqual(Object.keys(e.event_properties).sort(),
+        ['display_mode', 'entry_type', 'identity_scope', 'schema_version', 'service', 'visitor_type']);
+    }
+    console.log('ok   카메라 점검 준비 실패 · 직접 중단 · 정상 종료 · 인식 정보 없음');
+  } finally { await ctx.close(); }
+}
+
 async function verifyFirstHome(browser, scenario) {
   const { ctx, page, tap, events, expectCounts } = await fixture(browser, true);
   const script = body => ({ body, contentType: 'text/javascript' });
@@ -407,6 +452,7 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verify(browser);
+    await verifyCheck(browser);
     for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'new']) {
       await verifyFirstHome(browser, scenario);
     }

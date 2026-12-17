@@ -2,6 +2,11 @@
   "service": "baro-align",
   "project": "mk-demo-baro-align",
   "events": [
+    {"name": "weekly_recap_viewed", "status": "defined", "group": "기록", "trigger": "기록 탭에서 최근 8주 회고를 펼쳐 내역 또는 첫 안내가 보임", "proposedProperties": [], "guard": "탭 방문당 한 번, 예시 제외. 목표와 운동일은 기기에만 보관"},
+    {"name": "camera_check_started", "status": "defined", "group": "카메라", "trigger": "준비 후 첫 프레임으로 점검 타이머 시작", "proposedProperties": [], "guard": "카메라 허용이나 버튼 선택과 구분"},
+    {"name": "camera_check_completed", "status": "defined", "group": "카메라", "trigger": "운동 전 10초 점검 정상 종료", "proposedProperties": [], "guard": "전신 인식 성공 여부, 영상과 인식값 제외"},
+    {"name": "camera_check_interrupted", "status": "defined", "group": "카메라", "trigger": "점검 도중 화면을 닫거나 이동하여 점검 중지", "proposedProperties": [], "guard": "준비 중 닫기도 포함하며 실패와 분리"},
+    {"name": "camera_check_failed", "status": "defined", "group": "카메라", "trigger": "점검 준비 실패 또는 영상 정지로 비정상 종료", "proposedProperties": [], "guard": "권한, 장치 정보와 오류 내용 제외"},
     {"name": "service_opened", "status": "defined", "group": "공통", "trigger": "새 페이지를 열고 분석 가능한 상태가 됨", "proposedProperties": ["entry_type", "visitor_type", "identity_scope"], "guard": "동의한 실행만 집계. 문자용 링크 실행과 전체 문자 클릭을 구분"},
     {"name": "replay_started", "status": "defined", "group": "공통", "trigger": "별도 동의와 SDK 초기화 후 세션 ID 연결 확인", "proposedProperties": [], "guard": "재생 가능 여부와 업로드 완료는 별도 확인"},
     {"name": "session_started", "status": "defined", "group": "공통", "trigger": "첫 활동 또는 비활성 기준을 넘겨 복귀", "proposedProperties": ["entry_type", "launch_mode", "replay_eligible"], "guard": "SDK 세션과 중복 생성하지 않기"},

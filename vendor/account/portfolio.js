@@ -3,9 +3,11 @@
 (function (root) {
   const client = typeof module === 'undefined' ? root.ProductUsage : require('../amplitude/client.js')
   const product = {
+    version: '8.19',
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
-    events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
+    events: new Set(`service_opened replay_started session_started
+      weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
       standalone_opened auth_started pilot_first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed
       routine_selection_changed routine_suggestion_resolved library_discovery_used library_favorite_changed
@@ -23,7 +25,7 @@
       data:period data:plan data:planstart data:plead data:pmin data:rate data:routine data:start data:trend
       data:uncaddie id:backupIn id:backupOut id:bigGo id:bkNow id:camBtn id:camQuick id:camSheet id:checkAgain
       id:demoClear id:figBtn id:figBtn2 id:gSwing id:home id:icsBtn id:lostDel id:lostOut id:next id:pause id:quit
-      id:rateHold id:reloadApp id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
+      id:rateHold id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
       id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
       id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR

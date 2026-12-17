@@ -10,9 +10,13 @@
 
 ## 1. 계산 시험 (test)
 
-`tests/*.test.js` 아홉 개를 Node에서 실행한다. v8.18에서 판정 314개, 세션 920개, 투어 295개, 기록 148개, 그림 155개, 음성 5개, 운동 기록 비교 11개, 통계 7개, 배포 43개로 총 1,898개다.
+v8.19에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
-**배포할 때 올리는 두 숫자(v8.18).** 배포할 때 `sw.js`의 `baro-vNN`을 올리면 `app.js`의 `VER`(판 이름 · 묶음 번호)도 같이 올린다. 설정 맨 아래의 '바로 v8.18 (46)'이 거기서 나온다. 번호가 다르면 `platform.test.js`가 실패하고, `--fix`는 지문만 맞춘다(이름표는 손으로 올린다). 판 이름(`VER.name`)은 어느 시험도 보지 않는다.
+**배포 버전 확인**
+
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 `baro-v47`과 `47`이다. `VER.name`은 `v8.19`로 설정 화면에 **바로 v8.19 (47)** 이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.19`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
 
@@ -50,6 +54,15 @@
 
 흐름 F에서는 실제로 생성한 임시 기록을 쓴다. 운동을 마친 뒤 같은 임시 기록을 다시 넣어 중복을 점검한다. 퍼팅은 앞선 네 타를 저장본에 넣고 마지막 샷의 힘과 임팩트를 브라우저에서 직접 고른다. 흐름 G는 카메라가 앱에 전달하는 판정만 모의로 만든다. 실제 자세 판정과 시간 기준은 `tests/coach.test.js`의 관절 데이터로 따로 확인한다.
 
+### v8.19 브라우저 검사
+
+| 파일 | 확인할 결과 |
+|---|---|
+| `smoke.js` 흐름 F | 이어하기 안내 비교는 기본으로 꺼져 있다. 켠 뒤 320px 화면에서 안내와 시작 버튼이 보이고 다음 동작 완료가 한 번만 집계된다. 비교 결과는 운동 저장본과 분리한다. |
+| `usage.js` | 카메라 점검 준비 실패, 중단, 정상 종료를 모의 판정으로 구분한다. 운동 시작과 완료로 집계되지 않고 HTTP 본문에 앱 버전만 추가되는지 확인한다. |
+| `weekly.js` | 320px와 390px 화면에서 회고를 열고 주를 선택한다. 월요일 집계 갱신, 과거 운동 보존, 중복 전송 방지와 개인 수치 제외를 확인한다. |
+| `upgrade.js` | 같은 로컬 주소에서 연속 두 버전을 제공한다. 실제 서비스 워커가 운동 중 새 버전을 설치해도 화면이 유지되고, 오프라인 대기 후 온라인 홈에서 한 번만 새로고침하며 저장본이 보존돼야 한다. |
+
 ### 내 컴퓨터에서 돌리기
 
 저장소 루트에서 실행한다. 앱 파일을 수정했다면 먼저 `node tests/platform.test.js --fix`로 지문을 맞추고 `node tests/platform.test.js`로 다시 검증한다.
@@ -57,6 +70,9 @@
 ```bash
 (cd tests/e2e && corepack pnpm install --frozen-lockfile)
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/smoke.js
+SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js
+SMOKE_CHROME=/usr/bin/chromium node tests/e2e/weekly.js
+SMOKE_CHROME=/usr/bin/chromium node tests/e2e/upgrade.js
 ```
 
 크롬이 깔려 있어야 한다. `ok  ` 줄들 뒤에 `걸린 시간 N초`와 `모두 통과` 또는 `N FAILED`가 나온다. `FAIL` 아래의 들여 쓴 줄이 원인이다(스크립트 오류, 파일:줄이 붙은 콘솔 오류, 실패한 요청, 앱의 알림 줄).
@@ -105,7 +121,7 @@ v7.0 앱을 브라우저에서 실제로 써서 남긴 저장본 한 줄이다(�
 
 - 작업 순서가 [(test → smoke), accounts, webkit, analytics] → build → deploy → published.
 - 워크플로 어디에도 `if:` · `continue-on-error:`가 없음.
-- smoke 작업은 액션 두 개(checkout · setup-node)와 명령 다섯 줄뿐. 단계를 더하면 실패한다.
+- smoke 작업은 액션 두 개(checkout · setup-node)와 명령 일곱 줄뿐. 단계를 더하면 실패한다.
 - test 작업의 명령은 시험 파일마다 `node tests/<파일>` 한 줄씩.
 - npm · yarn · npx가 없음.
 
@@ -173,6 +189,7 @@ SMOKE_CHROME=/usr/bin/chromium node tests/e2e/smoke.js
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/google.js
 node tests/e2e/node_modules/playwright-core/cli.js install --with-deps webkit
 BARO_WEBKIT=1 node tests/e2e/google.js
+BARO_WEBKIT=1 node tests/e2e/weekly.js
 SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/firebase.json --project demo-golfer-maker --only auth,firestore 'node tests/e2e/accounts.js'
 SMOKE_CHROME=/usr/bin/chromium node tests/e2e/published.js
 ```

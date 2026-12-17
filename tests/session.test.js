@@ -7,6 +7,40 @@ let fail = 0; const ok = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m
 const today = '2026-12-12';
 const entry = (date, ids, extra = {}) => ({ date, holes: ids.map(id => ({ id, sets: 2, sec: 40, d: 0, form: null, ...(extra[id] || {}) })) });
 
+// 주간 목표는 종료된 주에만 적용한다. 실제 운동 인정 기준은 앱에서 쓰는 함수를 그대로 받는다.
+{
+  const s = SC.fresh(), report = (state, date) => SC.weeklyRecap(state, date, e => !e.skipped);
+  ok(!report({ ...s, demo: true }, today) && report(s, today).known === 0,
+    '지난 8주 · 예시 기록은 제외하고 옛 목표를 현재 값으로 채우지 않음');
+  s.plan.days = [];
+  SC.rememberWeekGoal(s, '2026-12-15');
+  s.plan.days = [5];
+  SC.rememberWeekGoal(s, '2026-12-21');
+  s.plan.days = [1, 3];
+  SC.rememberWeekGoal(s, '2026-12-27');
+  SC.rememberWeekGoal(s, '2027-01-02');
+  ok(JSON.stringify(s.weekGoals) === JSON.stringify([{ from: '2026-12-14', goal: 3 }, { from: '2026-12-21', goal: 2 }]),
+    '지난 8주 · 선택한 요일이 없으면 3일, 주 중 바뀐 목표는 일요일의 최종 값만 유지');
+  s.history = [{ date: '2026-12-13' }, { date: '2026-12-15', skipped: true }, { date: '2026-12-16', demo: true },
+    { date: '2026-12-22' }, { date: '2026-12-22' }, { date: '2026-12-26', partial: true }, { date: '2027-01-04' }];
+  const before = JSON.stringify(s), r = report(s, '2027-01-04');
+  ok(r.weeks.length === 8 && r.weeks[0].from === '2026-11-09' && r.weeks[7].to === '2027-01-03' &&
+    report(s, '2027-01-03').weeks[7].to === '2026-12-27', '지난 8주 · 월요일부터 일요일까지, 연도 경계와 진행 중인 이번 주 제외');
+  ok(r.known === 3 && r.met === 1 && r.returns === 1 && r.weeks[4].hit === null && r.weeks[5].hit === false &&
+    r.weeks[6].back && r.weeks[6].count === 2 && r.weeks[6].days.join() === 'false,true,false,false,false,true,false' &&
+    r.weeks[7].count === 0 && JSON.stringify(s) === before,
+    '지난 8주 · 같은 날은 한 번, 인정된 부분 기록 포함, 예시·건너뜀 제외, 목표 미상과 0일 구분, 복귀 주만 집계');
+  const clean = SC.readState({ ...SC.fresh(), weekGoals: [...s.weekGoals, null, { from: '2026-12-12', goal: 5 },
+    { from: '2026-12-07', goal: 0 }, { from: '<svg>', goal: 7 }, { from: '2026-12-14', goal: 9 }] }).state;
+  ok(JSON.stringify(clean.weekGoals) === JSON.stringify(s.weekGoals) && !('weekGoals' in SC.prefsOf(clean)),
+    '지난 8주 · 백업을 읽을 때 잘못된 목표 제외, 운동 기록 삭제 때 목표 변경 이력도 삭제');
+  for (let i = 0; i < 20; i++) {
+    s.plan.days = i % 2 ? [1, 3] : [2];
+    SC.rememberWeekGoal(s, SC.shift('2027-01-04', 7 * i));
+  }
+  ok(s.weekGoals.length === 9 && report(s, '2027-05-17').known === 8, '지난 8주 · 주마다 바꿔도 9개로 8주와 현재 목표 복원');
+}
+
 // 1) 이력 없음: 모든 시간에서 예산을 지키고 세 목적이 다 들어감
 for (const m of SC.MINUTES) {
   const r = SC.recommend({ minutes: m, today });
@@ -2754,7 +2788,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   {
     const tabs = [], store = { v: null, writes: 0, getItem: () => store.v, set(who, raw) { store.v = raw; store.writes++; for (const t of tabs) if (t !== who) t.queue.push(raw); } };
     const newTab = () => { const env = { KEY: 'baro.v1', S: null, lastRaw: null, dry: false, newer: false, saveBad: false, extPending: false, recCache: null, P: null, queue: [], renders: 0, dryAt: [], document: { hidden: false }, Golf: {}, tourOpen: () => false, markSynced: () => {}, renderTop: () => {}, mergeExt: () => {},
-        parse: raw => SC.readState(JSON.parse(raw), null), window: { addEventListener: (t, f) => { env.onStorage = f; } } };
+        SC, today: () => today, parse: raw => SC.readState(JSON.parse(raw), null), window: { addEventListener: (t, f) => { env.onStorage = f; } } };
       env.localStorage = { getItem: () => store.v, setItem: (k, raw) => store.set(env, raw) };
       env.save = appFn('function save(', env); env.pullExt = appFn('function pullExt(', env);
       env.route = () => { env.renders++; env.dryAt.push(env.dry); env.save(); }; // 기록 탭을 그리면 투어를 맞추고 저장한다(tourCard → Golf.summary → save)
@@ -3102,12 +3136,12 @@ later.push(async () => {
   const d = { lost: true, lostSeen: true, notice: IMP, renderTop: () => {} }, d1 = tap(d);
   ok(!!line && a0 === '읽지 못함' && a1 === IMP && a2 === '' && a.drawn === 2 && a.lostSeen === true && b1 === '' && b.lostSeen === false && c1 === '' && c.lostSeen === true && d1 === '',
     `'읽지 못했어요'가 떠 있을 때 백업을 불러오면: 확인 → '${a1}' → 확인 → 없음 (보이는 줄만 닫는다). 그 줄이 없을 때의 확인은 전과 같다`);
-  // 줄의 차례는 app.js의 renderTop을 그 글자 그대로 돌려서 본다: 더 새 버전 > 저장 실패 > 읽지 못함 > 새 버전 > 한 번 보는 알림. 확인은 이 차례에 기대어 '보이는 줄'을 닫는다
-  const shown = f => { const w = { dataset: {}, innerHTML: '', hidden: true, classList: { toggle: () => {} } }, env = Object.assign({ newer: false, saveBad: false, lost: false, lostSeen: false, update: false, notice: '', S: { demo: false }, $: q => (q === '#warn' ? w : { hidden: false }) }, f); appFn('function renderTop() {', env)(); return w.hidden ? '' : w.innerHTML.replace(/<[^>]+>/g, '|').split('|').filter(Boolean)[0] || ''; };
-  const all = { newer: true, saveBad: true, lost: true, update: true, notice: IMP };
-  const order = [shown(all), shown({ ...all, newer: false }), shown({ ...all, newer: false, saveBad: false }), shown({ ...all, newer: false, saveBad: false, lostSeen: true }), shown({ ...all, newer: false, saveBad: false, lost: false, update: false }), shown({})];
-  ok(/^더 새 버전/.test(order[0]) && /^저장하지 못했어요/.test(order[1]) && /^저장된 기록을 읽지 못했어요/.test(order[2]) && order[3] === '새 버전이 준비됐어요' && order[4] === IMP && order[5] === '',
-    `위쪽 알림 줄의 차례(renderTop): 더 새 버전 > 저장 실패 > 읽지 못함 > 새 버전 > 한 번 보는 알림 (지금: ${order.map(x => x.slice(0, 12)).join(' > ')})`);
+  // 줄의 차례는 app.js의 renderTop을 그 글자 그대로 돌려서 본다: 더 새 버전 > 저장 실패 > 읽지 못함 > 한 번 보는 알림. 확인은 이 차례에 기대어 '보이는 줄'을 닫는다
+  const shown = f => { const w = { dataset: {}, innerHTML: '', hidden: true, classList: { toggle: () => {} } }, env = Object.assign({ newer: false, saveBad: false, lost: false, lostSeen: false, notice: '', S: { demo: false }, $: q => (q === '#warn' ? w : { hidden: false }) }, f); appFn('function renderTop() {', env)(); return w.hidden ? '' : w.innerHTML.replace(/<[^>]+>/g, '|').split('|').filter(Boolean)[0] || ''; };
+  const all = { newer: true, saveBad: true, lost: true, notice: IMP };
+  const order = [shown(all), shown({ ...all, newer: false }), shown({ ...all, newer: false, saveBad: false }), shown({ ...all, newer: false, saveBad: false, lostSeen: true }), shown({ ...all, newer: false, saveBad: false, lost: false }), shown({})];
+  ok(/^더 새 버전/.test(order[0]) && /^저장하지 못했어요/.test(order[1]) && /^저장된 기록을 읽지 못했어요/.test(order[2]) && order[3] === IMP && order[4] === IMP && order[5] === '',
+    `위쪽 알림 줄의 차례(renderTop): 더 새 버전 > 저장 실패 > 읽지 못함 > 한 번 보는 알림 (지금: ${order.map(x => x.slice(0, 12)).join(' > ')})`);
 }
 // 기다리는 시험이 끝나지 않으면(답이 오지 않는 약속을 기다리게 되면) node는 할 일이 없어 0으로 끝난다 → 끝까지 갔는지 확인하고, 아니면 실패로 끝낸다
 let finished = false;

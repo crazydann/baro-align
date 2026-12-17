@@ -1352,7 +1352,7 @@
 
   /* ---------- 기록(저장 상태)의 모양: 만들기 · 옛 버전 옮기기 · 점검 ----------
    * 화면 없이 돌아가는 부분이라 여기에 둔다(tests/state.test.js). app.js는 읽고 쓰고 그리기만 한다.
-   * 저장 상태 S = { v: 3, demo, voice, von, vox, sound, cam, notified, min, level, mode, plan, bk, up, prog, history[], checks[], profile, golf?, draft?, tip? }
+   * 저장 상태 S = { v: 3, demo, voice, von, vox, sound, cam, notified, min, level, mode, plan, weekGoals?, bk, up, prog, history[], checks[], profile, golf?, draft?, tip? }
    *   mode 동작 구성('simple' 단순 · 'full' 일반) / tip 한 번 보여 주고 닫는 알림('mode' = 쓰던 사람의 동작 구성이 단순으로 바뀌었다)
    *   bk 마지막으로 백업을 내보내거나 불러온 때(ms) / up 난이도를 올리자는 알림에 '그대로'를 고른 날 (v7.2, 아래 '백업 알림'과 위 '쉬워지면 한 번 알리기')
    *   voice 음성 안내(소리로 세기 포함: v7.1부터 기본으로 켠다) / von 1 = 음성 안내를 기본으로 켜 준 저장본이다.
@@ -1506,6 +1506,50 @@
       time: typeof p.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : f.time,
       min: MINUTES.includes(p.min) ? p.min : f.min, lead: isNum(p.lead, 1, 180) ? Math.round(p.lead) : f.lead, notify: !!p.notify };
   }
+  // 주간 목표는 일정에 정한 요일 수다. 저장본에는 목표가 바뀐 주의 월요일과 목표 일수만 둔다.
+  // 같은 주 안에서는 마지막 선택이 유효하며, 변경이 없으면 다음 주에도 그 목표를 쓴다.
+  const weekGoal = plan => plan.days.length || 3;
+  function okWeekGoals(changes) {
+    const known = new Map();
+    for (const row of changes) {
+      if (!isObj(row) || !okDate(row.from) || row.from !== monOf(row.from) ||
+          !Number.isInteger(row.goal) || row.goal < 1 || row.goal > 7) continue;
+      known.set(row.from, row.goal);
+    }
+    return [...known.keys()].sort().slice(-9).map(from => ({ from, goal: known.get(from) }));
+  }
+  function rememberWeekGoal(s, today) {
+    if (s.demo) return;
+    const from = monOf(today), goal = weekGoal(s.plan);
+    // 이번 주와 직전 8주의 목표를 복원하는 데 필요한 변경은 최대 9개다.
+    const changes = (s.weekGoals || []).filter(row => row.from < from);
+    if (changes[changes.length - 1]?.goal !== goal) changes.push({ from, goal });
+    s.weekGoals = changes.slice(-9);
+  }
+  function weeklyRecap(s, today, did) {
+    if (s.demo) return null;
+    const current = monOf(today), first = shift(current, -56), active = new Set();
+    for (const e of s.history) {
+      if (!e.demo && e.date >= first && e.date < current && did(e)) active.add(e.date);
+    }
+    const weeks = [];
+    const changes = s.weekGoals || [];
+    let known = 0, met = 0, returns = 0, goal = null, next = 0;
+    for (let i = 0; i < 8; i++) {
+      const from = shift(first, 7 * i), to = shift(from, 6);
+      while (next < changes.length && changes[next].from <= from) goal = changes[next++].goal;
+      const days = Array.from({ length: 7 }, (_, k) => active.has(shift(from, k)));
+      const count = days.filter(Boolean).length;
+      const hit = goal === null ? null : count >= goal;
+      const back = hit === true && weeks[i - 1]?.hit === false;
+      if (goal !== null) known++;
+      if (hit) met++;
+      if (back) returns++;
+      weeks.push({ from, to, goal, days, count, hit, back });
+    }
+    return { weeks, known, met, returns };
+  }
+  Object.assign(SC, { weekGoal, rememberWeekGoal, weeklyRecap });
   // 임시 기록의 v는 전체 저장본의 판과 별개다. v1부터는 계획(동작별 휴식 포함)이 있어 다음 동작의 준비부터 이어갈 수 있다.
   // 진행 중이던 세트, 카메라 스트림, 음성 대기열은 저장하지 않는다. 시간은 완료한 동작까지의 시계만 쓴다.
   function workoutDraft(p, date, res) {
@@ -1544,6 +1588,7 @@
       Object.assign(s, { demo: !!m.demo, voice: d.von === 1 ? !!m.voice : true, vox: okVox(m.vox), sound: m.sound !== false, cam: !!m.cam, notified: typeof m.notified === 'string' && /^[\w:-]{0,40}$/.test(m.notified) ? m.notified : '',
         min: MINUTES.includes(m.min) ? m.min : s.min, level: okLevel(m.level), mode: okMode(d.mode), plan: okPlan(m.plan), history, checks, profile: okProfile(m.profile) });
       if (Array.isArray(m.favorites)) s.favorites = [...new Set(m.favorites.filter(id => known(id) && !EX[id].retired))];
+      if (!s.demo && Array.isArray(m.weekGoals)) s.weekGoals = okWeekGoals(m.weekGoals);
       if (isObj(m.prog)) for (const id in m.prog) if (ID_RE.test(id) && isNum(m.prog[id], 0.1, 10)) s.prog[id] = Math.max(0.6, Math.min(1.6, m.prog[id]));
       s.bk = isNum(m.bk, 1, 1e14) ? Math.round(m.bk) : 0; s.up = okDate(m.up) ? m.up : ''; // v7.2: 백업한 때 · '그대로'를 고른 날 (모양이 틀리면 없는 것으로)
       const g = m.golf != null && cleanGolf ? cleanGolf(m.golf) : null; if (g) s.golf = g;

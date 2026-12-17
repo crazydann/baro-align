@@ -60,7 +60,6 @@
       "id:planTime": 1,
       "id:quit": 1,
       "id:rateHold": 1,
-      "id:reloadApp": 1,
       "id:resetProg": 1,
       "id:restMore": 1,
       "id:saveCheck": 1,
@@ -194,6 +193,24 @@
       "unkeyed:a": {
         "count": 2,
         "exclude": "약관에서 앱으로 돌아가는 링크 사용은 제외"
+      }
+    },
+    "app.js": {
+      "id:swResumeTrial": {
+        "count": 1,
+        "exclude": "기기에만 저장하는 개인 실험 선택과 결과는 수집하지 않음"
+      },
+      "id:weeklyToggle": {
+        "count": 1,
+        "event": "weekly_recap_viewed",
+        "before": [
+          "id:demoClear",
+          "route:stats"
+        ]
+      },
+      "data:recap-week": {
+        "count": 1,
+        "exclude": "목표 및 날짜별 운동 내역은 기기에서만 확인"
       }
     }
   }

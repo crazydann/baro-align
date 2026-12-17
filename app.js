@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.18', sw: 46 };
+const VER = { name: 'v8.19', sw: 47 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -60,13 +60,15 @@ function parse(raw) {
   let r = null;
   try { r = SC.readState(JSON.parse(raw), Golf.clean); } catch (e) {}
   if (r && r.state.demo) r.state = Object.assign(demo(), SC.prefsOf(r.state));
+  // 옛 기록은 이번 주부터만 목표를 안다. 읽기만 한 저장본에는 쓰지 않고 다음 저장 때 반영한다.
+  if (r) SC.rememberWeekGoal(r.state, today());
   return r;
 }
 // lastRaw 마지막으로 읽거나 쓴 저장 문자열 / synced 그때의 운동·체크 기록 열쇠(h · c)와 동작 구성·알림(p): 다른 탭이 그 사이 저장했는지, 이 탭에서 새로 생기거나 바뀐 것이 무엇인지 가려낸다
 // lost 저장본을 읽지 못했다(원본은 LOST_KEY에) / newer 더 새 버전이 쓴 저장본이라 이 버전은 덮어쓰지 않는다 / saveBad 마지막 저장이 실패했다 / dry 저장 없이 그려 보기만
 let lastRaw = null, synced = { favorites: new Set(), h: new Set(), c: new Set(), p: {} }, lost = false, newer = false, saveBad = false, dry = false;
-// 위쪽 알림 줄(renderTop)에 띄울 것: update 새 버전 준비됨 / notice 한 번 보고 닫는 알림 / lostSeen '읽지 못했어요'를 확인함
-let update = false, notice = '', lostSeen = false;
+// 위쪽 알림 줄(renderTop)에 띄울 것: notice 한 번 보고 닫는 알림 / lostSeen '읽지 못했어요'를 확인함
+let notice = '', lostSeen = false;
 let myT0 = 0; // 이 탭에서 가장 최근에 시작한 운동의 시작 시각 (임시 기록이 누구 것인지 가리는 데 쓴다)
 const stash = raw => { try { localStorage.setItem(LOST_KEY, raw); } catch (e) {} };
 const hasLost = () => { try { return localStorage.getItem(LOST_KEY) != null; } catch (e) { return false; } };
@@ -93,7 +95,7 @@ let S = load();
 // 투어에서 옷을 입어 볼 때만 임시 팔레트를 쓴다. 백업 복원이나 다른 탭의 저장 뒤에도 최신 설정을 읽는다.
 Object.defineProperty(SC, 'look', { get: () => SC.previewLook || S.golf?.look || {} });
 const entryKey = e => Golf.entryKey(e);
-const markSynced = () => { synced = { favorites: new Set(S.favorites), h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice, vox: S.vox } }; };
+const markSynced = () => { synced = { days: S.plan.days.join(), favorites: new Set(S.favorites), h: new Set(S.history.map(entryKey)), c: new Set(S.checks.map(c => JSON.stringify(c))), p: { mode: S.mode, tip: S.tip, voice: S.voice, vox: S.vox } }; };
 markSynced();
 // 기록을 날짜·시각 순서 자리에 끼워 넣는다 (다른 탭의 기록과 합치거나 끊긴 운동을 되살릴 때)
 function addEntry(list, e) {
@@ -120,6 +122,8 @@ function mergeExt(raw) {
   const draft = S.draft && S.draft.t0 === myT0 ? S.draft : E.draft && E.draft.t0 !== myT0 ? E.draft : null;
   const marks = SC.laterMarks(S, E, Date.now()); // 백업한 때와 난이도 알림에 '그대로'를 고른 날: 어느 탭에서 했든 나중 것 (앞날로 적힌 값은 버린다)
   const tip = SC.pick3(synced.p.tip, S.tip, E.tip), prefs = SC.prefsOf(S);
+  // 운동 중 다른 탭에서 바꾼 요일과 그 주의 마지막 목표를 되돌리지 않는다.
+  if (synced.days === S.plan.days.join()) prefs.plan = { ...prefs.plan, days: E.plan.days };
   // 다른 창에서 별표를 단 동작은 이 창에서 별표를 바꾸지 않은 한 그대로 둔다.
   if (S.favorites || E.favorites) prefs.favorites = LIB.filter(id => SC.pick3(synced.favorites.has(id), !!S.favorites?.includes(id), !!E.favorites?.includes(id)));
   delete prefs.golf; prefs.mode = SC.pick3(synced.p.mode, S.mode, E.mode); prefs.voice = SC.pick3(synced.p.voice, S.voice, E.voice); prefs.vox = SC.pick3(synced.p.vox, S.vox, E.vox);
@@ -135,6 +139,7 @@ function save() {
   try {
     const cur = localStorage.getItem(KEY);
     if (cur != null && cur !== lastRaw) mergeExt(cur);
+    SC.rememberWeekGoal(S, today());
     const raw = JSON.stringify(S);
     if (raw !== cur) localStorage.setItem(KEY, raw);
     lastRaw = raw; markSynced();
@@ -1028,14 +1033,13 @@ async function fillOffline() {
   setTxt($('#offlineState'), offlineText());
 }
 /* 위쪽 알림 줄(#warn): 한 번에 하나만, 급한 것부터.
- * newer 더 새 버전의 저장본 / saveBad 저장 실패 / lost 저장본을 읽지 못함 / update 새 버전 준비됨 / notice 한 번 보고 닫는 알림 */
+ * newer 더 새 버전의 저장본 / saveBad 저장 실패 / lost 저장본을 읽지 못함 / notice 한 번 보고 닫는 알림 */
 function renderTop() {
   $('#demo').hidden = !S.demo;
   const w = $('#warn'); if (!w) return;
   const m = newer ? ['더 새 버전에서 쓴 기록이에요 · 앱을 완전히 닫았다가 다시 열어 주세요', '']
     : saveBad ? ['저장하지 못했어요 · 설정에서 백업을 내보내 주세요', '']
     : lost && !lostSeen ? ['저장된 기록을 읽지 못했어요 · 원본은 설정의 기록 관리에서 내보낼 수 있어요', '<button id="warnOk">확인</button>']
-    : update ? ['새 버전이 준비됐어요', '<button id="reloadApp">다시 열기</button>']
     : notice ? [notice, '<button id="warnOk">확인</button>'] : null;
   const html = m ? `<span>${m[0]}</span>${m[1]}` : '';
   if (w.dataset.h !== html) { w.dataset.h = html; w.innerHTML = html; }
@@ -1100,7 +1104,7 @@ const startBtn = () => `<button class="btn big" data-start>${S.cam ? '카메라�
 
 /* ---------- 홈 ---------- */
 // 주간 목표: 일정에 정한 요일 수(없으면 3회)를 목표로 링을 채움 + 이번 주 요일별 점
-const weekGoal = () => Math.max(1, S.plan.days.length || 3);
+const weekGoal = () => SC.weekGoal(S.plan);
 // 연속 일수는 이틀부터 보여 준다(v7.4). 그 아래(0일 · 1일)면 그 자리에 이번 주 목표를 적는다: 위의 링과 같은 수(이번 주에 운동한 날 / 목표).
 //   쉬는 날을 둔 일정(월 · 수 · 금)으로 하는 사람은 운동하는 날 아침마다 '0일 연속'을 봤다. 날마다 하는 사람에게는 하루를 거른 다음 날에만 달라진다.
 //   돌려주는 값 [큰 글자, 연속인가]: 홈의 주간 카드 · 기록 탭의 첫 숫자 · 결과의 셋째 칸이 같은 값을 쓴다
@@ -1426,6 +1430,45 @@ function tourCard() {
   const rs = Golf.resumeOf(t.round); // 투어 홈의 '이어하기 · N번 홀'과 같은 값 (넣고 나온 홀은 다음 홀, 18홀을 다 쳤으면 결과 보기)
   return `<button class="card tour" data-golf><span><small>바로 투어${comp ? `<i class="cmp${c.state === 'done' ? ' done' : ''}">${comp}</i>` : ''}</small><b>${rs ? (rs.done ? '라운드 결과 보기' : `${rs.hole}번 홀 이어하기`) : '골프 라운드'}</b><em>공 ${t.balls}개${t.best ? ` · 베스트 ${t.best}타` : ''}${t.holes ? ` · 누적 ${t.holes}홀` : ''}</em>${more ? `<em>${more}</em>` : ''}</span><i aria-hidden="true">⛳</i></button>`;
 }
+function recapDetail(week, prior) {
+  const { from, to, count, days, goal, hit, back } = week;
+  const summary = goal == null ? '목표 정보 없음' : hit ? '목표 달성' : `목표 ${goal}일`;
+  const labels = [...'월화수목금토일'];
+  const note = back && !prior.count ? `한 주 쉬고 ${labels[days.indexOf(true)]}요일에 돌아와 목표를 채웠어요.`
+    : back ? '지난주에 놓친 목표를 다시 채웠어요.'
+    : goal && !count ? '이 주에는 인정된 운동 기록이 없어요.' : '';
+  return `<small>${md(from)} – ${md(to)}</small>
+    <h3>${count}일 운동 · ${summary}</h3>
+    <div class="recap-days">${labels.map((label, i) => `<span aria-label="${label}요일 ${days[i] ? '운동함' : '기록 없음'}" role="img">${label}<b${days[i] ? ' class="active"' : ''}>${days[i] ? '✓' : '·'}</b></span>`).join('')}</div>
+    ${note ? `<p>${note}</p>` : ''}`;
+}
+function weeklyCard() {
+  const recap = SC.weeklyRecap(S, today(), didWork);
+  if (!recap) return ''; // 예시 운동으로 목표 달성이나 복귀를 보여 주지 않는다.
+  const { weeks, met, known, returns } = recap;
+  const selected = weeks.findIndex(w => w.from === stOpen.selectedWeek);
+  const i = selected < 0 ? weeks.length - 1 : selected;
+  const intro = !known ? '다음 월요일부터 이번 주 목표 달성을 확인할 수 있어요.'
+    : returns ? `목표를 놓친 뒤 바로 다음 주에 다시 채운 적이 ${returns}번 있어요.`
+    : met === known ? '목표를 확인할 수 있는 모든 주에 달성했어요.'
+    : '일정을 바꿔도 그 주의 마지막 목표로 계산해요.';
+  const buttons = weeks.map((w, j) => {
+    const label = w.goal == null ? '목표 정보 없음' : `목표 ${w.goal}일${w.hit ? ' 달성' : ''}`;
+    return `<button data-recap-week="${w.from}" aria-pressed="${i === j}" aria-controls="recapDetail" class="${w.hit ? 'met' : w.goal ? '' : 'unknown'}"
+      aria-label="${md(w.from)}부터 ${md(w.to)}까지 · ${w.count}일 운동 · ${label}">
+      <span>${md(w.from)}</span><b>${w.goal ? w.count + ' / ' + w.goal : '–'}</b></button>`;
+  }).join('');
+  return `<details class="card libd std amp-private" id="weeklyRecap" ${stFold('recap')}>
+    <summary id="weeklyToggle"><h2>지난 8주 목표</h2>${known ? `<b>${met}/${known}주 달성</b>` : ''}</summary>
+    <div class="stb">
+      <div id="recapIntro">${known ? `<strong>${known}주 중 ${met}주 달성</strong>` : ''}<p>${intro}</p></div>
+      ${known || weeks.some(w => w.count) ? `<p class="recap-label">운동일 / 목표일 · 주를 눌러 보세요</p>
+        <div class="recap-grid" role="group" aria-label="지난 8주 중 확인할 주">${buttons}</div>
+        <div id="recapDetail" aria-live="polite" aria-atomic="true">${recapDetail(weeks[i], weeks[i-1])}</div>` : ''}
+      <p class="recap-hint">월요일부터 일요일까지 운동한 날을 하루 한 번 세요. ${known < 8 ? '목표를 모르는 주(–)는 집계에서 빼요.' : '진행 중인 이번 주는 제외해요.'}</p>
+    </div>
+  </details>`;
+}
 function monthlyCard() {
   const report = SC.monthlyReport(S, today(), didWork);
   const start = '<section class="card" id="monthlyReport"><h2>월간 운동 리포트</h2>';
@@ -1546,10 +1589,17 @@ function musclePanel() {
 }
 // 패널 안에서만 갱신한다. 날짜나 부위를 바꿔도 다른 카드의 펼침 상태와 스크롤 위치는 그대로다.
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-log-date],[data-trend],[data-period],[data-muscle],[data-body-region]');
+  const el = e.target.closest('[data-recap-week],[data-log-date],[data-trend],[data-period],[data-muscle],[data-body-region]');
   if (!el) return;
   const d = el.dataset;
-  if (d.logDate) {
+  if (d.recapWeek) {
+    const weeks = SC.weeklyRecap(S, today(), didWork)?.weeks;
+    const i = weeks?.findIndex(w => w.from === d.recapWeek) ?? -1;
+    if (i < 0) { route(); return; }
+    stOpen.selectedWeek = d.recapWeek;
+    for (const b of document.querySelectorAll('[data-recap-week]')) b.setAttribute('aria-pressed', b === el);
+    $('#recapDetail').innerHTML = recapDetail(weeks[i], weeks[i - 1]);
+  } else if (d.logDate) {
     stOpen.date = d.logDate;
     for (const b of document.querySelectorAll('[data-log-date]')) b.setAttribute('aria-pressed', b === el);
     const { dates } = SC.trainingLog(S.history, d.logDate, d.logDate, didWork);
@@ -1606,6 +1656,7 @@ function statsView() {
     <div><b>${S.history.filter(didWork).length}회</b><span>총 운동</span></div>
     <div><b>${weekMin()}분</b><span>이번 주</span></div>
   </div>
+  ${weeklyCard()}
   ${monthlyCard()}
   <section class="card" id="muscleMap">${musclePanel()}</section>
   <section class="card"><h2>최근 운동</h2>
@@ -1634,6 +1685,16 @@ function statsView() {
   ${libSection()}`;
 }
 
+const resumeTrial = window.ResumeTrial?.create({ profile: () => signedInUid, today, shift: SC.shift });
+function resumeTrialSetting() {
+  if (!resumeTrial) return '';
+  const counts = resumeTrial.summary();
+  const rows = counts?.map((r, i) => `<small class="st"><b>${i ? '안심 문구 추가' : '기존 안내'} · ${r.days}일</b><br>완료 ${r.done} · 미완료 ${r.miss} · 부분 저장 ${r.partial} · 미확인 ${r.unknown}</small>`).join('');
+  return `<div class="set amp-private"><span>이어하기 안내 비교
+    <small class="st" id="trialHelp">하루 첫 이어하기 때 안내를 무작위로 골라 다음 동작을 10분 안에 마쳤는지 이 기기에서만 비교해요.</small>
+    ${counts ? `<small class="st">최근 12주 · 나만의 참고용</small>${rows}<small class="st">끄면 비교 기록이 지워져요.</small>` : ''}
+  </span><button class="sw" role="switch" id="swResumeTrial" aria-checked="${!!counts}" aria-label="이어하기 안내 비교" aria-describedby="trialHelp"></button></div>`;
+}
 // 계정과 일정은 시트를 바로 연다. 기기 설정은 바꾸려는 묶음만 펼친다.
 function settingsView() {
   return `<section id="settingsPanel" tabindex="-1" aria-labelledby="settingsTitle">
@@ -1651,6 +1712,7 @@ function settingsView() {
   <div class="set"><span>출생 연도<small class="st">선택 · ${S.mode === 'simple' && (S.profile.ch || []).some(c => c.until > today()) ? '다음 주 월요일부터 반영해요 · 이번 주 루틴은 그대로' : '나이에 맞춘 목표 비중'}</small></span><input type="number" id="birthYear" inputmode="numeric" min="1930" max="2015" placeholder="예: 1976" value="${S.profile.birth || ''}" aria-label="출생 연도"></div>
   <div class="set"><span>성별<small class="st">선택 · ${artOn() ? '운동 안내·바로 투어 캐릭터와 티' : '바로 투어 캐릭터와 티'}</small></span><div class="seg gen" role="radiogroup" aria-label="성별">${[['m', '남'], ['f', '여']].map(([k, n], i) => `<button role="radio" aria-checked="${S.profile.gender === k}" tabindex="${S.profile.gender ? (S.profile.gender === k ? 0 : -1) : i ? -1 : 0}" class="${S.profile.gender === k ? 'on' : ''}" data-gender="${k}">${n}</button>`).join('')}</div></div>
   <div class="set"><span>카메라 코치<small class="st" id="swCamD">바른 자세만큼 코인 · 시작한 뒤엔 못 켜요</small></span><button class="sw" role="switch" id="swCam" aria-checked="${S.cam}" aria-label="카메라 코치" aria-describedby="swCamD"></button></div>
+  ${resumeTrialSetting()}
   </details>
   <details class="fold2" ${stFold('sound')}><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12"/></svg>소리와 음성</summary>
   <div class="set"><span>비프음</span><button class="sw" role="switch" id="swSound" aria-checked="${S.sound}" aria-label="비프음"></button></div>
@@ -1712,7 +1774,7 @@ function openerKey(el) {
 // 시트가 열려 있는 동안에는 밑의 앱을 누를 수도 초점을 줄 수도 없게 하고(syncInert), 키보드 초점을 시트로 옮긴다: 탭 키가 밑의 화면을 돌지 않고, 화살표로 단계 칩을 고를 수 있게.
 // (운동 화면 위에 여는 단계별 보기는 playLearn이 따로 한다.) 시트 안에서 다시 그릴 때는 초점이 시트 밖으로 떨어졌을 때만 닫기 버튼으로 옮긴다
 function openSheet(html, top = 0) {
-  if (stopCheck) stopCheck();
+  interruptCheck();
   const b = $('#sheetBody'), sh = $('#sheet');
   if (sh.hidden) sheetFrom = openerKey(document.activeElement);
   b.innerHTML = html; sh.hidden = false; b.scrollTop = top; figScan(); animKick();
@@ -1724,7 +1786,7 @@ function openSheet(html, top = 0) {
 //   그림을 눌러 멈춘 것이면(P.viewHold) 3초를 세고 이어 간다: 다시 자세를 잡을 시간. 그 사이 '계속'을 누르면 바로 이어진다
 //   그 전에 직접 일시정지해 둔 운동이면 멈춘 채로 두고, '계속' 버튼이 화면에 보이게 한다(작은 화면에서는 버튼 줄이 아래에 가려져 있을 수 있다)
 function closeSheet() {
-  if (stopCheck) stopCheck();
+  interruptCheck();
   if ($('#accountPanel')) Account.clear();
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   if (!P) { // 화면을 다시 그리고(밑의 앱도 다시 켜진다), 초점을 시트를 연 버튼으로 돌려준다
@@ -1777,6 +1839,23 @@ function route() {
     const card = r === 'stats' ? $('#growthGraph') : $('#view [data-interrupted]');
     if (card) views.observe(card);
   }
+  watchRecap();
+}
+// 열기 조작과 실제 열람을 구분한다. 접힌 제목과 하단 탭에 가린 영역은 노출에서 제외한다.
+const recapObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const { target, intersectionRatio } of entries) {
+    if (intersectionRatio < 0.5 || !target.isConnected || document.hidden || stOpen.recapSeen ||
+        !target.closest('details[open]') || target.closest('[inert]') || $('#consent-center[open]')) continue;
+    stOpen.recapSeen = true;
+    void usage.record('weekly_recap_viewed');
+    recapObserver.disconnect();
+  }
+}, { threshold: 0.5, rootMargin: '0px 0px -90px' }) : null;
+function watchRecap() {
+  if (!recapObserver) return;
+  recapObserver.disconnect();
+  const intro = $('#weeklyRecap[open] #recapIntro');
+  if (intro && !stOpen.recapSeen) recapObserver.observe(intro);
 }
 let reportSeen = false, recoverySeen = false;
 function recoveryViewed() {
@@ -1864,6 +1943,7 @@ function dropPlay() { if (lockFree) { lockFree(); lockFree = null; } }
 let audioOff = 0; // 운동이 끝난 뒤 오디오를 놓는 타이머 (바로 다음 운동을 시작하면 취소)
 function startSession(r, draft) {
   if (P) return; // 이미 운동 중 (운동 화면 밑의 '시작'이 키보드로 다시 눌려도 새로 시작하지 않는다)
+  const trial = draft && !S.demo && draft.res.some(x => !x.skip && x.d < 2) && !document.hidden && !$('#consent-center[open]') ? resumeTrial?.prepare() : null;
   realStart();
   clearTimeout(audioOff);
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -1883,13 +1963,18 @@ function startSession(r, draft) {
     camMode: !!S.cam, carry: { vt: 0, reps: 0, rej: 0 }, seg: { vt: 0, reps: 0 }, lastReps: 0, lastRej: 0, rejAt: 0, rejMsg: '', fresh: pl.kinds, changed: new Set(pl.changed), learned: 0, viewHold: false, resume: 0,
     gk: null, hold: false, holdAt: 0, held: false, cs: 0, cr: 0, credSeen: 0, dry: 0, stall: 0, told: false, vdone: 0, vseen: 0, tk: 0, in: 0, fbAt: 0, iw: 0, u0: { at: 0, left: 0, cs: 0 }, ld: false };
   if (draft) Object.assign(P, { i: draft.res.length, res: draft.res.slice(), act: draft.dur, learned: draft.learned,
-    t0: draft.t0, date: draft.date, camMode: draft.cam });
+    t0: draft.t0, date: draft.date, camMode: draft.cam, trial });
   P.left = P.total = prepNow(); P.pat = 0;
   myT0 = P.t0;
   $('#sheet').hidden = true; $('#sheetBody').innerHTML = '';
   document.body.style.overflow = 'hidden';
   $('#play').hidden = false; syncInert();
   buildPlay(); animKick();
+  if (trial) {
+    const line = $(trial.arm === 'B' ? '#resumeNote' : '#pName');
+    const box = line.getBoundingClientRect();
+    if (box.height && box.top >= 0 && box.bottom <= innerHeight) trial.shown();
+  }
   beep(660);
   if (draft) say(`이어서 할게요. ${P.i + 1}번째, ${introSay()}`);
   else say(`${minLabel(r.min)} ${P.lv === 'easy' ? '' : LEVELS[P.lv].name + ' '}루틴 시작. 첫 번째, ${introSay()}`);
@@ -2203,6 +2288,7 @@ function advance(btn) {
   else if (P.phase === 'work' && P.set < h.sets) { P.phase = 'rest'; P.set++; P.side = 0; P.left = P.total = h.rest || P.rest; say(`휴식. 다음은 ${SC.ordKo(P.set)} 세트`); beep(520, 0.2); }
   else {
     P.phase = 'rate'; P.rateLeft = T.RATE; P.rw = 0; P.rateHold = false; P.paused = false; P.autoPaused = false; P.cres = camRes();
+    P.trial?.endStep();
     saveDraft(); // 체감을 고르기 전에도 이미 끝낸 동작이다. 이때 끊기면 미응답으로 둔다.
     beep(880, 0.25); const n = nextStep(); say(SC.nextSay(n ? xName(n.id, P.lv) : '', n && P.camMode ? VIEWS[EX[n.id].view] : ''));
   }
@@ -2231,6 +2317,8 @@ function rateResult(d, skip, auto) {
 }
 function rate(d, skip, auto) {
   if (!P || P.phase !== 'rate') return;
+  P.trial?.feedback(!skip && d < 2);
+  P.trial = null;
   P.res.push(rateResult(d, skip, auto));
   if (!skip) {
     if (auto) void usage.record('workout_feedback_advanced');
@@ -2351,7 +2439,9 @@ function savePartial() {
   e.started = P.t0;
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   delete S.draft;
-  addEntry(S.history, e); saveOutcome(save(), e);
+  addEntry(S.history, e);
+  const saved = saveOutcome(save(), e);
+  P.trial?.partial(saved);
 }
 // 직접 저장하기 전까지 기록은 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
 function askPersist() {
@@ -2426,7 +2516,8 @@ function buildPlay() {
     <div class="pbar"><button class="x" id="quit">나가기</button><div class="prog" id="pProg"></div><span id="pCount"></span><button class="vbtn" id="voiceBtn"></button></div>
     <div id="pMain">
       <div class="fold${P.camMode ? ' cm' : ''}">
-      <div class="phead"><small id="pSub"></small><h1 id="pName"></h1></div>
+      <div class="phead"><small id="pSub"></small><h1 id="pName"></h1>
+        ${P.trial?.arm === 'B' ? '<small class="amp-private" id="resumeNote">이미 끝낸 동작은 그대로예요</small>' : ''}</div>
       <div class="stage${P.camMode ? '' : ' nocam'}" id="pStage">
         <div class="camz">
           <div class="cam" id="camBox" role="img" aria-label="내 모습" hidden><video id="cv" playsinline muted></video><canvas id="cc" aria-hidden="true"></canvas></div>
@@ -2462,6 +2553,7 @@ function updVoice() {
 }
 function updPlay() {
   if (!P || P.phase === 'done') return;
+  if (!P.trial || P.phase !== 'prep') $('#resumeNote')?.remove();
   const h = cur(), ex = curX(), rt = P.phase === 'rate', n = P.r.steps.length;
   updVoice();
   $('#pProg').innerHTML = P.r.steps.map((_, i) => `<i class="${i < P.res.length ? 'd' : i === P.i ? 'c' : ''}"></i>`).join('');
@@ -2556,7 +2648,7 @@ function cameraCheck(from) {
   const unavailable = '자세 인식을 시작하지 못했어요. 카메라 없이도 운동할 수 있어요';
   const stalled = '영상이 멈췄어요. 다시 점검해 주세요';
   let camera, deadline = 0, lastFrame = 0, hint = '', steadyAt = 0;
-  function end(reason) {
+  function end(reason, interrupted = false) {
     if (stopCheck !== end) return;
     stopCheck = null;
     clearInterval(timer);
@@ -2566,6 +2658,9 @@ function cameraCheck(from) {
     clock.textContent = '점검 종료';
     setTxt(msg, reason || (hint ? '구도를 조정해 보세요. ' + Coach.HINT[hint] : '전신이 잘 보여요. 이대로 준비해 주세요'));
     again.hidden = false;
+    if (interrupted) void usage.record('camera_check_interrupted');
+    else if (reason) void usage.record('camera_check_failed');
+    else void usage.record('camera_check_completed');
   }
   const limit = performance.now() + 30000; // 권한을 기다리거나 첫 판정이 오지 않을 때도 무한히 켜 두지 않는다
   function tick() {
@@ -2592,11 +2687,15 @@ function cameraCheck(from) {
       else if (!steadyAt) steadyAt = lastFrame;
       hint = fb.hint || (lastFrame - steadyAt < 400 ? 'body' : '');
       setTxt(msg, Coach.HINT[hint] || '전신이 잘 보여요');
-      if (!deadline) { deadline = lastFrame + 10000; tick(); }
+      if (!deadline) {
+        deadline = lastFrame + 10000;
+        void usage.record('camera_check_started');
+        tick();
+      }
     }
   });
 }
-function interruptCheck() { if (stopCheck) stopCheck('점검을 멈추고 카메라를 껐어요'); }
+function interruptCheck() { if (stopCheck) stopCheck('점검을 멈추고 카메라를 껐어요', true); }
 window.addEventListener('pagehide', interruptCheck);
 window.addEventListener('hashchange', interruptCheck);
 document.addEventListener('visibilitychange', () => { if (document.hidden) interruptCheck(); });
@@ -3170,7 +3269,6 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'upNo': SC.keepUp(S, today()); save(); suggestionResolved(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
-    case 'reloadApp': location.reload(); break;
     case 'saveCheck': {
       if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
       realStart();
@@ -3226,6 +3324,17 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
+    case 'swResumeTrial': {
+      const enable = t.getAttribute('aria-checked') !== 'true';
+      if (!enable && resumeTrial.summary()?.some(r => r.days) && !confirm('안내 비교를 끄고 이 기기의 비교 기록만 지울까요?')) break;
+      if (resumeTrial.enable(enable)) keepFocus(t, route);
+      else {
+        const warning = '비교 설정을 저장하지 못했어요. 기기 저장 공간을 확인해 주세요.';
+        $('#trialHelp').textContent = warning;
+        announce(warning);
+      }
+      break;
+    }
     case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
     case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); if (S.voice) say('음성 안내를 켰어요'); else Voice.stop(); break;
     case 'voxTry':
@@ -3243,7 +3352,7 @@ document.addEventListener('click', async e => {
     case 'resetProg': S.prog = {}; save(); t.textContent = '되돌렸어요'; break;
     // 운동 기록 지우기: 운동·주간 체크 기록과 시간 배율만. 설정과 바로 투어(쌓은 능력치·코인·클럽)는 그대로 둔다 (V6 3.1 '기록이 지워져도 유지')
     case 'wipe':
-      if (sure(t, '한 번 더 누르면 삭제')) { S = Object.assign(fresh(), keepPrefs()); save(); recCache = null; route(); }
+      if (sure(t, '한 번 더 누르면 삭제')) { S = Object.assign(fresh(), keepPrefs()); if (save()) resumeTrial?.enable(false); recCache = null; route(); }
       break;
     // 바로 투어 처음부터: 코인·클럽·능력치·라운드·주간 기록을 지운다. 지난 운동은 이미 받은 것으로 두어 다시 쌓이지 않는다(120타에서 다시 시작)
     case 'tourReset':
@@ -3251,7 +3360,7 @@ document.addEventListener('click', async e => {
       break;
     // 화면을 그리지 못했을 때의 '처음부터 시작': 설정까지 모두 지운다
     case 'wipeAll':
-      if (sure(t, '한 번 더 누르면 삭제')) { S = fresh(); save(); recCache = null; route(); }
+      if (sure(t, '한 번 더 누르면 삭제')) { S = fresh(); if (save()) resumeTrial?.enable(false); recCache = null; route(); }
       break;
     case 'lostOut': {
       let raw = null; try { raw = localStorage.getItem(LOST_KEY); } catch (e) {}
@@ -3339,6 +3448,10 @@ document.addEventListener('toggle', e => {
   if (!key) return;
   const opened = d.open && !stOpen[key];
   stOpen[key] = d.open;
+  if (key === 'recap') {
+    if (opened) $('#recapIntro')?.scrollIntoView({ block: 'nearest' });
+    watchRecap();
+  }
   if (opened && (key === 'options' || d.closest('.preferences')) && !(key === 'mng' && (hasLost() || saveBad))) {
     const area = key === 'options' ? d.closest('.workout-prefs') : d;
     const space = $('#tabs').getBoundingClientRect().top;
@@ -3362,10 +3475,11 @@ window.addEventListener('hashchange', () => { if (!P) route(); });
 window.addEventListener('pagehide', () => Voice.stop());
 // 앱으로 돌아왔을 때: 알림 확인, 화면 켜짐 유지 다시 요청, 멈춘 안내음 다시 켜기, 새 버전 확인.
 // 운동 중에 화면이 5초 넘게 꺼져 있었으면 그동안 타이머가 멈춰 있었다고 알려 준다 (카메라가 멈췄으면 coach.js가 'stalled'로 알려 와 다시 연결한다)
-let hiddenAt = 0, hiddenAct = 0, updAt = 0;
+let hiddenAt = 0, hiddenAct = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); hiddenAct = P ? P.tk : 0; Voice.stop(); return; } // 가려지면 하던 말을 멈춘다 (돌아왔을 때 밀린 말이 쏟아지지 않게)
   shownAt = Date.now();
+  watchRecap();
   if (hiddenAt && Date.now() - hiddenAt > 3000) figRefresh(true); // 뒤에 가 있던 동안 비워졌을지 모르는 캐릭터 그림을 다시 그린다
   checkReminder();
   if (!P) recoverDraft(); // 다른 탭에서 하던 운동이 그 탭과 함께 사라졌으면 여기서 되살린다
@@ -3376,7 +3490,6 @@ document.addEventListener('visibilitychange', () => {
     if (stood > 5 && !P.paused && P.phase !== 'rate') { beep(660, 0.1); say('이어서 할게요'); if (P.camState !== 'on') camNote('화면이 꺼진 동안은 멈춰 있었어요 · 이어서 해요', 4000); }
   }
   hiddenAt = 0;
-  if (Date.now() - updAt > 3600e3) { updAt = Date.now(); try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} } // 떠 있던 앱을 다시 볼 때 새 버전 확인 (한 시간에 한 번)
 });
 // 다른 탭(창)이 기록을 저장했다. 이 탭이 쉬고 있으면 바로 그 기록으로 바꾸고, 운동 중이거나 투어를 보는 중이면 미뤄 둔다:
 // 그 사이의 저장은 save()가 그쪽 기록과 합치고, 운동·투어가 끝나면 받아들인다
@@ -3400,16 +3513,13 @@ window.addEventListener('storage', e => {
 
 /* ---------- 시작 ---------- */
 if ('serviceWorker' in navigator) {
-  // 새 버전의 서비스 워커가 넘겨받으면(controllerchange) 이 화면은 아직 옛 파일이다. 쉬고 있으면 바로 다시 열고, 무언가 하는 중이면 '새 버전' 줄만 띄운다
-  const had = !!navigator.serviceWorker.controller; // 처음 설치(넘겨받을 옛 버전이 없음)에는 다시 열 필요가 없다
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!had || reloaded) return;
-    const busy = !!P || tourOpen() || !$('#sheet').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-    if (busy || document.hidden) { update = true; renderTop(); } else { reloaded = true; location.reload(); }
+  window.AppUpdates.watch({
+    version: VER.sw, probe: 'baro:check-assets', reply: 'baro:assets',
+    idle: () => $('#view').dataset.r === 'home' && !P && !stopCheck && !tourOpen() &&
+      $('#sheet').hidden && !saveBad && !extPending && !Account.updating() && !notice && (!lost || lostSeen),
   });
   navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'ai-ready') fillOffline(); }); // 자세 인식 파일을 다 받았다
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => fillOffline()).catch(() => { offlineReady = 'unsupported'; });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).then(() => fillOffline()).catch(() => { offlineReady = 'unsupported'; });
 } else offlineReady = 'unsupported';
 checkOffline();
 // 비회원 원본은 baro.v1에 유지한다. 연결을 확인한 기기에서만 해당 회원의 별도 저장본을 연다.
@@ -3439,10 +3549,12 @@ const Account = BaroAccount.create({
   open: openSheet,
   linked: () => !!localOwner && localOwner === signedInUid,
   select(uid) {
+    const changed = signedInUid !== uid;
     signedInUid = uid;
     const before = localOwner;
     switchProfile();
     if (before !== localOwner) { route(); void recoverDraft(); }
+    else if (changed && !P && $('#settingsPanel')) route();
   },
   snapshot: localSnapshot,
   apply(uid, history, stamp) {
@@ -3456,6 +3568,7 @@ const Account = BaroAccount.create({
       next.golf = { ...g, paid: [...new Set([...(g.paid || []), ...imported.map(entryKey)])] };
       next.history = history;
     }
+    SC.rememberWeekGoal(next, today());
     const raw = JSON.stringify(next);
     try { localStorage.setItem(accountKey(uid), raw); } catch { throw { code: 'records/local' }; }
     switchProfile();
