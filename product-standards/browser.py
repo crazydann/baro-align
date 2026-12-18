@@ -62,6 +62,10 @@ def selector(key):
 
 
 def exercise(browser, key, binding, *, check_start=False):
+    if key in ("do:memberGuideStart", "do:memberGuideLater"):
+        for external in (False, True):
+            exercise_signup_guide(browser, key, binding["event"], external)
+        return
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
@@ -91,9 +95,45 @@ def exercise(browser, key, binding, *, check_start=False):
         context.close()
 
 
+def exercise_signup_guide(browser, key, event, external):
+    """Use a fresh guest for each choice because the guide only appears once."""
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver, until
+    options = {"user_agent": "Mozilla/5.0 (Linux; Android 13) KAKAOTALK"} if external else {}
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce", **options)
+    try:
+        receiver = Receiver(guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route("**/assets/members-api.js", lambda route: route.fulfill(path=staged("analytics/stages/members-api.js")))
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        form = ConsentForm(page)
+        form.check_dialog()
+        assert not receiver.calls and not page.locator("#popup[open] #signup-guide").count()
+        form.save()
+        screen = "signup_guide_external" if external else "signup_guide"
+        props = receiver.properties
+        until(page, lambda: props("signup_guide_viewed") and
+              any(p["screen_id"] == screen for p in props("screen_viewed")), "Missing " + screen)
+        page.locator("#popup[open] #signup-guide " + selector(key)).tap()
+        start = key == "do:memberGuideStart"
+        destination = "auth_screen_viewed" if start else "creator_viewed"
+        until(page, lambda: props("control_activated") and props(event) and props(destination), key)
+        assert len(props("signup_guide_viewed")) == len(props(event)) == 1
+        assert not props("signup_guide_dismissed" if start else "signup_guide_started")
+        assert not props("auth_started"), "Opening the membership screen is not authentication"
+        assert [(p["screen_id"], p["action_id"]) for p in props("control_activated")] == [(screen, key)]
+        assert not receiver.errors, receiver.errors
+        print("Verified HTTP V2", screen, key, "→", event)
+    finally:
+        context.close()
+
+
 def capture_bindings(browser, bindings):
     """Run app-specific scenarios as one consenting guest in an offline context."""
-    from capture import ConsentForm, ORIGIN, SCOPE, Receiver
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver, dismiss_signup_guide
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
@@ -106,6 +146,7 @@ def capture_bindings(browser, bindings):
         page.on("pageerror", lambda error: receiver.errors.append(str(error)))
         page.goto(ORIGIN + SCOPE)
         ConsentForm(page).save()
+        dismiss_signup_guide(page)
         nested = {}
         for key, binding in bindings:
             if binding.get("frame") == "club-jobs":
@@ -114,6 +155,10 @@ def capture_bindings(browser, bindings):
             exercise_capture(page, receiver, key, binding)
         if nested:
             exercise_club_jobs(page, receiver, nested)
+        if any(key == "do:golfInvite" for key, _ in bindings):
+            exercise_directory(page, receiver)
+        if any(key == "do:ghostResume" for key, _ in bindings):
+            exercise_ghost(page, receiver)
         if any(key == "do:tourStart" for key, _ in bindings):
             exercise_tour(page, receiver)
             exercise_shot_controls(page, receiver)
@@ -125,6 +170,8 @@ def exercise_capture(page, receiver, key, binding):
     """Verify an allowlisted tap and its outcome on the actual HTTP V2 transport."""
     from capture import until
     receiver.events.clear()
+    if key == "do:autoSwing":
+        page.emulate_media(reduced_motion="no-preference")
     page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
     for control in binding.get("before", []):
         page.locator(selector(control)).tap()
@@ -146,6 +193,19 @@ def exercise_capture(page, receiver, key, binding):
     target.wait_for()
     frames = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
     page.evaluate(frames)
+    if key in ("do:golfListMe", "do:golfNotNow"):
+        page.locator("#golfer-offer").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("golfer_listing_offered"), "Missing visible home offer")
+        page.evaluate("actions.home()")
+        if key == "do:golfListMe":
+            page.evaluate("arenaFixture.unavailable = true")
+            target.tap()
+            until(page, lambda: receiver.properties("golfer_publish_failed"), "Missing failed home listing")
+            page.evaluate("arenaFixture.unavailable = false")
+            assert not page.evaluate("arenaFixture.directory.some(p => p.basic)")
+        page.evaluate(frames)
+        assert len(receiver.properties("golfer_listing_offered")) == 1
+        assert not receiver.properties("golfer_profile_published")
     receiver.events.clear()
     target.tap()
     name = binding["event"]
@@ -158,7 +218,36 @@ def exercise_capture(page, receiver, key, binding):
     taps = receiver.properties("control_activated")
     assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
+    if key in ("do:golfListMe", "do:golfNotNow"):
+        assert not receiver.properties("golfer_profile_hidden")
+        assert page.evaluate("arenaFixture.directory.some(p => p.basic)") == (key == "do:golfListMe")
+        assert len(receiver.properties("golfer_profile_published")) == int(key == "do:golfListMe")
+        assert not receiver.properties("golfer_listing_offered")
     assert not receiver.errors, (key, receiver.errors)
+    if name == "setting_changed":
+        kind = "large_text" if key == "do:textSize" else "auto_swing"
+        target.tap()
+        until(page, lambda: len(receiver.properties(name)) == 2, "Missing second settings save")
+        changes = receiver.properties(name)
+        assert [p["setting_id"] for p in changes] == [kind, kind]
+        assert {p["option_id"] for p in changes} == {"on", "off"}
+        page.evaluate("""() => {
+          const save = Storage.prototype.setItem
+          Storage.prototype.setItem = function(key, value) {
+            if (key === fontKey || key === swingKey) {
+              Storage.prototype.setItem = save
+              throw Error('private-toggle-failure')
+            }
+            return save.call(this, key, value)
+          }
+        }""")
+        target.tap()
+        until(page, lambda: receiver.properties("setting_save_failed"), "Missing settings failure")
+        assert len(receiver.properties(name)) == 2 and len(receiver.properties("setting_save_failed")) == 1
+        assert "private-toggle-failure" not in json.dumps(receiver.events)
+        target.tap()
+        until(page, lambda: len(receiver.properties(name)) == 3, "Missing settings retry")
+        page.emulate_media(reduced_motion="reduce")
     if name == "audio_preferences_changed":
         exercise_audio(page, receiver, key, target)
     if key == "do:statsPreview":
@@ -197,6 +286,139 @@ def exercise_capture(page, receiver, key, binding):
         assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
         assert not receiver.errors, receiver.errors
     print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_ghost(page, receiver):
+    """Run one recorded-opponent round, then reopen the result without settling again."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    receiver.events.clear()
+    page.evaluate(stage, "ghost:setup")
+    result = page.evaluate("""() => {
+      TourView.actions.tourStart()
+      const p = TourPlay.actions
+      for (let i = 0; i < 18; i++) {
+        p.tourStrike()
+        p.tourPutt(0)
+        p.tourPutt(0)
+        p.tourNext()
+      }
+      if (!$('ghost-board')) throw Error('Missing ghost scorecard')
+      Ghost.open()
+      Ghost.board()
+      return state.journey.ghost.last.result
+    }""")
+    props = receiver.properties
+    until(page, lambda: len(props("ghost_result_viewed")) == 2 and props("tour_round_completed")
+          and props("ghost_reward_claimed") and props("ghost_settled"), "Missing ghost results")
+    for event in ("tour_setup_viewed", "tour_round_started", "tour_round_completed"):
+        assert [p["tour_type"] for p in props(event)] == ["ghost"], (event, props(event))
+    assert [p["result_band"] for p in props("ghost_settled")] == [result]
+    assert len(props("ghost_reward_claimed")) == 1
+    assert not any(props(e) for e in ("ghost_save_failed", "arena_settled", "arena_score_sent"))
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 · 18 ghost holes, one reward and two scorecard views")
+
+
+def exercise_directory(page, receiver):
+    """Verify that default browsing, a search, a suggestion and a server confirmation are distinct."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    props = receiver.properties
+    receiver.events.clear()
+    page.evaluate(stage, "directory:browse")
+    until(page, lambda: props("golfer_directory_loaded"), "Missing default roster")
+    rows = page.locator('#golf-directory [data-do=golfPlayer]')
+    query = page.locator("#golf-query")
+    assert not query.input_value() and rows.count() >= 2
+    assert not props("golfer_search_applied") and not props("golfer_sort_changed")
+    query.fill("샘플23")
+    until(page, lambda: props("golfer_search_applied"), "Missing applied nickname filter")
+    assert len(props("golfer_search_applied")) == rows.count() == 1
+    query.fill("샘플999")
+    until(page, lambda: len(props("golfer_search_applied")) == 2, "Missing zero-result search")
+    assert not rows.count() and not props("golfer_directory_empty")
+    page.locator('#golf-directory [data-do=golfClear]').tap()
+    rows.first.tap()
+    until(page, lambda: props("golfer_comparison_viewed"), "Missing public comparison")
+    page.locator('#golf-profile [data-do=golfInvite]').tap()
+    confirm = page.locator('#arena-setup [data-do=arenaConfirm]')
+    confirm.wait_for()
+    assert not any(props(name) for name in ("golfer_invited", "arena_reserved", "arena_invited"))
+    confirm.tap()
+    until(page, lambda: props("golfer_invited") and props("arena_invited") and props("arena_reserved"),
+          "Missing direct invitation confirmation")
+    page.locator("#arena-detail").wait_for()
+    for event in ("golfer_invited", "arena_invited", "arena_reserved"):
+        assert len(props(event)) == 1
+    assert not props("arena_matched")
+    page.evaluate(stage, "directory:quick")
+    until(page, lambda: props("golfer_quick_suggested"), "Missing suggestion")
+    assert len(props("golfer_quick_suggested")) == 1
+    page.evaluate(stage, "directory:contact")
+    until(page, lambda: props("golfer_history_listed"), "Missing past participant in directory")
+    assert not props("golfer_directory_empty") and not props("golfer_history_failed")
+    page.locator('[data-do=golfContact]').tap()
+    page.locator("#social").wait_for()
+    assert not props("friend_request_sent") and len(props("arena_reserved")) == 1
+    page.evaluate(stage, "directory:partial")
+    until(page, lambda: props("golfer_history_failed"), "Missing partial directory")
+    assert not props("golfer_directory_empty") and len(props("golfer_history_listed")) == 1
+    page.evaluate(stage, "directory:failed")
+    until(page, lambda: props("golfer_directory_failed"), "Missing directory read failure")
+    assert not props("golfer_directory_empty")
+    # A quick suggestion can also show a comparison before we leave it.
+    comparisons = len(props("golfer_comparison_viewed"))
+    page.evaluate(stage, "directory:basic")
+    rows.first.tap()
+    page.locator("#golf-profile [data-do=golfInvite]").wait_for()
+    assert not page.locator("#golf-profile table").count()
+    page.evaluate(stage, "directory:empty")
+    until(page, lambda: props("golfer_directory_empty"), "Missing successful empty list")
+    assert not rows.count()
+    page.evaluate("GolferDirectory.relationsChanged()")
+    page.evaluate(stage, "directory:publish")
+    assert not page.locator("#golf-share-stats").is_checked()
+    assert not page.locator("#golf-share-ghost").is_checked()
+    page.evaluate("window.arenaFixture.unavailable = true")
+    page.locator('#golf-publication [data-do=golfSave]').tap()
+    until(page, lambda: props("golfer_publish_failed"), "Missing publication failure")
+    assert not props("golfer_profile_published")
+    page.evaluate("window.arenaFixture.unavailable = false")
+    page.locator('#golf-publication [data-do=golfSave]').tap()
+    until(page, lambda: props("golfer_profile_published"), "Missing successful listing after retry")
+    assert page.evaluate("arenaFixture.directory.some(p => p.uid === 'test' && p.basic && !p.ghost)")
+    assert len(props("golfer_comparison_viewed")) == comparisons, "Nickname-only profiles have no comparison"
+    for event in ("golfer_directory_empty", "golfer_publish_failed", "golfer_profile_published"):
+        assert len(props(event)) == 1, (event, props(event))
+    data = json.dumps(receiver.events, ensure_ascii=False)
+    assert not any(secret in data for secret in ("샘플23", "샘플999", "SyntheticGolfer391", "SensitiveMarker391"))
+    assert not receiver.errors, receiver.errors
+    # Visitor history and playable profiles are independent. The raw rows
+    # and historical counts must never become event properties.
+    visits = len(props("visitor_page_loaded"))
+    page.evaluate(stage, "directory:visits")
+    until(page, lambda: len(props("visitor_page_loaded")) == visits + 1, "Missing visit page")
+    page.locator("[data-do=golfVisitsMore]").tap()
+    until(page, lambda: len(props("visitor_page_loaded")) == visits + 2, "Missing visit page turn")
+    page.evaluate(stage, "directory:visits-failed")
+    until(page, lambda: props("visitor_page_failed"), "Missing visitor failure")
+    assert len(props("visitor_page_failed")) == 1
+    assert not receiver.errors, receiver.errors
+    # Both visit fixtures above have successfully read an empty player directory.
+    until(page, lambda: len(props("golfer_directory_empty")) == 3, "Missing empty player directories")
+    page.evaluate(stage, "directory:duel-failed")
+    until(page, lambda: props("duel_roster_failed"), "Missing duel roster failure")
+    page.evaluate(stage, "directory:duel")
+    until(page, lambda: props("duel_roster_listed"), "Missing duel roster result")
+    assert len(props("duel_roster_listed")) == len(props("duel_roster_failed")) == 1
+    assert len(props("golfer_directory_empty")) == 3
+    rows.filter(has_text="버디87a41c").tap()
+    page.locator('#golf-profile [data-do=golfInvite]').tap()
+    confirm.tap()
+    until(page, lambda: len(props("golfer_invited")) == 2, "Missing confirmed alias invitation")
+    assert not receiver.errors and "87a41c" not in json.dumps(receiver.events, ensure_ascii=False)
+    print("Verified HTTP V2 · empty and public lists, nickname-only, duel names, search, invite and retry")
 
 
 def exercise_club_jobs(page, receiver, bindings):
