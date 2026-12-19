@@ -255,11 +255,25 @@ async function verifyLists(browser) {
     // A file picker can open before the next IntersectionObserver callback.
     await page.locator('label[for="backupIn"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
     await expectAction('control_viewed', 'id:backupIn', 1);
+    // Hold the read open so even a fast device sees the disabled state.
+    // This is a second impression, but still a single picker activation.
+    await page.evaluate(() => {
+      const read = File.prototype.text;
+      File.prototype.text = function () {
+        File.prototype.text = read;
+        return new Promise(resolve => { window.finishBackupRead = () => resolve(read.call(this)); });
+      };
+    });
     const picker = page.waitForEvent('filechooser');
     await tap('label[for="backupIn"]');
     await (await picker).setFiles({ name: marker + '.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+    await expectAction('control_viewed', 'id:backupIn', 2);
+    await page.evaluate(() => window.finishBackupRead());
     await expectCounts({ backup_failed: 1, backup_finished: 0 });
-    for (const name of ['control_viewed', 'control_activated']) await expectAction(name, 'id:backupIn', 1);
+    await expectAction('control_activated', 'id:backupIn', 1);
+    const backupStates = name => props(name).filter(p => p.action_id === 'id:backupIn').map(p => p.control_state);
+    assert.deepEqual(backupStates('control_viewed').sort(), ['disabled', 'enabled']);
+    assert.deepEqual(backupStates('control_activated'), ['enabled']);
     assert(!JSON.stringify(events).includes(marker));
     assert(!props('schedule_change_finished').some(p => JSON.stringify(p).includes(time)));
 
