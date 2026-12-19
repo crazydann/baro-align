@@ -1044,8 +1044,19 @@ if __name__ == "__main__":
             if GOLF:
                 golf_participation_recovery(chromium)
                 golf_member_welcome(chromium)
-            heatmaps(chromium)
-            heatmaps(chromium, short=True)
+            failures = 0
+            for index in range(10):
+                try:
+                    heatmaps(chromium)
+                    heatmaps(chromium, short=True)
+                except Exception as error:
+                    trace = error.__traceback__
+                    while trace.tb_next:
+                        trace = trace.tb_next
+                    stage = trace.tb_frame.f_code.co_name
+                    print(f'::error file=product-standards/capture.py,line={trace.tb_lineno}::{stage} sample {index+1} {type(error).__name__} line {trace.tb_lineno}')
+                    failures += 1
+            assert not failures, failures
             guest_entry(chromium)
             guest_entry(chromium, standalone=True)
             guest_entry(chromium, "?via=sms")
