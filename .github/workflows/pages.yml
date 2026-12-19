@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           repository: crazydann/golfer_maker
-          ref: a7ca53f5c95d940fac87197fdabee71f6110efad
+          ref: f3a01d7c5f3e4506612825c7feda3756115f49b4
           persist-credentials: false
           path: .shared-rules
           sparse-checkout: |

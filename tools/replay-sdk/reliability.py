@@ -53,7 +53,8 @@ def exercise(browser, withdraw):
             window.fetch = async (...args) => {
                 const response = await original(...args)
                 if (response.status === 503) {
-                    const key = "portfolio.guest.v4"
+                    window.__withdrawnReplay = ProductReplay.properties()["[Amplitude] Session Replay ID"]
+                    const key = "portfolio.guest.v5"
                     const oldValue = localStorage.getItem(key)
                     localStorage.removeItem(key)
                     window.dispatchEvent(new StorageEvent("storage", {key, oldValue, newValue: null}))
@@ -64,8 +65,12 @@ def exercise(browser, withdraw):
     ConsentForm(page).save()
     until(page, lambda: receiver.snapshots, "Missing initial Replay upload")
     if withdraw:
-        until(page, lambda: page.evaluate("""!localStorage.getItem('portfolio.guest.v4') &&
-            !Object.keys(ProductReplay.properties()).length"""), "Guest grant still live")
+        # A removed grant shows the notice again. Its new recording stays in
+        # memory and uploads nothing, so only the withdrawn run must be gone.
+        until(page, lambda: page.evaluate("""typeof window.__withdrawnReplay === 'string' &&
+            !localStorage.getItem('portfolio.guest.v5') &&
+            ProductReplay.properties()['[Amplitude] Session Replay ID'] !== window.__withdrawnReplay"""),
+              "Guest grant still live")
         page.wait_for_timeout(1300)
         assert len(receiver.snapshots) == 1 and not receiver.frames
         assert not receiver.properties("replay_snapshot_sent")

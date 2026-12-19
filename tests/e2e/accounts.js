@@ -415,7 +415,7 @@ async function run(browser, base) {
     assert.ok(receipt.updatedAt);
     const expected = { revision, baro, golf: 0, link: false, since: { baro: baro ? approvedAt : 0, golf: 0 } };
     assert.deepEqual(consents[revision - 1], expected);
-    assert.deepEqual(receipt, { version: '20261217-pilot-v2', ...expected, updatedAt: receipt.updatedAt });
+    assert.deepEqual(receipt, { version: '20261219-pilot-v3', ...expected, updatedAt: receipt.updatedAt });
     if (revision === 3) assert.deepEqual(await readDocument(consentPath), receipt);
   }
   assert.deepEqual(consents[3], consents[2]);

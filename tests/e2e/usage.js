@@ -92,10 +92,17 @@ async function verify(browser) {
   await all.waitFor();
   assert.equal(events.length, 0);
   await acceptPilot(page);
-  await expectCounts({ service_opened: 1 });
-  const receipt = () => page.evaluate(() => JSON.parse(localStorage.getItem('portfolio.guest.v4')));
+  // 거절 기록이 있는 브라우저의 안내 단계는 참여한 세션에서 그 신원으로 함께 보낸다(3차 안내).
+  await expectCounts({ service_opened: 1, pilot_notice_decided: 1 });
+  const opened = events.find(e => e.event_type === 'service_opened');
+  for (const step of events.filter(e => e.event_properties.screen_id === 'pilot_notice')) {
+    assert.deepEqual([step.device_id, step.session_id], [opened.device_id, opened.session_id]);
+    assert(step.time <= opened.time && step.event_id < opened.event_id, step.event_type);
+  }
+  assert.equal(events.find(e => e.event_type === 'pilot_notice_decided').event_properties.decision, 'accepted');
+  const receipt = () => page.evaluate(() => JSON.parse(localStorage.getItem('portfolio.guest.v5')));
   const guest = await receipt();
-  assert.equal(guest.version, 'guest-20261216-v5');
+  assert.equal(guest.version, 'guest-20261219-v6');
   assert.deepEqual([guest.baro, guest.golf, guest.link], [15, 0, false]);
   await page.setViewportSize({ width: 320, height: 568 });
   await tap('#settingsLink');
@@ -214,6 +221,8 @@ async function verify(browser) {
   const allowed = new Set(Object.keys(require('../../analytics/properties.json').defined));
   // 공식 SDK 표준 이벤트는 이벤트마다 등록한 필드만 더 쓸 수 있다.
   const standard = new Map(require('../../analytics/events.json').automatic.standard.map(e => [e.name, new Set(e.fields)]));
+  // 참여 안내 단계는 안내에 등록한 속성만 쓴다.
+  const notice = new Map(require('../../analytics/events.json').automatic.notice.map(e => [e.name, new Set(e.properties)]));
   for (const event of events) {
     assert.equal(event.user_id, undefined);
     assert.equal(event.event_properties.service, 'baro-align');
@@ -221,9 +230,11 @@ async function verify(browser) {
     assert.equal(event.event_properties.identity_scope, 'guest_app');
     assert.equal(event.event_properties.entry_type, 'unmarked');
     for (const prop of Object.keys(event.event_properties)) {
-      assert(allowed.has(prop) || standard.get(event.event_type)?.has(prop), event.event_type + ' ' + prop);
+      assert(allowed.has(prop) || standard.get(event.event_type)?.has(prop) ||
+        (event.event_properties.screen_id === 'pilot_notice' && notice.get(event.event_type)?.has(prop)), event.event_type + ' ' + prop);
     }
   }
+  // 새로고침에 끊긴 요청은 다음 페이지에서 같은 insert_id로 다시 올 수 있다. 수신기(pilot.js)는 같은 내용인지 확인하고 한 번만 센다.
   assert.equal(new Set(events.map(e => e.insert_id)).size, events.length);
   await expectCounts({ [firstHome]: 0 });
   console.log('ok   모바일 게스트 동의, 루틴, 중단·부분 저장·복구·완료, 도감, 투어, 민감정보 제외');

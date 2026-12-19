@@ -30,13 +30,25 @@ async function acceptPilot(page) {
 }
 
 // 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
-async function mockPilot(context, events = []) {
+async function mockPilot(context, events = [], resent = []) {
+  const seen = new Map();
   const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Headers': '*' };
   await context.route('https://api2.amplitude.com/2/httpapi', route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     const batch = req.postDataJSON().events;
-    events.push(...batch);
+    // Amplitude keeps one event per insert_id. A row that a reload cancelled
+    // can be resent from the next page (3차 안내); it must be the same row.
+    for (const event of batch) {
+      const prior = seen.get(event.insert_id);
+      if (prior) {
+        assert.deepEqual(event, prior, '재전송한 이벤트가 바뀌었어요: ' + event.event_type);
+        resent.push(event.event_type);
+        continue;
+      }
+      seen.set(event.insert_id, event);
+      events.push(event);
+    }
     return route.fulfill({ headers, json: { code: 200, events_ingested: batch.length } });
   });
   await context.route('https://sr-client-cfg.amplitude.com/config/**', route => route.fulfill({

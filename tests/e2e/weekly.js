@@ -95,7 +95,10 @@ async function run(browser) {
   console.log('ok   320px·390px, 운동일·부분 저장·복귀 · 한 번만 노출하고 날짜와 목표는 전송하지 않음');
   await page.clock.setFixedTime(new Date('2026-12-21T10:00:00+09:00'));
   await page.reload();
-  await acceptPilot(page); // 24시간이 지나 만료된 비회원 참여를 다시 확인한다.
+  // 8.28: a guest's participation lasts up to 30 days, so five days later the visit simply continues.
+  await page.locator('#tabs [data-r=stats]').waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#consent-center[open]').count(), 0, '30일 안의 재방문에 참여를 다시 묻지 않아요');
   await tap('#tabs [data-r=stats]');
   await tap('#weeklyToggle');
   await weeklyViews(3);

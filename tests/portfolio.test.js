@@ -193,13 +193,16 @@ async function check() {
       assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
-        app_version: '8.27', event_id: i + 1, user_id: verified, event_type: i ? complete : open, time, insert_id, device_id, session_id,
+        app_version: '8.28', event_id: i + 1, user_id: verified, event_type: i ? complete : open, time, insert_id, device_id, session_id,
+        // 8.28: the web platform and the sender's IP, from which Amplitude estimates a rough location.
+        platform: 'Web', ip: '$remote',
         event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser',
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' }
       }] });
     }
     assert.equal(ids.size, calls.length);
-    assert.doesNotMatch(JSON.stringify(calls), /demoSharedMember01|member@|invite|form|github\.io/);
+    // The rejected form field, not the word inside "platform".
+    assert.doesNotMatch(JSON.stringify(calls), /demoSharedMember01|member@|invite|"form"|github\.io/);
   }
   console.log('ok   앱 시작 한 번 · 운동 완료별 고유 UUID · 지정한 Amplitude 프로젝트 한 곳에 공통 필드만 전송');
 
@@ -262,8 +265,14 @@ async function check() {
     assert.equal(client.isEnabled(), false);
     assert.equal(await client.record(open), false);
     assert.equal(calls.length, 1);
-    assert.equal(storage.size, 1);
+    // 8.28: the transient network failure waits for a later visit of the same
+    // participation, without the email. A failed response is not kept.
+    assert.equal(storage.size, 2);
+    const kept = JSON.parse(storage.get('baro-align.analytics.retry.v1'));
+    assert.equal(kept.rows.length, 1);
+    assert.equal(kept.rows[0].event_type, complete);
+    assert.ok(!('user_id' in kept.rows[0]) && !JSON.stringify(kept).includes('@'));
   }
-  console.log('ok   EU 전송 경로 · 저장소와 통신 오류 시 중단 · 재전송 대기열을 저장하지 않음');
+  console.log('ok   EU 전송 경로 · 저장소와 통신 오류 시 중단 · 일시 실패만 이메일 없이 재전송 대기');
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });

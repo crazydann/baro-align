@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.27에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.28에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v55`와 `55`이다. `VER.name`을 `v8.27`로 설정하면 설정 화면에 **바로 v8.27 (55)**가 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.27`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v56`과 `56`이다. `VER.name`을 `v8.28`로 설정하면 설정 화면에 **바로 v8.28 (56)**이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.28`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -176,7 +176,7 @@ GitHub Actions에서 처음 돈 결과다(앱은 v7.0 그대로, 확인만 더�
 
 ## 11. v8.8 통합 계정과 공개 사이트 검사
 
-- `accounts`와 `webkit`은 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/a7ca53f5c95d940fac87197fdabee71f6110efad/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
+- `accounts`와 `webkit`은 `test`와 동시에 시작한다. 회원 검사와 기존 계산·브라우저 검사가 모두 통과해야 배포한다. 골퍼 메이커의 [공통 규칙](https://github.com/crazydann/golfer_maker/blob/f3a01d7c5f3e4506612825c7feda3756115f49b4/firestore.rules)과 에뮬레이터 설정을 지정한 커밋에서 읽는다. 규칙을 변경할 때는 양쪽 프로젝트에서 확인한 뒤 워크플로의 커밋을 갱신한다.
 - Firebase CLI 15.40.0의 공식 Linux 실행 파일을 SHA-256으로 확인하고 Java 21에서 데모 프로젝트만 실행한다. 회원 테스트에는 실제 SDK와 데모 인증 메일 코드, 모의 Google 계정, 별도 브라우저 두 개를 쓴다. 공통 UID와 로그인 분리, 가입·인증·비밀번호 변경, 동의 전 쓰기 차단, 기록 병합, 계정 전환, 서버 기록 삭제, 오프라인 재실행을 확인한다.
 - `tests/e2e/google.js`는 Chrome과 WebKit에서 실제 Firebase SDK에 모의 네트워크 응답을 제공한다. iPhone 홈 화면 방식의 창 열기와 재시도, 팝업 차단, 취소, 시트 닫기, 오프라인 전환과 시간 초과를 검사한다. WebKit은 Playwright Core가 지정한 버전을 사용한다. 실제 iOS 홈 화면의 창 전환과 개인 Google 계정 승인은 실기기에서 별도로 확인한다.
 - `tests/e2e/accounts.js`는 Auth 에뮬레이터의 Google 응답을 보류하고, 취소한 뒤 응답이 도착해도 영구 로그인과 기록 저장이 일어나지 않는지 확인한다.
@@ -200,7 +200,7 @@ Firestore 에뮬레이터가 없는 개발 환경에서는 Auth 에뮬레이터�
 
 ## 12. v8.17 시범 서비스 참여와 첫 로그인 가이드 검사
 
-- `node --test product-standards/*.test.mjs`에서 구버전 허용·거절 재안내, 앱별 별도 참여와 철회, 비회원 24시간, 인증된 회원 이메일 ID와 실험용 가명 ID와 최신 계정 결정의 보존을 확인한다.
+- `node --test product-standards/*.test.mjs`에서 구버전 허용·거절 재안내, 앱별 별도 참여와 철회, 비회원 30일, 인증된 회원 이메일 ID와 실험용 가명 ID와 최신 계정 결정의 보존을 확인한다.
 - 참여 화면은 약관과 분석 항목 전체, 나이, 미국 이전을 확인해야 통과한다. 공개 주소의 실제 브라우저에서는 참여 거절과 재방문을 확인한다. 전체 동의 테스트는 모의 수신기를 쓰거나 오프라인으로 격리한다. 가상 팝업 시연은 실제 구매나 마케팅 수신에 연결하지 않는다.
 - `node tests/portfolio.test.js`로 가이드가 준비되는 동안 통계만 허용한 회원, 쿼리 주소, 숨긴 탭, 오프라인, 계정 변경, 동의 철회를 구분한다.
 - `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`는 모바일 브라우저에서 실제 가입·참여 화면과 배포용 SDK 연결 코드를 사용한다. Firebase 응답, CDN 스크립트와 분석 서버는 로컬에서 대체한다. 첫 홈과 가이드 준비가 모두 확인되어야 `pilot_first_login_home_viewed`가 HTTP와 G&S에 각각 한 번 전달된다. 다른 기기의 선가입, 늦은 동의, 준비 중 화면 이동, 재로그인, 새로고침, 골퍼 메이커의 기존 동의 동기화 지연도 검사한다.
@@ -217,6 +217,16 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 ```
 
 별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
+
+## v8.28 3차 안내 검증
+
+회원 `20261219-pilot-v3`, 비회원 `guest-20261219-v6` 안내로 바뀐다. 골퍼 메이커 저장소의 `firestore.rules`가 v3 동의를 받도록 먼저 게시되어야 하고 `pages.yml`의 accounts 작업이 참조하는 골퍼 메이커 커밋도 그 규칙을 포함해야 한다.
+
+- `node --test product-standards/*.test.mjs`의 `retry.test.mjs`가 참여 후 일시 오류(통신 오류·429·5xx)로 실패한 이벤트만 이메일 없이 200건·7일까지 남는지, 같은 참여의 다음 세션에서 원래 `insert_id`로 한 번만 다시 보내는지, 거절·새 참여·영구 오류·만료 때 지워지는지 검사한다. `consent.test.mjs`와 `guest-link.test.mjs`는 30일 비회원 참여, 앱별 임시 기기 ID 유지, 로그인 때 2차 기록 삭제를 확인한다. `autocapture.test.mjs`는 공개 버튼 문구와 기기 정보 필드를 확인한다.
+- `python3 product-standards/capture.py`가 처음 방문한 비회원의 안내 단계와 참여 후 `service_opened`가 같은 기기·세션·번호로 이어지는지, 거절 기록이 있는 브라우저와 회원의 안내 단계가 참여 전에는 오지 않고 참여한 세션에 그 신원으로 오는지 확인한다. 참여 후 이벤트의 `platform`·`ip`·`user_agent`·`language`, `[Amplitude] Element Text`, 다시 보낸 이벤트의 동일성, 넓어진 리플레이 범위와 남은 가림도 함께 본다.
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`는 거절 기록이 남은 브라우저가 참여했을 때 안내 단계가 같은 세션의 앞부분에 들어오는지와, 새로고침으로 끊긴 요청이 같은 `insert_id`와 같은 내용으로만 다시 오는지 확인한다.
+- `python3 tools/replay-sdk/reliability.py`는 `portfolio.guest.v5` 참여를 지운 뒤 철회한 녹화가 더 전송되지 않는지 확인한다. 안내가 다시 열리면 새 녹화는 메모리에만 남는다.
+- 배포 후 `node tests/e2e/published.js`는 공개 사이트에서 처음 방문한 비회원의 익명 안내 단계를 브라우저 안에서 받는다. 운영 프로젝트로 시험 이벤트를 보내지 않는다.
 
 ## v8.27 공식 SDK와 익명 안내 검증
 

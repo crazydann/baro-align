@@ -67,7 +67,7 @@ function snapshot(snap) {
   return { version, revision, count, payload, updatedAt: updatedAt.toMillis() };
 }
 
-const consentVersion = '20261217-pilot-v2';
+const consentVersion = '20261219-pilot-v3';
 function consentChoice({ golf, baro, link } = {}) {
   if (![golf, baro].every(level => level === 0 || level === 15) ||
       typeof link !== 'boolean' || (link && (golf !== 15 || baro !== 15))) throw error('consent/invalid');
@@ -88,8 +88,9 @@ function consentSnapshot(snap) {
   if (!Number.isSafeInteger(revision) || revision < 1 ||
       typeof updatedAt?.toMillis !== 'function') throw error('consent/invalid');
   const time = Math.floor(updatedAt.toMillis());
-  // Prior notices did not cover email IDs. Keep only the revision and receipt time.
-  if (version === '20261216' || version === '20261216-pilot-v1')
+  // Prior notices did not cover email IDs, or the notice screen, device
+  // details, location and visible labels. Keep only the revision and receipt time.
+  if (version === '20261216' || version === '20261216-pilot-v1' || version === '20261217-pilot-v2')
     return { golf: 0, baro: 0, link: false, revision, time, legacy: true };
   if (version !== consentVersion) throw error('consent/invalid');
   const choice = consentChoice(data);
