@@ -118,11 +118,11 @@
     "vendor/amplitude/client.js": {
       "listener:click": {
         "count": 1,
-        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+        "exclude": "공통 클릭 리스너의 호출 수는 제외. 허용한 버튼과 탭은 control_viewed와 control_activated를 구분하고 계정 창 내부 동작은 제외"
       },
       "listener:change": {
         "count": 1,
-        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+        "exclude": "공통 변경 리스너의 호출 수는 제외. 도감 검색 등 허용한 입력은 변경 확정 시 control_activated를 기록하며 입력값은 제외"
       }
     },
     "vendor/account/account.js": {

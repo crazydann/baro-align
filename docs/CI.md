@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.22에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.23에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v50`와 `50`다. `VER.name`을 `v8.22`로 설정하면 설정 화면에 **바로 v8.22 (50)** 이 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.22`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v51`과 `51`이다. `VER.name`을 `v8.23`으로 설정하면 설정 화면에 **바로 v8.23 (51)**이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.23`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -54,12 +54,12 @@ v8.22에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, �
 
 흐름 F에서는 실제로 생성한 임시 기록을 쓴다. 운동을 마친 뒤 같은 임시 기록을 다시 넣어 중복을 점검한다. 퍼팅은 앞선 네 타를 저장본에 넣고 마지막 샷의 힘과 임팩트를 브라우저에서 직접 고른다. 흐름 G는 카메라가 앱에 전달하는 판정만 모의로 만든다. 실제 자세 판정과 시간 기준은 `tests/coach.test.js`의 관절 데이터로 따로 확인한다.
 
-### v8.19 브라우저 검사
+### 브라우저 검사
 
 | 파일 | 확인할 결과 |
 |---|---|
 | `smoke.js` 흐름 F | 이어하기 안내 비교는 기본으로 꺼져 있다. 켠 뒤 320px 화면에서 안내와 시작 버튼이 보이고 다음 동작 완료가 한 번만 집계된다. 비교 결과는 운동 저장본과 분리한다. |
-| `usage.js` | 카메라 점검 준비 실패, 중단, 정상 종료를 모의 판정으로 구분한다. 운동 시작과 완료로 집계되지 않고 HTTP 본문에 앱 버전만 추가되는지 확인한다. |
+| `usage.js` | 카메라 점검 준비 실패, 중단, 정상 종료를 모의 판정으로 구분한다. 운동 시작과 완료로 집계되지 않는지, HTTP 본문에 앱 버전이 있고 개인 측정값이 빠졌는지 확인한다. |
 | `weekly.js` | 320px와 390px 화면에서 회고를 열고 주를 선택한다. 월요일 집계 갱신, 과거 운동 보존, 중복 전송 방지와 개인 수치 제외를 확인한다. |
 | `upgrade.js` | 같은 로컬 주소에서 연속 두 버전을 제공한다. 실제 서비스 워커가 운동 중 새 버전을 설치해도 화면이 유지되고, 오프라인 대기 후 온라인 홈에서 한 번만 새로고침하며 저장본이 보존돼야 한다. |
 
@@ -217,3 +217,11 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 ```
 
 별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
+
+## v8.23 노출·이탈과 Replay 전송 검증
+
+[분석 검증 명령](tracking-plan.md#변경과-확인)을 저장소 루트에서 실행한다. 브라우저의 분석 요청은 격리된 수신기로 보낸다.
+
+- `python3 tests/e2e/wave.py`로 회원과 비회원의 실제 노출, 조작, 화면 전환, 앱 숨김과 이탈을 검사한다. 수신 순서가 달라도 같은 세션의 `event_id`로 조작 전후를 확인한다.
+- `python3 tools/replay-sdk/reliability.py`로 리플레이 초기 전송 장애와 재시도, 탭 숨김, 참여 종료 시 전송 중단을 검사한다.
+- 같은 커밋의 Pages와 `published`를 확인한 뒤 [운영 점검](analytics-operations.md#v823-배포-후-점검)에서 프로젝트 수신과 실제 재생을 따로 확인한다.

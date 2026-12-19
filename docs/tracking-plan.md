@@ -15,7 +15,7 @@
 
 ### 분석 ID와 동의 버전
 
-일반 행동은 HTTP V2로 보낸다. `identity_scope`는 행동 시점에 확인한 참여 범위다. 이 값이 달라도 같은 이메일이 기록될 수 있다. 설정 창의 노출·조작·동의·거절·닫기 이벤트는 수집하지 않는다. 이전 기록에 범위를 추정해 채우지 않는다.
+일반 행동은 HTTP V2로 보낸다. `identity_scope`는 행동 시점에 확인한 참여 범위다. 이 값이 달라도 같은 이메일이 기록될 수 있다. 시범 서비스 참여 설정 창의 노출·조작·동의·거절·닫기 이벤트는 수집하지 않는다. 이전 기록에 범위를 추정해 채우지 않는다.
 
 |행동 당시 범위|분석에 쓰는 ID|
 |---|---|
@@ -48,16 +48,36 @@
 - 앱 실행 방식의 구분으로, 처음 허용된 온라인 세션에서 쿼리가 정확히 `?via=sms` 하나이고 해시가 없을 때 주소를 정리하고 `entry_type=sms_link`로 분류한다. 나머지는 `unmarked`다. 다른 쿼리나 초대 주소는 수정하지 않는다. 정리할 수 없으면 일반 이벤트만 보내고 해당 쿼리 주소에서 리플레이와 실험은 제한한다.
 - 기존 회원 ID 유무를 `visitor_type=guest` 또는 `member`로 구분한다. 비회원에게 회원 ID를 만들지 않는다. 두 속성은 현재 분석 세션의 이벤트에 붙고 타기팅을 위해 전달하지 않는다. 일반 주소로 새로고침하거나 사용자·세션을 바꾸면 문자 표식을 이어 붙이지 않는다.
 - Amplitude에서 `service_opened`의 Event Totals를 `entry_type`과 `visitor_type`으로 나눈다. 실제 문자 클릭 수나 고유 수신자 수로 해석하지 않는다. 전달된 문자용 링크도 같은 값이다. 과거 버전의 이벤트에는 속성이 없다. 기존 일반 링크에는 유입원을 추정해 넣지 않는다.
-- 첫 행동은 같은 세션에서 `service_opened` → `screen_viewed` → `control_activated` → `workout_started` 순으로 확인한다. 동의 화면은 분석에서 제외한다. 가입이나 로그인으로 ID가 바뀐 전후를 임의로 연결하지 않는다.
+- 첫 행동은 같은 세션에서 `service_opened` → `screen_viewed` → `control_viewed` → `control_activated` → `workout_started` 순으로 확인한다. 동의 화면은 분석에서 제외한다. 가입이나 로그인으로 ID가 바뀐 전후를 임의로 연결하지 않는다.
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 59개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 64개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 중단 후 재개와 부분 저장을 끝까지 마친 운동과 구분한다.
 - `replay_started`는 캡처 시작과 SDK 연결 ID를 확인한 시점이다. 참여 후 측정 대상 세션의 100%가 목표다. 로컬 기본 가림은 `light`로 일반 안내와 버튼, 공개 조작 상태를 보인다. 원격 중지·표본 비율·최소 길이·타기팅·추가 가림과 실제 재생은 따로 확인한다. [가림 범위와 SDK 빌드](../tools/replay-sdk/README.md)를 참고한다. 쿼리나 초대 코드가 있는 주소, 인증 폼과 개인 기록은 리플레이에서 제외한다.
 - 가상 광고 팝업이나 새 실험이 추가될 때 요청·실제 노출·반응을 구분한다. 가이드·설문 SDK가 직접 보내는 이벤트가 있는지 먼저 대조한다.
+
+### Wave 분석 기준
+
+`mk-demo-baro-align`에서 `app_version=8.23`을 선택한다. 같은 기간의 세션을 `visitor_type=guest`와 `member`로 나눠 단계별 분모와 전환 수를 함께 표시한다. 비회원 기기 수로 사람 수를 추정하거나 가입 전후 세션을 합치지 않는다.
+
+**홈에서 운동을 시작하기까지**
+
+1. 홈에서 활성화된 운동 시작 버튼을 본 세션을 분모로 둔다. `screen_id=home`, `action_id=data:start`, `surface=home_primary`, `control_state=enabled`를 모두 만족하는 첫 `control_viewed`를 찾는다. 화면 진입만으로 버튼이 보였다고 간주하지 않는다.
+2. 같은 세션에서 같은 조건으로 `control_activated`가 뒤따른 비율을 구한다. 같은 시작 버튼을 루틴 창에서 누른 경우는 `surface=dialog`로 분리한다. 다른 위치는 홈의 나머지 요소(`home_other`), 탐색 메뉴(`navigation`), 일반 화면(`screen`)으로 구분한다.
+3. 버튼을 누른 세션 중 `workout_started`가 발생한 비율과 시작 후 `workout_completed`까지 간 비율을 구한다. 이어하기(`workout_resumed`), 중단 선택(`workout_exit_selected`), 부분 저장(`workout_partial_saved`), 저장 실패(`workout_save_failed`)를 구분한다. `workout_completed`는 전체 결과의 기기 저장까지 확인한 경우다. 계정 저장 성공은 `cloud_save_finished`로 확인한다.
+
+|신호|해석할 때 주의할 점|
+|---|---|
+|`content_viewed`|구역별 `section_id`는 오늘(`today`), 루틴 미리보기(`routine_preview`), 운동 옵션(`workout_options`), 주간 요약(`weekly_overview`), 운동 도감(`exercise_library`), 도감 필터(`library_filters`)다. 관찰 대상이 절반 이상 보일 때 센다. 구역 노출로 안쪽 버튼의 노출이나 개인 목표 달성을 추정하지 않는다.|
+|`control_viewed`|면적의 절반 이상이 화면에 들어오고 보이는 부분의 중심이 가려지지 않은 요소를 센다. 검사 전에 직접 누른 조작도 노출을 인정한다. 같은 화면을 보는 동안 같은 위치와 상태의 같은 조작은 한 번만 센다. 다른 화면이나 백그라운드에서 돌아오면 다시 센다. 비활성 상태(`disabled`)로만 본 경우는 활성 버튼 노출에서 제외한다.|
+|`control_activated`|계정 창 열기, 도감 검색창, 접힌 안내 펼치기 등도 고정 `action_id`로 구분한다. 검색어, 화면 문구나 운동 수치는 보내지 않는다.|
+|`session_backgrounded`, `session_resumed`, `page_exited`|화면 숨김, 같은 세션 복귀, 브라우저의 페이지 이탈 신호다. `page_state=cached`이면 페이지로 돌아올 수 있고 `unloaded`에는 새로고침도 포함된다. 숨김과 이탈을 더하지 않는다. 브라우저 강제 종료나 통신 중단 시 마지막 신호가 빠질 수 있다.|
+|`replay_unavailable`|주소 등 실행 제한(`restricted`)과 시작 확인 불가(`unavailable`)를 구분한다. 숨김과 이탈 시점의 `replay_state`에는 연결 확인(`ready`), 시작 중(`starting`), 비활성(`off`)도 있다. [운영 점검](analytics-operations.md#v823-배포-후-점검)에서 실제 재생과 대조한다.|
+
+같은 시점의 노출은 최대 16건씩 묶어 보내므로 수신 순서와 발생 순서가 다를 수 있다. 같은 세션에서 발생 시각이 같으면 HTTP V2 최상위 `event_id` 순으로 본다. 이 값은 세션마다 1부터 시작한다. 일반 앱 이벤트의 일시적 통신 오류와 HTTP 429·5xx에 한해 화면이 보이고 권한과 세션이 유지되는 동안 같은 `insert_id`와 `event_id`로 한 번 더 전송할 수 있다. 실험·가이드 SDK 신호와 가상 광고 전용 이벤트는 이 재시도에서 제외한다. 실패한 이벤트를 다음 방문으로 넘기지 않는다.
 
 ### 히트맵 확인
 
@@ -71,7 +91,7 @@
 
 ### 앱 버전과 운동 전후 행동
 
-HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.22`를 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
+HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.23`을 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
 
 | 이벤트 | 세는 시점과 제외 범위 |
 |---|---|
@@ -87,16 +107,18 @@ HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `
 
 ## 변경과 확인
 
-공통 전송 코드는 `vendor/amplitude/client.js`에 있다. 제품별 허용 목록과 화면 판정은 `vendor/account/portfolio.js`에 있다. 이 목록과 이름 정의, 실제 발생 지점, 테스트를 같이 갱신한다. [공통 정책](../product-standards/POLICY.md)과 앱별 배포 검증을 함께 적용한다.
+공통 전송 코드는 `vendor/amplitude/client.js`에 있다. 제품별 허용 목록과 화면 판정은 `vendor/account/portfolio.js`, 노출 판정은 `vendor/account/control-views.js`에 있다. 이 목록과 이름 정의, 실제 발생 지점, 테스트를 같이 갱신한다. [공통 정책](../product-standards/POLICY.md)과 앱별 배포 검증을 함께 적용한다.
 
 ```sh
 node product-standards/check.mjs --base origin/main
 node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs
 python3 product-standards/browser.py
 python3 product-standards/capture.py
+python3 tests/e2e/wave.py
+python3 tools/replay-sdk/reliability.py
 ```
 
-`capture.py`는 합성 사용자로 실제 SDK와 HTTP 요청 본문을 로컬에서 검증한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
+`capture.py`는 합성 사용자로 실제 SDK와 HTTP 요청 본문을, `wave.py`는 회원과 비회원의 노출·조작·이탈 순서를, `reliability.py`는 리플레이 재전송과 철회 시 중단을 로컬에서 검증한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
 
 ## 화면 실험과 가이드·설문
 

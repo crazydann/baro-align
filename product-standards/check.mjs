@@ -17,7 +17,10 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // Review the exact source expressions as well as the HTTP event contract.
 // A second argument at any other delivery site must fail the check.
 const payloads = {
-  'vendor/amplitude/client.js': { control_activated: 'control' },
+  'vendor/amplitude/client.js': {
+    control_viewed: 'control', control_activated: 'control', content_viewed: 'section',
+    session_backgrounded: 'status', page_exited: 'status', replay_unavailable: '{ replay_state: reason }',
+  },
   'assets/portfolio.js': {
     club_job_viewed: '{ job_area: area }',
     club_job_action: '{ job_control: action }',
@@ -28,11 +31,17 @@ const payloads = {
     club_caddie_changed: '{ caddie_change: action.slice(7) }',
     club_equipment_changed: '{ equipment_change: change }',
   },
+  'pwa.js': { install_prompt_resolved: '{ decision }' },
   'app.js': {
+    opportunity_selected: 'control',
+    setting_changed: '{ setting_id: setting, option_id: option }',
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
     shot_setup_cancelled: 'shotControl(control, method, tour)',
     match_hole_played: 'match', match_result_viewed: 'result',
     audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
+  },
+  'assets/member-view.js': {
+    auth_finished: "{ outcome: cancelled ? 'cancelled' : 'failed' }",
   },
   'assets/online-view.js': {
     online_filter_selected: '{ room_filter: filter }',
@@ -40,6 +49,9 @@ const payloads = {
   },
   'assets/arena.js': {
     arena_settled: '{ result_band: band }',
+  },
+  'assets/ghost.js': {
+    ghost_settled: '{ result_band: band }',
   },
   'assets/tour-play.js': {
     tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
@@ -90,7 +102,19 @@ export function validate({events, properties, components, actual, baseline, chan
   const {service, project} = events
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
-  const contracts = service === 'golfer-maker' ? {
+  // screen_id and action_id have separate common allowlists.
+  const golf = service === 'golfer-maker'
+  const placement = golf ? ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state'] :
+    ['surface', 'control_state']
+  const views = {
+    control_viewed: placement, control_activated: placement,
+    content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
+    session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
+  }
+  const contracts = golf ? {
+    ...views, opportunity_selected: placement,
+    setting_changed: ['setting_id', 'option_id'], install_prompt_resolved: ['decision'],
+    auth_finished: ['outcome'],
     club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
     club_job_started: ['job_kind'], club_job_cancelled: ['job_kind'], club_job_completed: ['job_kind', 'job_reward'],
     club_caddie_changed: ['caddie_change'], club_equipment_changed: ['equipment_change'],
@@ -99,14 +123,23 @@ export function validate({events, properties, components, actual, baseline, chan
     shot_setup_cancelled: ['shot_stage', 'control_type', 'gesture_type'],
     audio_preferences_changed: ['audio_channel', 'audio_level'],
     online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
-    arena_settled: ['result_band'],
+    arena_settled: ['result_band'], ghost_settled: ['result_band'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
     tour_round_resumed: ['half', 'hole_index'], tour_round_exited: ['half', 'hole_index'], tour_hole_completed: ['half', 'hole_index'],
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
-  } : {}
+  } : views
   const allowed = {
+    surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
+    has_dot: [false, true], control_state: ['enabled', 'disabled'],
+    season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],
+    section_id: golf ? ['today', 'golfer', 'activities', 'play_together', 'practice', 'more'] :
+      ['today', 'routine_preview', 'workout_options', 'weekly_overview', 'exercise_library', 'library_filters'],
+    replay_state: ['ready', 'starting', 'restricted', 'unavailable', 'off'], page_state: ['cached', 'unloaded'],
+    setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'],
+    decision: ['accepted', 'dismissed', 'failed'],
+    outcome: ['cancelled', 'failed'],
     job_area: ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item'],
     job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'],
     job_reward: ['paid', 'free'],
@@ -134,7 +167,7 @@ export function validate({events, properties, components, actual, baseline, chan
     mode: ['link', 'online'], strategy: ['safe', 'bold'],
     use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
     match_format: ['stroke', 'tactical', 'standard', 'handicap'],
-    tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
+    tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly', 'ghost'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
     hole_index: Array.from({ length: 18 }, (_, i) => i + 1), shot_route: ['safe', 'attack', 'none'],
   }
   const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))
