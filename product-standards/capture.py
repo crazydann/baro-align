@@ -297,7 +297,6 @@ class Receiver:
                         assert data["title"] == "" and data["type"] == "url-change-event"
                     assert data["href"] == "about:blank" or (self.heatmaps and data["href"] in public)
                     self.pages.append(data["href"])
-                    self.timeline = getattr(self,"timeline",[]) + [(frame["type"], frame["timestamp"],data["href"])]
                 if frame["type"] == 2:
                     self.inspect_node(frame["data"]["node"], self.snapshot)
                 elif frame["type"] == 3 and frame["data"]["source"] == 0:
@@ -1012,7 +1011,17 @@ def heatmaps(browser, *, short=False):
     page.wait_for_timeout(200)
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     page.wait_for_timeout(450)
-    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    # Exercise a pending render even when the browser would normally freeze
+    # the page immediately. It must not reopen the final heatmap or re-count
+    # all visible controls before an actual pageshow.
+    views = len(receiver.properties("control_viewed"))
+    page.evaluate("""() => {
+        document.body.append(document.createElement('span'))
+        window.dispatchEvent(new Event('pagehide'))
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""")
+    until(page, lambda: receiver.properties("page_exited"), "Missing exit at the end of the heatmap")
+    assert len(receiver.properties("control_viewed")) == views, "Exit repeated impressions"
     if short:
         page.wait_for_timeout(500)
         assert not receiver.interactions and not receiver.frames and not receiver.errors, "Minimum duration bypassed"
@@ -1031,9 +1040,6 @@ def heatmaps(browser, *, short=False):
     assert [e["pageUrl"] for e in scrolls] == expected
     assert scrolls[0]["maxScrollY"] >= initial_scroll
     assert scrolls[-1]["maxScrollY"] < initial_scroll, "Scroll depth leaked into the next screen"
-    names = {base: 'H',base + 'exercises': 'L', 'about:blank': 'B'}
-    diag = [(t,stamp-receiver.timeline[0][1],names.get(route, '?')) for t,stamp,route in receiver.timeline]
-    print(f"::notice::Visits {diag}")
     assert [url for url in receiver.pages if url != "about:blank"] == (expected if GOLF else [base] + expected)
     assert not receiver.errors, receiver.errors
     context.close()
@@ -1049,7 +1055,7 @@ if __name__ == "__main__":
                 golf_participation_recovery(chromium)
                 golf_member_welcome(chromium)
             failures = 0
-            for index in range(4):
+            for index in range(10):
                 try:
                     heatmaps(chromium)
                     heatmaps(chromium, short=True)
