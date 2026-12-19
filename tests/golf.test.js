@@ -614,7 +614,7 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   ok(/const into = k => \{ const a = scr !== k; scr = k; if \(a\) moved = true;/.test(ui) && /quiet = performance\.now\(\) \+ \(hard \? GRACE : NAV_MS\); soft = !hard;/.test(ui) && /arrived\(true\);/.test(fOut)
     && ['pick', 'home', 'play', 'finish', 'compResult'].every(k => /arrived\(\);/.test(fn(k))), '화면이 바뀌면 다 그린 뒤부터 유예를 셈 (홀 결과는 모든 이동 버튼, 그 밖에는 나가는 버튼)');
   ok(/if \(soft\) \{ if \(NAV\[a\] > 1 && now < quiet\) return; \}/.test(fClick) && /else if \(now < quiet \|\| beat\.busy\(now, x, y\)\) \{ beat\.tap\(now, x, y\); return; \}/.test(fClick) && /const now = when\(e\), x = e\.clientX, y = e\.clientY;/.test(fClick)
-    && /const NAV = \{ close: 2, workout: 2, new: 2, /.test(ui), "이동 버튼: 화면이 바뀐 직후에는 나가는 버튼(나가기 · 운동하러 가기 · 새 라운드)을 받지 않고('투어' 두 번에 게임이 닫히지 않게), 홀 결과에서는 치던 자리를 계속 누르는 손이 멈출 때까지 받지 않음");
+    && /const NAV = \{ close: 2, workout: 2, new: 1, /.test(ui), "새 라운드는 즉시 시작하고 나가기와 운동하러 가기는 유예한다. 홀 결과에서 연속 탭은 손이 멈출 때까지 무시한다.");
   ok(/const vd = compVerdict\(v\), had = vd\.had, wait = vd\.wait, win = vd\.win, lose = vd\.lose/.test(fRes) && /compSay\(v, vd, pn\)/.test(fRes) && /compTone\(had, win, lose\)/.test(fRes) && !/v\.dXp [<>]/.test(fRes), '대회 결과 화면의 승패는 compVerdict · compSay에서만 나옴 (화면에서 따로 계산하지 않음)');
   ok(/addEventListener\('focusin', onFocus\)/.test(ui) && /const onFocus = e => \{ const d = dlg \? \$\('#golf \.gdlg'\) : null/.test(ui), '확인 창이 열려 있는 동안 초점이 창 뒤로 가면 창의 버튼으로 되돌림');
   ok(/`<br>\$\{n\}타 · \$\{whereAt\(r\)\}` : ''/.test(fClick) && (ui.match(/whereAt\(R\)/g) || []).length >= 2 && !/홀까지 \$\{/.test(ui), "'새 라운드' 확인 창은 대회 알림 줄과 같은 말(N타 · N홀까지 / N번 홀 치는 중), 아직 안 쳤으면 그 줄 없음");

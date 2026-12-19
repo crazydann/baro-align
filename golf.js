@@ -752,7 +752,7 @@ window.Golf = (() => {
   // 화면 전환(V6 6.3): 다른 화면에서 들어올 때만 들어오는 움직임(.gscr, golf.css)을 붙인다. 같은 화면을 다시 그릴 때(지도 탭·클럽 바꾸기·샷 뒤·업그레이드)는 붙이지 않는다
   // 화면이 바뀐 직후의 탭은 앞 화면의 버튼을 누르던 손가락일 수 있다(탭인·'빨리 보기'를 연달아 누르다 그 자리에 뜬 홀 결과의 '투어 홈'을 누르는 일). 유예는 화면을 다 그린 때(arrived)부터 센다 — 그리는 데 걸린 시간만큼 줄지 않게.
   // ① 홀 결과는 치던 중에 저절로 뜬다(hard): 뜬 뒤 0.4초(GRACE)는 화면을 옮기는 버튼(NAV)을 받지 않는다. 그 뒤에도 치던 자리를 같은 박자로 계속 누르는 손은 멈출 때까지 받지 않는다(beat — 다른 자리를 누른 탭은 바로 받는다).
-  // ② 그 밖의 화면 바뀜(soft): 0.4초(NAV_MS) 동안 게임을 나가는 버튼(NAV 2: 나가기 · 운동하러 가기 · 새 라운드)만 받지 않는다 — '투어'를 두 번 눌러 게임이 닫히는 일이 없게(그 자리에 '나가기'가 뜬다). 더 기다리게 하지는 않는다: 한 번 더 누르면 나간다.
+  // ② 그 밖의 화면 바뀜(soft): '투어'를 두 번 눌러 게임이 닫히지 않도록 0.4초 동안 나가기와 운동하러 가기만 막는다. 라운드 시작은 바로 받고 기존 라운드 교체는 확인 창에서 한 번 더 묻는다.
   //    치는 화면에 들어온 직후에는 스윙 · 탭인도 0.4초 뒤부터 받는다(play) — '라운드 시작' · '이어하기'를 두 번 누른 손가락이 그 자리의 스윙 버튼을 눌러 조준 · 클럽이 잠기지 않게. 조준 · 클럽 · 지도는 늘 바로 받는다
   let scr = '', quiet = 0, soft = true, moved = false;
   const into = k => { const a = scr !== k; scr = k; if (a) moved = true; return a ? ' gscr' : ''; };
@@ -762,7 +762,7 @@ window.Golf = (() => {
   const stamp = (e, max = 250) => { const now = performance.now(), ts = e && e.timeStamp; return ts > 0 && now - ts >= 0 && now - ts < max ? ts : now; };
   // 유예(받을 때가 됐는가)를 견줄 때의 '누른 때': 화면을 그리느라 처리가 0.4초 넘게 밀린 탭도 닿은 때로 견준다(밀린 사이에 유예가 끝난 것으로 보이지 않게) — 3초 앞까지 믿는다
   const when = e => stamp(e, 3000);
-  const NAV = { close: 2, workout: 2, new: 2, home: 1, pick: 1, gender: 1, cstart: 1, cresume: 1, cresult: 1, cpast: 1, resume: 1, next: 1, finish: 1, five: 1, caddie: 1, closet: 1 };
+  const NAV = { close: 2, workout: 2, new: 1, home: 1, pick: 1, gender: 1, cstart: 1, cresume: 1, cresult: 1, cpast: 1, resume: 1, next: 1, finish: 1, five: 1, caddie: 1, closet: 1 };
   const $ = s => document.querySelector(s);
   const todayStr = () => ymd(new Date());
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

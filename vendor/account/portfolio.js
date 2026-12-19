@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.28',
+    version: '8.29',
     views,
     service: 'baro-align', path: '/baro-align/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -31,7 +31,7 @@
         option_id: ['on', 'off', 'changed']
       },
       control_viewed: views?.placements,
-      control_activated: views?.placements,
+      control_activated: { ...views?.placements, autocapture_state: ['loading', 'ready', 'off'] },
       content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },
       page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },

@@ -386,9 +386,7 @@ async function flowA(browser, base, dir) {
     if (await pick.count()) await pick.click();
     await page.locator('#golf [data-g="new"]').waitFor();
     ok(await page.locator('#golf [data-g="five"]').count() === 3, '18홀과 함께 세 가지 5타 도전을 고를 수 있음');
-    // 투어는 화면이 바뀐 뒤 0.4초 동안 '라운드 시작'도 스윙도 받지 않는다(잘못 누름 막기): 화면을 보고 누르기까지의 1초를 시계로 돌린다.
-    // (투어는 '누른 때'를 이벤트의 실제 시각으로도 재는데, 앞의 운동에서 가짜 시계가 몇 분 앞서 있어 여기서는 늘 가짜 시계의 지금으로 잰다)
-    await run(1000);
+    // 화면 전환 후 시계를 진행하지 않아도 첫 탭으로 시작한다. 스윙은 연속 탭을 막는 유예를 유지한다.
     await page.locator('#golf [data-g="new"]').click();
     await page.locator('#golf #gStage').waitFor();
     const stage = await waitDrawn('#golf #gStage');

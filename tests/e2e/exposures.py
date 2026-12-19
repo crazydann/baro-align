@@ -101,11 +101,14 @@ def check(page, receiver):
     page.tap('#golf [data-g="closet"]')
     seen("outfit_preview")
     page.tap('#golf [data-g="home"]')
-    page.wait_for_timeout(550)  # Tour ignores immediate taps after navigation.
     page.tap('#golf [data-g="new"]')
     seen("swing_preview")
     seen("swing_gauge")
     seen("course_map")
+    starts = receiver.properties("baro_tour_play_started")
+    taps = [p for p in receiver.properties("control_activated") if p.get("action_id") == "tour:new"]
+    assert [p.get("screen_id") for p in taps] == ["tour"]
+    assert [p.get("screen_id") for p in starts] == ["round"]
     page.tap('#golf .gbar [data-g="home"]')
     page.wait_for_timeout(550)
     page.tap('#golf [data-g="close"]')
