@@ -7,9 +7,12 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.26',
+    version: '8.27',
     views,
     service: 'baro-align', path: '/baro-align/',
+    // Official Browser SDK autocapture and reviewed feature flag keys.
+    autocapture: true,
+    flags: new Set(['pilot-autocapture-stop']),
     marketingEvent: 'pilot_first_login_home_viewed',
     eventOptions: {
       scroll_depth_reached: { depth_pct: [25, 50, 75, 100] },

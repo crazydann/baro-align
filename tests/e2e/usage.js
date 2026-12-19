@@ -212,13 +212,17 @@ async function verify(browser) {
   assert(!JSON.stringify(events).includes(marker));
   assert(!JSON.stringify(events).includes('test@example.com'));
   const allowed = new Set(Object.keys(require('../../analytics/properties.json').defined));
+  // 공식 SDK 표준 이벤트는 이벤트마다 등록한 필드만 더 쓸 수 있다.
+  const standard = new Map(require('../../analytics/events.json').automatic.standard.map(e => [e.name, new Set(e.fields)]));
   for (const event of events) {
     assert.equal(event.user_id, undefined);
     assert.equal(event.event_properties.service, 'baro-align');
     assert.equal(event.event_properties.visitor_type, 'guest');
     assert.equal(event.event_properties.identity_scope, 'guest_app');
     assert.equal(event.event_properties.entry_type, 'unmarked');
-    for (const prop of Object.keys(event.event_properties)) assert(allowed.has(prop), prop);
+    for (const prop of Object.keys(event.event_properties)) {
+      assert(allowed.has(prop) || standard.get(event.event_type)?.has(prop), event.event_type + ' ' + prop);
+    }
   }
   assert.equal(new Set(events.map(e => e.insert_id)).size, events.length);
   await expectCounts({ [firstHome]: 0 });
@@ -529,6 +533,11 @@ async function verifyFirstHome(browser, scenario) {
   const dialog = page.locator('#consent-center[open]');
   await page.goto(base);
   if (scenario === 'returning') {
+    // 빈 브라우저의 첫 열람은 처음 방문한 비회원의 익명 안내로만 집계된다.
+    for (let n = 0; n < 100 && !events.some(e => e.event_type === 'pilot_notice_viewed'); n++) await delay(30);
+    assert.deepEqual(events.map(e => e.event_type).sort(), ['[Amplitude] Page Viewed', 'pilot_notice_viewed']);
+    assert(events.every(e => e.event_properties.visitor_type === 'anonymous' && e.user_id === undefined));
+    const anonymous = events.length;
     // 직전 버전에서 이미 통계와 실험에 참여하던 회원의 다음 접속을 재현한다.
     await page.evaluate(() => {
       sessionStorage.signedIn = sessionStorage.joined = '1';
@@ -550,7 +559,7 @@ async function verifyFirstHome(browser, scenario) {
     await page.reload();
     await dialog.locator('[data-choice=all]').waitFor();
     assert.equal(await dialog.locator('input:checked').count(), 0);
-    assert.equal(events.length, 0);
+    assert.equal(events.length, anonymous, '회원의 안내와 거절은 집계하지 않는다');
     await expectCounts({ [firstHome]: 0 });
     console.log('ok   기존 회원도 시범 참여 거절 시 전송 없이 다음 방문에 다시 안내');
     await ctx.close();

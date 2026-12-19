@@ -42,6 +42,11 @@ async function mockPilot(context, events = []) {
   await context.route('https://sr-client-cfg.amplitude.com/config/**', route => route.fulfill({
     headers, json: { configs: { sessionReplay: { sr_sampling_config: { capture_enabled: false } } } }
   }));
+  // 기능 플래그는 배정 없이 기본 동작으로 둔다. 요청 형식은 product-standards/capture.py가 검사한다.
+  const flag = body => route => route.request().method() === 'OPTIONS' ?
+    route.fulfill({ headers, status: 204 }) : route.fulfill({ headers, json: body });
+  await context.route('https://flag.lab.amplitude.com/sdk/v2/flags**', flag([]));
+  await context.route('https://api.lab.amplitude.com/sdk/v2/vardata**', flag({}));
   const script = body => route => route.fulfill({ contentType: 'text/javascript', body });
   await context.route('https://cdn.amplitude.com/script/*.experiment.js',
     script('window.webExperiment = { setConsentStatus() {}, trackEvent() {} };'));

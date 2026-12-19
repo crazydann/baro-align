@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.26에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.27에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v54`와 `54`이다. `VER.name`을 `v8.26`으로 설정하면 설정 화면에 **바로 v8.26 (54)**가 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.26`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v55`와 `55`이다. `VER.name`을 `v8.27`로 설정하면 설정 화면에 **바로 v8.27 (55)**가 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.27`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -217,6 +217,13 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 ```
 
 별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
+
+## v8.27 공식 SDK와 익명 안내 검증
+
+- `node --test product-standards/*.test.mjs`의 `autocapture.test.mjs`가 표준 이벤트 정제, 참여·세션·화면 게이트, 익명 안내, 기능 플래그와 허용 필드 목록을 검사한다.
+- `python3 product-standards/capture.py`가 실제 Chromium에서 공식 번들을 실행한다. 처음 방문한 비회원의 안내 이벤트, 회원의 안내 제외, 화면별 Page View, 앱 조작과 같은 화면의 Element Clicked, Rage Click, 실패한 요청, Main Thread Block, Web Vitals, 플래그 평가 요청과 브라우저 저장 공간을 확인한다.
+- `python3 product-standards/engagement.py`가 웹 실험·가이드 신호와 플래그 평가 요청을 함께 받는다. 운영 프로젝트로 시험 이벤트를 보내지 않는다.
+- 번들은 `tools/analytics-sdk`에서 `npm ci --ignore-scripts && npm run build`로 다시 만든다. 서비스 워커는 두 번들을 오프라인 저장본에 넣고 `platform.test.js`는 필요할 때 불러오는 파일로 검사한다.
 
 ## v8.26 노출·이탈과 Replay 전송 검증
 
