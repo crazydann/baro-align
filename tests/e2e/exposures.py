@@ -17,9 +17,9 @@ def check(page, receiver):
     def seen(section, minimum=1):
         until(page, lambda: count(section) >= minimum, "Missing content " + section)
 
-    def shown(action, state="enabled"):
+    def shown(action, state="enabled", screen="exercises"):
         return sum(p.get("action_id") == action and p.get("control_state") == state and
-                   p.get("screen_id") == "exercises" for p in receiver.properties("control_viewed"))
+                   p.get("screen_id") == screen for p in receiver.properties("control_viewed"))
 
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
@@ -39,6 +39,11 @@ def check(page, receiver):
     seen("exercise_demo")
     page.tap("#sheet .back")
     seen("routine_details", 2)
+    page.tap("#sheet [data-close]")
+    page.tap("#view [data-learn]")
+    seen("exercise_demo", 2)
+    page.tap("#sheet .go2 .btn.big[data-learn]")
+    seen("exercise_demo", 3)
     page.tap("#sheet [data-close]")
 
     page.tap('#tabs [data-r="exercises"]')
@@ -63,6 +68,11 @@ def check(page, receiver):
     page.locator(".exercise-tile").last.scroll_into_view_if_needed()
     seen("library_tile", before[0] + 1)
     until(page, lambda: shown("data:ex") > before[1], "Scrolled buttons missed")
+    page.locator(".exercise-filter").scroll_into_view_if_needed()
+    page.wait_for_timeout(250)
+    before = count("library_tile")
+    page.locator(".exercise-filter [data-goal]").nth(1).tap()
+    seen("library_tile", before + 1)
     # The item names, search input, local slots and record values are absent.
     for props in receiver.properties("content_viewed"):
         assert set(props) <= {"service", "schema_version", "display_mode", "entry_type", "screen_id",
@@ -70,7 +80,11 @@ def check(page, receiver):
 
     page.tap('#tabs [data-r="stats"]')
     seen("progress_chart")
-    page.locator("#trainingCalendar").scroll_into_view_if_needed()
+    for key in ("trend", "period", "log-date"):
+        buttons = page.locator("[data-" + key + "]")
+        buttons.first.evaluate("el => el.scrollIntoView({block: 'center'})")
+        total = buttons.count()
+        until(page, lambda: shown("data:" + key, screen="stats") == total, "Missing " + key + " buttons")
     seen("training_calendar")
     page.tap("#settingsLink")
     seen("settings_header")

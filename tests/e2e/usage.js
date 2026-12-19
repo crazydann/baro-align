@@ -221,6 +221,67 @@ async function verify(browser) {
   await ctx.close();
 }
 
+async function verifyLists(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const props = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
+  const actions = (name, id) => props(name).filter(e => e.action_id === id).length;
+  try {
+    await page.goto(base);
+    await acceptPilot(page);
+    await tap('#tabs [data-r="stats"]');
+    await tap('[data-check]');
+    await tap('#saveCheck');
+    await expectCounts({ weekly_check_incomplete: 1, weekly_check_finished: 0 });
+    await tap('[data-ck]');
+    await tap('#saveCheck');
+    await expectCounts({ weekly_check_finished: 1 });
+    assert.deepEqual(props('weekly_check_finished').map(p => p.outcome), ['succeeded']);
+
+    await tap('#settingsLink');
+    await tap('#settingsPanel [data-plan]');
+    await tap('#sheet [data-day]');
+    await page.locator('#planTime').press('ArrowUp');
+    const time = await page.locator('#planTime').inputValue();
+    await page.locator('#planTime').blur();
+    await expectCounts({ schedule_change_finished: 2 });
+    assert.deepEqual(props('schedule_change_finished').map(p => p.outcome), ['succeeded', 'succeeded']);
+    assert.equal(actions('control_activated', 'id:planTime'), 1);
+    await tap('#sheet .close');
+    await tap('[data-st=mng] > summary');
+    const picker = page.waitForEvent('filechooser');
+    await tap('label[for="backupIn"]');
+    await (await picker).setFiles({ name: marker + '.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+    await expectCounts({ backup_failed: 1, backup_finished: 0 });
+    for (const name of ['control_viewed', 'control_activated']) assert.equal(actions(name, 'id:backupIn'), 1);
+    assert(!JSON.stringify(events).includes(marker));
+    assert(!props('schedule_change_finished').some(p => JSON.stringify(p).includes(time)));
+
+    // A swing fires when pressed. Releasing off the button must still
+    // produce one activation per press without requiring a click.
+    await page.evaluate(key => {
+      const s = JSON.parse(localStorage.getItem(key));
+      s.profile.gender = 'm';
+      s.golf.test = true;
+      localStorage.setItem(key, JSON.stringify(s));
+    }, key);
+    await page.reload();
+    await tap('#tabs [data-golf]');
+    await tap('#golf [data-g=five]');
+    await page.locator('.play-g:not(.wait) #gSwing').waitFor();
+    const rect = await page.locator('#gSwing').boundingBox();
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(rect.x + rect.width / 2, rect.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(5, 5);
+      await page.mouse.up();
+      await delay(240);
+    }
+    await expectCounts({ baro_tour_shot_taken: 1 });
+    assert.equal(actions('control_activated', 'tour:swing'), 3);
+    console.log('ok   주간 체크·일정 저장, 파일 선택과 실패, 스윙 누른 뒤 바깥에서 떼기');
+  } finally { await ctx.close(); }
+}
+
 // Firebase와 CDN만 대체한다. 가입 화면, 참여 설정, G&S 전달·대기열은 배포 코드를 거친다.
 // Success means ten seconds elapsed. No recognition or camera sample goes into the event.
 async function verifyCheck(browser) {
@@ -413,8 +474,12 @@ async function verifyFirstHome(browser, scenario) {
     await page.evaluate(() => window.finishBoot());
     if (scenario === 'left-home') {
       await waitForView('exercises');
+      const homeVisits = () => page.evaluate(() => window.guideEvents.filter(e =>
+        e.event_type === 'screen_viewed' && e.event_properties.screen_id === 'home').length);
+      assert.equal(await homeVisits(), 0, '도감을 보는 동안 이전 홈 방문을 가이드에 전달하지 않는다');
       await tap('#tabs [data-r="home"]');
-      await waitForView('home', 2);
+      await waitForView('home');
+      assert.equal(await homeVisits(), 1, '준비 후 실제로 돌아온 홈만 전달한다');
     } else await waitForView('home');
     // SDK가 준비된 뒤 화면 관찰과 전달이 일어날 프레임까지 확인한다.
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -584,6 +649,7 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verify(browser);
+    await verifyLists(browser);
     await verifyCheck(browser);
     await verifyActions(browser);
     for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'new']) {

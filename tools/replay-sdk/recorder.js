@@ -98,8 +98,9 @@ export class ScreenReplay extends SessionReplay {
         if (!target?.closest || target.closest(excluded)) return
         if (page === pageFor('workout_controls') && !target.closest('#pause,#skip,#next,#voiceBtn,#quit')) return
         watcher.update()
-        if (target.closest('#tabs') || !scrollRoot().contains(target)) {
-          // The fixed navigation stays at viewport coordinates.
+        if (target.closest('#tabs, #sheetBody .go2.stick, #golf .gdlg') || !scrollRoot().contains(target)) {
+          // The SDK adds the current scroll offset to every tap. Fixed
+          // navigation, dialogs and the pinned sheet action stay on screen.
           e = { ...e, x: e.x - watcher.currentScrollX, y: e.y - watcher.currentScrollY }
         }
         onClick(e)

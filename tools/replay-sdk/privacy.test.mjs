@@ -55,7 +55,8 @@ test('remote kill, sampling, duration and blocking survive without expanding per
   for (const field of ['sr_logging_config', 'sr_interaction_config', 'sr_semantic_config']) {
     assert.ok(!(field in config))
   }
-  for (const selector of ['.amp-private', '[data-private]', '#accountPanel', '#baroForm', '#play:not(.play)', '#play > .res', '#play .fold > :not(.ctrl)', '.lvrow', '[data-interrupted]', '.xtra', '#view[data-r=stats]', '.home-records', '.check-msg', 'video', 'canvas']) {
+  for (const selector of ['.amp-private', '[data-private]', '#accountPanel', '#baroForm', '#play:not(.play)', '#play > .res', '#play .fold > :not(.ctrl)', '.lvrow', '[data-interrupted]', '.xtra', '#view[data-r=stats]', '.home-records', '.check-msg', 'video', 'canvas',
+    '.rec > .rh > :not(button[data-routine])']) {
     assert.ok(privacyConfig.blockSelector.includes(selector))
   }
   assert.equal(configResponse({}), null)

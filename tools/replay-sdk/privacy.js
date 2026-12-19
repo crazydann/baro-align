@@ -27,7 +27,9 @@ export const privacyConfig = {
     '.cam', '.cgrow', '.check-msg', '#live', '#warn', '#voxSel', '#voxD', '#bkD',
     '[data-gender]', '.days', '[data-pmin]', '[data-plead]', '.q .opts', '.tipn',
     '#view[data-r=stats]', '#view > .growth-title ~ *', '.home-records', '.check-growth',
-    '.strip', '.rec > .rh', '.caddie-note', '.bm', '.lvrow', '[data-interrupted]', '.xtra',
+    // Keep the public routine link. Hide the personalized focus, step count,
+    // equipment and any other cards added alongside this button.
+    '.strip', '.rec > .rh > :not(button[data-routine])', '.caddie-note', '.bm', '.lvrow', '[data-interrupted]', '.xtra',
     '.steplist', '.why', '.rtitle', '.lrp', '.reps', '.quick-plan b', '.week-plan span', '.next.hot',
     '.gcard.me', '.gcw', '.gdays', '.gwk', '.gcbar > div', '.gvs', '.grank', '.gcres .gnote',
     '[data-g="gender"]', '[data-g="pick"]', '[data-g="resume"] + .gnote',

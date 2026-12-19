@@ -551,7 +551,9 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   // 스윙 버튼 누름(tapGate): 손가락이 닿을 때 한 번 치고, 그 탭의 click은 버린다. 키보드 · 화면 읽기 프로그램의 click은 그대로
   const g = Gf.tapGate(500);
   ok(g.click(0) === true && g.click(10) === true, '앞선 누름이 없는 click(키보드 Enter · 화면 읽기)은 친다');
-  g.down(); g.up(1000); ok(g.click(1005) === false && g.click(1300) === true, '탭: 닿을 때 치고(부른 쪽) 따라온 click은 한 번만 버림 — 그 뒤의 click은 친다');
+  g.down(); g.up(1000);
+  ok(g.pending(1005) && g.pending(1005), '분석용 중복 확인은 다음 click을 소비하지 않음');
+  ok(g.click(1005) === false && !g.pending(1006) && g.click(1300) === true, '탭: 닿을 때 치고(부른 쪽) 따라온 click은 한 번만 버림 — 그 뒤의 click은 친다');
   g.down(); ok(g.click(2000) === false && g.click(5000) === false, '누르고 있는 동안에는 click을 치지 않음 (오래 눌러도 뗄 때 한 번 더 쳐지지 않게)'); g.up(5000); ok(g.click(5004) === false && g.click(5600) === true, '오래 누르다 뗀 탭의 click도 버림');
   g.down(); g.up(7000); ok(g.click(7600) === true, '미끄러져 click이 오지 않은 탭: 0.5초 뒤에는 키보드가 다시 먹음');
   g.up(9000); ok(g.click(9001) === true, '누름 없이 온 뗌(다른 곳을 누르다 뗌)은 아무것도 버리지 않음');
@@ -599,7 +601,9 @@ const WKEYS = 'week,xp,min,days,vmin,score,par,holes', numsOnly = w => Object.ke
   const fn = name => { const m = ui.match(new RegExp('\\n  (?:function ' + name + '\\(|const ' + name + ' = )[\\s\\S]*?(?=\\n  (?:function |const |let |// |/\\* |for \\(|document\\.|return ))')); return m ? m[0] : ''; };
   const fTap = fn('tapSwing'), fDown = fn('onDown'), fClick = fn('onClick'), fAsk = fn('ask'), fPlay = fn('play'), fRes = fn('compResult'), fOut = fn('holeOut'), fIn = fn('tapIn'), fSoon = fn('tooSoon');
   ok(fTap && fDown && fClick && fAsk && fPlay && fRes && fOut && fIn && fSoon, '화면 함수의 몸통을 소스에서 찾음 (tapSwing · onDown · onClick · ask · play · compResult · holeOut · tapIn · tooSoon)');
-  ok(/addEventListener\('pointerdown', onDown\)/.test(ui) && /gate\.down\(\); tapSwing\(stamp\(e\), e\)/.test(fDown) && /if \(!gate\.click\(performance\.now\(\)\) \|\| !t\) return;/.test(fClick), '스윙 버튼은 pointerdown에서 치고(gate.down) 그 탭의 click은 버림');
+  ok(/addEventListener\('pointerdown', onDown\)/.test(ui)
+    && /const at = stamp\(e\);\s*gate\.down\(\);\s*host\.usage\.pointerActivation\?\.\(e, t\);\s*tapSwing\(at, e\)/.test(fDown)
+    && /if \(!gate\.click\(performance\.now\(\)\) \|\| !t\) return;/.test(fClick), '스윙 버튼은 계측 전에 저장한 pointerdown 시각으로 치고 그 탭의 click은 버림');
   ok(/showPow\(powPos\(at\)\)/.test(fTap) && /ui\.q = impPos\(at\)/.test(fTap) && !/impPos\(performance\.now\(\)\)|powPos\(performance\.now\(\)\)|powPos\(now\)|impPos\(now\)/.test(fTap), '힘과 임팩트는 손가락이 닿은 때(at)의 게이지 위치로 정함');
   ok(/dlgAt = performance\.now\(\)/.test(fAsk) && /if \(when\(e\) - dlgAt < DLG_MS\) return;/.test(fClick), '확인 창: 뜬 때를 적고(ask), 뜬 직후의 탭은 받지 않음');
   ok(/if \(ui\.phase === 'ready'\) \{ if \(tooSoon\(e\)\) return;/.test(fTap) && /tooSoon\(e\)\) return;/.test(fIn) && /if \(a === 'wait'\) return void tooSoon\(e\)/.test(fClick)

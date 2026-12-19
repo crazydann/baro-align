@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.25', sw: 53 };
+const VER = { name: 'v8.26', sw: 54 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -1381,14 +1381,23 @@ function exercisesView() {
     <div class="exercise-filter" role="radiogroup" aria-label="운동 목적">${['all', ...GKEYS].map(k => `<button ${rad(k === exerciseGoal)} data-goal="${k}">${GOALS[k] || '전체'}</button>`).join('')}</div>
     <div class="exercise-grid" id="exerciseTiles">${exerciseTiles(ids)}</div>`;
 }
-function refreshExercises() {
+function refreshExercises(typing = false) {
   const ids = exerciseMatches();
   $('#matchCount').textContent = ids.length + '가지 동작';
-  $('#exerciseTiles').innerHTML = exerciseTiles(ids);
+  const grid = $('#exerciseTiles');
+  // A committed filter replaces the result set. Keep the marker off the
+  // DOM attributes and never attach a query, selected filter or exercise.
+  grid.searchPending = typing;
+  if (!typing) grid.resultsPage = {};
+  grid.innerHTML = exerciseTiles(ids);
   figScan();
 }
+function finishExerciseSearch() {
+  const grid = $('#exerciseTiles');
+  if (grid?.searchPending) { grid.searchPending = false; grid.resultsPage = {}; }
+}
 document.addEventListener('input', e => {
-  if (e.target.id === 'exerciseQuery') { libraryQuery = e.target.value; refreshExercises(); }
+  if (e.target.id === 'exerciseQuery') { libraryQuery = e.target.value; refreshExercises(true); }
 });
 
 // 운동 도감 (기록 탭 맨 아래): 접힌 한 줄로 있다가 누르면 그 자리에서 펼쳐진다(details/summary: 키보드·화면 읽기 프로그램이 펼침 상태를 안다).
@@ -1407,7 +1416,11 @@ function libSection() {
   return `<details class="card libd" id="libD"${libOpen ? ' open' : ''}><summary><h2>운동 도감 · ${LIB.length}가지</h2></summary><div id="libBody">${libOpen ? libBody() : ''}</div></details>`;
 }
 // 펼친 안쪽을 지금 상태로 다시 채운다 (펼침·접음, 목적 칩, 동작 구성이 바뀜)
-function libFill() { const b = $('#libBody'); if (!b) return; b.innerHTML = libOpen ? libBody() : ''; figScan(); }
+function libFill() {
+  const b = $('#libBody'); if (!b) return;
+  b.resultsPage = {};
+  b.innerHTML = libOpen ? libBody() : ''; figScan();
+}
 // 운동 안내: 지금 난이도 기준. 위의 3칸으로 난이도를 바꾸면 그 난이도에서 달라지는 것(변형·템포·요령)을 바로 볼 수 있다
 function exSheet(id, back) {
   const lv = S.level, e = SC.exAt(id, lv), step = back ? rec().steps.find(h => h.id === id) : null;
@@ -1734,7 +1747,7 @@ function settingsView() {
   <details class="fold2 mng" ${stFold('mng', hasLost() || saveBad)}><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8v12h16V8M3 4h18v4H3zM10 12h4"/></svg>기록 관리와 백업</summary>
   <div class="set"><span>오프라인 사용<small class="st" id="offlineState">${offlineText()}</small></span></div>
   <p class="note">${backupPrivacy}</p>
-  <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>기록 백업<small class="st" id="bkD">${bkLine()}</small></span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost" for="backupIn">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   ${hasLost() ? `<div class="set"><span>읽지 못한 기록<small class="st">이 버전에서 열 수 없던 저장본이 남아 있어요</small></span><span class="acts"><button class="btn ghost" id="lostOut">내보내기</button><button class="btn ghost" id="lostDel">지우기</button></span></div>` : ''}
   <div class="set"><span>동작별 시간 조절 되돌리기<small class="st">쉬움·힘듦으로 바뀐 시간을 처음으로 돌려요</small></span><button class="btn ghost" id="resetProg">되돌리기</button></div>
   <div class="set"><span>운동 기록 지우기<small class="st">이 기기의 운동·주간 체크 기록 · 바로 투어와 계정 기록은 그대로</small></span><button class="btn ghost" id="wipe">지우기</button></div>
@@ -1820,7 +1833,7 @@ const ROUTES = Object.assign(Object.create(null), { home: homeView, exercises: e
 const rescueView = () => `<h1 style="margin-top:14px">화면을 그리지 못했어요</h1>
   <section class="card"><p class="note">기록은 이 기기에 그대로 있어요. 먼저 백업을 내보내 두고, 다시 열어도 같으면 백업을 불러오거나 처음부터 시작해 주세요.</p>
   <p class="note">${backupPrivacy}</p>
-  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
+  <div class="set"><span>기록 백업</span><span class="acts"><button class="btn ghost" id="backupOut">내보내기</button><label class="btn ghost" for="backupIn">불러오기<input type="file" id="backupIn" accept=".json,application/json" hidden></label></span></div>
   <div class="set"><span>처음부터 시작<small class="st">이 기기의 기록과 설정을 모두 지워요</small></span><button class="btn ghost" id="wipeAll">지우기</button></div></section>`;
 function route() {
   switchProfile();
@@ -3129,6 +3142,10 @@ function guideViewed() {
 function guideUsed() { void usage.record('demo_control_used'); }
 function navigated() { void usage.record('workout_navigation_applied'); }
 function caddieChanged() { void usage.record('baro_tour_caddie_changed'); }
+function saveSchedule() {
+  const outcome = save() ? 'succeeded' : 'failed';
+  void usage.record('schedule_change_finished', { outcome });
+}
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
@@ -3237,7 +3254,10 @@ document.addEventListener('click', async e => {
     if (!document.hidden && $('#sheetBody .rtitle')) void usage.record('routine_previewed');
     return;
   }
-  if (d.goal) { exerciseGoal = d.goal; pickRadio(t); refreshExercises(); discoveryUsed(); return; }
+  if (d.goal) {
+    if (exerciseGoal !== d.goal) { exerciseGoal = d.goal; pickRadio(t); refreshExercises(); }
+    discoveryUsed(); return;
+  }
   if (t.id === 'savedOnly') { savedOnly = !savedOnly; t.setAttribute('aria-pressed', savedOnly); refreshExercises(); discoveryUsed(); return; }
   if (d.favorite && LIB.includes(d.favorite)) {
     const ids = new Set(S.favorites), on = !ids.has(d.favorite);
@@ -3253,7 +3273,10 @@ document.addEventListener('click', async e => {
     announce(EX[d.favorite].name + (on ? ' 즐겨찾기에 추가했어요' : ' 즐겨찾기에서 뺐어요'));
     return;
   }
-  if (d.libf) { libF = d.libf; keepFocus(t, libFill); discoveryUsed(); return; }
+  if (d.libf) {
+    if (libF !== d.libf) { libF = d.libf; keepFocus(t, libFill); }
+    discoveryUsed(); return;
+  }
   if ('golf' in d) { if (P) exitPlay(); openTour(); return; }
   if ('check' in d) { if (P && P.phase === 'done') exitPlay(); checkSheet(); return; }
   if ('plan' in d) { if (P && P.phase === 'done') exitPlay(); planSheet(); return; }
@@ -3265,12 +3288,12 @@ document.addEventListener('click', async e => {
   if (d.day) {
     const i = +d.day, p = S.plan;
     p.days = p.days.includes(i) ? p.days.filter(x => x !== i) : [...p.days, i].sort();
-    t.classList.toggle('on'); t.setAttribute('aria-pressed', p.days.includes(i)); save(); return;
+    t.classList.toggle('on'); t.setAttribute('aria-pressed', p.days.includes(i)); saveSchedule(); return;
   }
   if (d.pmin || d.plead) {
     if (d.pmin) S.plan.min = +d.pmin; if (d.plead) S.plan.lead = +d.plead;
     if (t.hasAttribute('aria-checked')) pickRadio(t); else for (const b of t.parentElement.children) b.classList.toggle('on', b === t);
-    S.notified = ''; save(); return;
+    S.notified = ''; saveSchedule(); return;
   }
   if ('close' in d) { closeSheet(); return; }
   if (d.rate !== undefined) { rate(+d.rate); return; }
@@ -3289,10 +3312,17 @@ document.addEventListener('click', async e => {
     }
     case 'upNo': SC.keepUp(S, today()); save(); suggestionResolved(); route(); { const b = $('#view [data-start]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} } break; // 그대로: 4주 동안 다시 묻지 않는다
     case 'saveCheck': {
-      if (!draftCheck || !Object.keys(draftCheck).length) { t.textContent = '하나 이상 골라 주세요'; break; }
+      if (!draftCheck || !Object.keys(draftCheck).length) {
+        t.textContent = '하나 이상 골라 주세요';
+        void usage.record('weekly_check_incomplete');
+        break;
+      }
       realStart();
       S.checks = S.checks.filter(c => c.date !== today());
-      S.checks.push({ date: today(), ...draftCheck }); draftCheck = null; save(); closeSheet(); break;
+      S.checks.push({ date: today(), ...draftCheck }); draftCheck = null;
+      const outcome = save() ? 'succeeded' : 'failed';
+      void usage.record('weekly_check_finished', { outcome });
+      closeSheet(); break;
     }
     case 'quit':
       if (P.quit) { void usage.record('workout_exit_selected'); savePartial(); exitPlay(); }
@@ -3335,8 +3365,9 @@ document.addEventListener('click', async e => {
     case 'swNotify': { // 켜려 할 때: 아직 묻지 않았으면 허용을 묻고, 그래도 보낼 수 없으면(차단됨 · 알림 기능 없음) 꺼진 채로 둔다
       const want = !(S.plan.notify && canNotify());
       if (want && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
-      S.plan.notify = want && canNotify(); S.notified = ''; save();
-      void usage.record('reminder_change_finished');
+      S.plan.notify = want && canNotify(); S.notified = '';
+      const outcome = save() && S.plan.notify === want ? 'succeeded' : 'failed';
+      void usage.record('reminder_change_finished', { outcome });
       t.setAttribute('aria-checked', S.plan.notify);
       const pt = $('#permTxt'); if (pt) pt.textContent = permText();
       if (want && !S.plan.notify) announce(permText()); // 켜려 했는데 꺼진 채다: 화면 읽기 프로그램에는 달라진 것이 없어 조용하므로 까닭(옆의 글)을 읽어 준다
@@ -3393,10 +3424,18 @@ document.addEventListener('click', async e => {
   }
 });
 // 목소리 선택 칸에서 초점이 떠났다: 고르는 중에 목록이 왔었으면(voxLate) 이제 채운다. 초점이 옮겨 간 뒤에 하도록 한 박자 미룬다
-document.addEventListener('focusout', e => { if (e.target && e.target.id === 'voxSel' && voxLate) setTimeout(voxFill, 0); });
+document.addEventListener('focusout', e => {
+  if (e.target?.id === 'voxSel' && voxLate) setTimeout(voxFill, 0);
+  // Returning to the original string can blur without change. Don't
+  // replace the tile under the user's finger between pointerdown and click.
+  if (e.target?.id === 'exerciseQuery') finishExerciseSearch();
+});
 document.addEventListener('change', e => {
-  if (e.target.id === 'exerciseQuery') discoveryUsed(); // 글자마다 보내지 않고 입력 확정 시 한 번
-  if (e.target.id === 'planTime' && /^\d\d:\d\d$/.test(e.target.value)) { S.plan.time = e.target.value; S.notified = ''; save(); }
+  if (e.target.id === 'exerciseQuery') {
+    finishExerciseSearch();
+    discoveryUsed(); // 글자마다 보내지 않고 입력 확정 시 한 번
+  }
+  if (e.target.id === 'planTime' && /^\d\d:\d\d$/.test(e.target.value)) { S.plan.time = e.target.value; S.notified = ''; saveSchedule(); }
   // 출생 연도: 이번 주에 이미 운동을 했으면 단순 구성에는 다음 주 월요일부터 쓴다(그 주의 루틴이 주중에 바뀌지 않게: SC.setBirth). 일반 구성과 기록 탭의 목표선은 바로 바뀐다
   if (e.target.id === 'birthYear') { const y = +e.target.value; S.profile = SC.setBirth(S.profile, y >= 1930 && y <= 2015 ? y : null, today(), !S.demo && S.history.some(h => h.date >= monday())); save(); recCache = null; route(); }
   // 목소리: 다음 말부터 그 목소리로 (Voice가 저장된 선택이 달라진 것을 보고 다시 고른다). 설명 줄도 그 자리에서 고친다:

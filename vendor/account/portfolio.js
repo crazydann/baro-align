@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.25',
+    version: '8.26',
     views,
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
@@ -18,7 +18,11 @@
       service_opened: { entry_context: ['pilot_start'] },
       auth_started: { intent: ['google', 'email_login', 'email_signup'] },
       auth_finished: { outcome: ['cancelled', 'failed', 'succeeded'] },
+      survey_response_delivery: { outcome: ['failed', 'succeeded'] },
       password_reset_requested: { outcome: ['failed', 'succeeded'] },
+      weekly_check_finished: { outcome: ['failed', 'succeeded'] },
+      schedule_change_finished: { outcome: ['failed', 'succeeded'] },
+      reminder_change_finished: { outcome: ['failed', 'succeeded'] },
       setting_changed: {
         setting_id: ['sound', 'voice', 'camera', 'voice_source', 'tour_sound'],
         option_id: ['on', 'off', 'changed']
@@ -31,7 +35,7 @@
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent session_backgrounded page_exited replay_unavailable
+      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
       weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
       setting_changed auth_screen_viewed auth_finished password_reset_requested logout_requested
       membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed
@@ -42,6 +46,7 @@
       demo_guide_viewed demo_control_used voice_preview_requested workout_pause_changed workout_rest_extended
       workout_navigation_applied workout_recovery_viewed workout_recovery_resolved workout_partial_saved
       workout_result_viewed workout_feedback_resolved progress_report_viewed reminder_change_finished
+      weekly_check_finished weekly_check_incomplete schedule_change_finished
       calendar_export_finished baro_tour_entered baro_tour_play_started baro_tour_play_finished
       baro_tour_outfit_changed baro_tour_caddie_changed baro_tour_workout_selected workout_resumed
       workout_feedback_advanced workout_feedback_updated workout_save_failed backup_cancelled backup_failed
@@ -56,7 +61,7 @@
       id:rateHold id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
       id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
       id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
-      id:accountOpen id:exerciseQuery section:routine_options section:routine_reason section:library
+      id:accountOpen id:exerciseQuery id:planTime id:birthYear section:routine_options section:routine_reason section:library
       section:alignment_help section:feedback section:workout_details
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR
       tour:caddie tour:close tour:closet tour:club tour:course tour:cpast tour:cresult tour:cresume tour:cstart
@@ -77,7 +82,8 @@
       }
       if (doc.querySelector('#play:not([hidden])')) return 'workout'
       const tour = doc.querySelector('#golf:not([hidden])')
-      if (tour) return tour.querySelector('#gSwing') ? 'round' : tour.querySelector('[data-g=wear]') ? 'closet' : 'tour'
+      // Tap-ins and empty ball bags replace #gSwing without leaving the course.
+      if (tour) return tour.querySelector('.play-g') ? 'round' : tour.querySelector('.gcloset') ? 'closet' : 'tour'
       return doc.getElementById('view')?.dataset.r || 'home'
     },
     // Never label a generic sheet, camera check, result or account form as a public view.
@@ -88,14 +94,19 @@
         if (doc.querySelector('#sheetBody .rtitle')) return 'routine'
         return null
       }
-      if (id === 'workout') return doc.querySelector('#play.play #pause') ? 'workout_controls' : null
-      if (id === 'tour' && doc.querySelector('#golf .gpk')) return null
+      // Rating hides the controls but keeps them mounted for the next set.
+      if (id === 'workout') return doc.querySelector('#play.play #pMain:not([hidden]) #pause') ? 'workout_controls' : null
+      // The tour event also covers results and avatar selection. Neither is
+      // the tour lobby. Only expose the known public layout to its heatmap.
+      if (id === 'tour') return doc.querySelector('#golf .ghome') ? 'tour' : null
       return id
     },
     action(el) {
       if (el.closest('#accountPanel')) return
       if (el.dataset.r) return 'route:' + el.dataset.r
       if (el.matches('a[href="#stats"]')) return 'route:stats'
+      if (el.matches('label[for="backupIn"]')) return 'id:backupIn'
+      if (el.matches('#muscleMap [data-body-region]')) return 'data:muscle'
       if (el.dataset.g) return 'tour:' + el.dataset.g
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
       if (el.matches('summary')) {

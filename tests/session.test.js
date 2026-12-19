@@ -2057,10 +2057,13 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const env2 = Object.assign(env, { $: q => (q === '#voxSel' ? sel : q === '#voxD' ? help : null), document: { activeElement: null }, setTxt: (el, t) => { if (el && el.textContent !== t) el.textContent = t; } }), fill = appFn('function voxFill() {', env2);
     fill(); const s0 = sets; cur = { has: true, list, key: '', forced: false }; fill(); const s1 = sets, h1 = sel.h; fill(); const s2 = sets; cur = { has: true, list: list.slice(0, 2), key: '', forced: true }; env2.document.activeElement = sel; fill(); const s3 = sets, t3 = help.textContent; env2.document.activeElement = null; fill();
     ok(s0 === 0 && s1 === 1 && (h1.match(/<option/g) || []).length === 11 && s2 === 1 && s3 === 1 && t3 === '기본 목소리가 응답하지 않아 목록의 첫 목소리로 말해요' && sets === 2 && (sel.h.match(/<option/g) || []).length === 3, "목록이 나중에 오면 선택 칸만 다시 채운다: 그대로면 건드리지 않고, 고르는 중이면 목록은 두고 설명 줄만 고친다");
-    // 고르는 중에 온 목록은 초점이 떠난 뒤에 넣는다 (v7.4): app.js의 '초점이 떠날 때' 한 줄을 그 글자 그대로 돌린다(가짜 타이머). 고른 것(저장된 선택)에 표시가 남고, 한 번만 그린다
-    { const src = (appSrc.match(/\ndocument\.addEventListener\('focusout', (e => \{[^\n]*\})\);\n/) || [])[1] || '', timers = [];
-      Object.assign(env2, { setTimeout: (f, ms) => { timers.push([f, ms]); }, voxFill: fill });
-      const out = src ? new Function('env', 'with (env) { return (' + src + '); }')(env2) : () => {}, tick = () => { const l = timers.splice(0); l.forEach(([f]) => f()); return l.length; };
+    // 실제 focusout 핸들러에서 선택이 끝나면 목록을 한 번만 갱신하고, 운동 검색과 구분한다.
+    { const src = appSrc.match(/\ndocument\.addEventListener\('focusout', (e => \{[\s\S]*?^\})\);/m)[1], timers = [];
+      let searches = 0;
+      Object.assign(env2, { setTimeout: (f, ms) => { timers.push([f, ms]); }, voxFill: fill, finishExerciseSearch: () => searches++ });
+      const out = new Function('env', 'with (env) { return (' + src + '); }')(env2), tick = () => { const l = timers.splice(0); l.forEach(([f]) => f()); return l.length; };
+      out({ target: { id: 'exerciseQuery' } });
+      ok(searches === 1 && timers.length === 0, '운동 검색에서 초점이 떠나면 검색만 마무리한다');
       cur = { has: true, list: list.slice(0, 2), key: '', forced: false }; env2.document.activeElement = null; row(); sel.h = env.voxH; sets = 0;
       out({ target: { id: 'voxSel' } }); const idle = timers.length; // 목록이 그대로인 채 초점이 떠남(고르기만 했을 때도 이렇다): 아무것도 하지 않는다
       env2.document.activeElement = sel; cur = { has: true, list, key: list[1].key, forced: false }; fill(); const during = sets, late = env2.voxLate; // 고르는 중에 목록이 왔다(그 사이 둘째 목소리를 골랐다)

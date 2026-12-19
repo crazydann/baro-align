@@ -704,7 +704,9 @@ window.Golf = (() => {
   // down() 닿음 — 부른 쪽이 바로 친다 · up(now) 뗌이나 취소 · click(now) → 쳐야 하면 true
   function tapGate(ms = 500) {
     let held = false, until = 0;
-    return { down() { held = true; until = Infinity; }, up(now) { if (held) { held = false; until = now + ms; } }, click(now) { if (now < until) { if (!held) until = 0; return false; } return true; } };
+    return { down() { held = true; until = Infinity; }, up(now) { if (held) { held = false; until = now + ms; } },
+      pending(now) { return now < until; },
+      click(now) { if (now < until) { if (!held) until = 0; return false; } return true; } };
   }
   // GRACE = 치는 화면에 들어오거나 샷이 끝난 뒤 스윙 버튼이 다음 스윙을 받기까지, 홀 결과가 뜬 뒤 버튼을 받기까지('빨리 보기' · 앞 화면의 버튼을 누르던 손가락)
   // DLG_MS = 확인 창이 뜬 뒤 버튼을 받기까지(창을 연 버튼을 두 번 누른 손가락) · NAV_MS = 화면이 바뀐 뒤 게임을 나가는 버튼을 받기까지('투어'를 두 번 누른 손가락), ms
@@ -1530,7 +1532,10 @@ window.Golf = (() => {
     if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return; // 첫 손가락 · 왼쪽 버튼만
     wake(e);
     const t = e.target.closest ? e.target.closest('[data-g="swing"]') : null; if (!t) return;
-    gate.down(); tapSwing(stamp(e), e);
+    const at = stamp(e);
+    gate.down();
+    host.usage.pointerActivation?.(e, t);
+    tapSwing(at, e);
   }
   for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => gate.up(performance.now()), true);
   // 떨어지는 곳(캐리): 남은 거리 일부는 굴러감. 물·벙커·OB에 떨어졌다가 굴러 나오지는 않게
@@ -1868,5 +1873,6 @@ window.Golf = (() => {
   });
 
   function attach(h) { host = h; }
-  return Object.assign(api, { attach, open, close, award, reward, summary, sync });
+  return Object.assign(api, { attach, open, close, award, reward, summary, sync,
+    swingClickPending: () => gate.pending(performance.now()) });
 })();
