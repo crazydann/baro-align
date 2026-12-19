@@ -61,7 +61,7 @@
 
 > 최근 7일간 이 프로젝트의 `visitor_type=guest`인 모든 `service_opened`를 기준으로, 가입이나 로그인 없이 첫 화면과 첫 조작까지 간 세션을 집계해 줘. `entry_context`가 없는 실행도 포함해. 전체와 안내 직후 시작한 실행(`entry_context=pilot_start`)을 구분하고, 각 그룹에서 문자용 링크 실행(`entry_type=sms_link`)과 출처 미표시 실행을 나눠 줘. 실행 속성은 첫 단계에만 적용해.
 >
-> 같은 세션에서 `screen_viewed` → `control_viewed` → 같은 화면·같은 버튼의 `control_activated` 순으로 진행한 수와 비율을 보여 줘. 조작 없이 `page_exited`만 확인된 경우와 종료 신호가 없는 경우를 나눠 줘. 첫 조작 후 `workout_started`가 확인된 세션과 `replay_started`가 확인된 세션 수도 따로 알려 줘. 노출이 많은데 조작률이 낮은 화면 세 곳은 재생 가능한 리플레이로 원인을 검토해 줘.
+> 같은 세션에서 `screen_viewed` → `control_viewed` → 같은 화면·같은 버튼의 `control_activated` 순으로 진행한 수와 비율을 보여 줘. 조작 없이 `page_exited`만 확인된 경우와 종료 신호가 없는 경우를 나눠 줘. 첫 조작 후 `workout_started`가 확인된 세션 수를 알려 줘. 녹화 시작(`replay_started`)과 첫 전체 화면 전송(`replay_snapshot_sent`)이 확인된 세션 수도 각각 집계해 줘. 노출이 많은데 조작률이 낮은 화면 세 곳은 재생 가능한 리플레이로 원인을 검토해 줘.
 >
 > 포트폴리오에서는 `identity_scope=guest_linked`인 이벤트만 따로 보고, 같은 임시 기기 ID로 두 서비스에서 모두 활동한 경우를 양방향으로 집계해 줘. 각 앱에서 처음 확인된 행동과 두 번째 앱에서 이어진 행동을 요약해 줘. 첫 앱에서 연결 전에 발생한 `guest_app` 활동을 사후 결합하지 마. 두 앱의 분석 세션은 서로 다를 수 있어.
 >
@@ -69,16 +69,43 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 64개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 81개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned` 37개는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 중단 후 재개와 부분 저장을 끝까지 마친 운동과 구분한다.
 - `replay_started`는 캡처 시작과 SDK 연결 ID를 확인한 시점이다. 참여 후 측정 대상 세션의 100%가 목표다. 로컬 기본 가림은 `light`로 일반 안내와 버튼, 공개 조작 상태를 보인다. 원격 중지·표본 비율·최소 길이·타기팅·추가 가림과 실제 재생은 따로 확인한다. [가림 범위와 SDK 빌드](../tools/replay-sdk/README.md)를 참고한다. 쿼리나 초대 코드가 있는 주소, 인증 폼과 개인 기록은 리플레이에서 제외한다.
 - 가상 광고 팝업이나 새 실험이 추가될 때 요청·실제 노출·반응을 구분한다. 가이드·설문 SDK가 직접 보내는 이벤트가 있는지 먼저 대조한다.
 
+### v8.25 첫 화면과 리플레이 전송 확인
+
+Wave에서 `app_version=8.25`의 최근 7일을 선택한다. 프로젝트 안에서 `device_id`와 `session_id`가 같은 이벤트를 한 세션으로 묶고 `visitor_type`별로 나눈다. `session_started`가 있는 세션을 분모로 삼아 아래 각 신호가 확인된 세션 수와 비율을 구한다. 긴 비활동 후 다시 시작한 세션까지 보려면 `service_opened`가 없는 경우도 포함한다.
+
+| 확인할 항목 | 판정 기준 |
+|---|---|
+| 첫 화면 | `performance_measured`의 `metric_id=first_screen`은 참여가 확인된 세션 시작부터 첫 `screen_viewed`를 감지하기까지의 시간이다. 페이지 로딩 전체나 참여 안내에 걸린 시간은 알 수 없다. |
+| 녹화 시작 | `replay_started`는 SDK가 현재 세션의 연결 ID를 반환한 경우다. 로딩 중에 보낸 첫 이벤트에는 ID가 없을 수 있다. `replay_unavailable` 이후 시작에 성공한 세션은 복구로 구별한다. |
+| 첫 전체 화면 전송 | `replay_snapshot_sent`는 같은 녹화에서 연결 ID와 전체 화면 요청의 첫 HTTP 2xx 응답을 모두 확인하면 세션당 한 번 센다. 시작만 확인된 세션, 전송까지 확인된 세션, 실제로 재생해 본 표본을 분리한다. 신호 누락만으로 전송 실패를 단정할 수 없다. |
+
+`performance_measured`와 `replay_snapshot_sent`의 `duration_band`는 세션 시작 기준 1초 미만(`under_1s`), 1초 이상 3초 미만(`1_to_3s`), 3초 이상 10초 미만(`3_to_10s`), 10초 이상(`10s_plus`)이다. 첫 화면 표시가 늦은 세션과 전체 화면 전송만 늦은 세션을 나눠 본다.
+
+**노출과 스크롤**
+
+- `content_viewed`는 [등록한 구역](../analytics/properties.json)의 `section_id` 56종으로 나눈다. 같은 동작이 여러 줄에 반복되면 `control_viewed`도 실제로 보인 자리마다 센다. 자리 번호와 문구는 보내지 않는다. 이전 버전과 비교할 때는 노출 건수와 노출이 한 번 이상 있었던 세션 수를 나눠 본다.
+- `scroll_depth_reached`의 `depth_pct`는 전면 화면의 스크롤 가능 거리에서 도달한 25·50·75·100% 구간이다. 한 번에 이동해도 통과한 구간마다 한 번 기록하고 화면 전환 시 초기화한다. 스크롤할 필요가 없는 화면과 깊이 신호가 없는 세션을 이탈로 분류하지 않는다. 히트맵 좌표와 별개로 집계한다.
+- 도감 항목(`library_tile`), 루틴 단계(`routine_step`), 운동 안내(`workout_instructions`), 결과 영역(`workout_summary`), 투어 코스 지도(`course_map`)는 구역 노출만 남긴다. `baro_tour_map_aimed`는 지도에서 탭한 조준점을 반영한 횟수다. 위치나 방향은 제외한다.
+- `setting_changed`는 비프음·음성·음성 출처·카메라·투어 효과음 설정을 앱에 반영한 결과다. `setting_id`와 `option_id`에는 고정 분류만 남긴다. 영구 저장이나 카메라 권한 허용을 뜻하지 않는다.
+
+**계정 흐름**
+
+- `auth_screen_viewed`는 로그인 안내 표시, `auth_started`는 인증 시도다. `intent`로 Google(`google`), 이메일 로그인(`email_login`), 이메일 가입(`email_signup`)을 구분한다. `auth_finished`의 `outcome=failed`와 `cancelled`는 게스트 상태에서 확인된 실패와 취소다.
+- `outcome=succeeded`는 직접 로그인한 기존 참여 회원의 접근을 서버에서 확인한 뒤 회원 세션에서만 기록한다. 자동 복원과 신규 참여는 제외한다. 인증 전후의 ID를 연결하거나 시도 수에서 실패를 빼 가입자 수를 추정하지 않는다. 참여 확인 전 행동은 소급하지 않는다.
+- `password_reset_requested`의 `outcome`은 재설정 요청의 처리 결과(`succeeded`·`failed`)다. 계정 존재나 메일 수신 여부는 알 수 없다. `logout_requested`는 로그아웃 요청만 센다. 계정 전환 뒤에는 완료 여부를 전송하지 않는다.
+- `membership_activated`는 이 페이지에서 새로 등록한 회원의 첫 참여가 30분 안에 서버에서 확인된 경우다. 첫 홈 가이드용 `pilot_first_login_home_viewed`와 분리한다.
+- 계정과 기기 기록 비교는 `records_comparison_finished`·`records_comparison_failed`로 구분한다. 복원은 `restore_started` 뒤 `restore_finished`·`restore_failed`, 계정 기록 삭제는 `records_removal_started` 뒤 `records_removal_finished`·`records_removal_failed`를 확인한다. 기록 내용이나 비교 결과는 제외한다.
+
 ### Wave 분석 기준
 
-`mk-demo-baro-align`에서 `app_version=8.24`를 선택한다. 같은 기간의 세션을 `visitor_type=guest`와 `member`로 나눠 단계별 분모와 전환 수를 함께 표시한다. 비회원 기기 수로 사람 수를 추정하거나 가입 전후 세션을 합치지 않는다.
+`mk-demo-baro-align`에서 `app_version=8.25`를 선택한다. 같은 기간의 세션을 `visitor_type=guest`와 `member`로 나눠 단계별 분모와 전환 수를 함께 표시한다. 비회원 기기 수로 사람 수를 추정하거나 가입 전후 세션을 합치지 않는다.
 
 **홈에서 운동을 시작하기까지**
 
@@ -88,7 +115,7 @@
 
 |신호|해석할 때 주의할 점|
 |---|---|
-|`content_viewed`|구역별 `section_id`는 오늘(`today`), 루틴 미리보기(`routine_preview`), 운동 옵션(`workout_options`), 주간 요약(`weekly_overview`), 운동 도감(`exercise_library`), 도감 필터(`library_filters`)다. 관찰 대상이 절반 이상 보일 때 센다. 구역 노출로 안쪽 버튼의 노출이나 개인 목표 달성을 추정하지 않는다.|
+|`content_viewed`|홈과 도감의 대표 `section_id`는 오늘(`today`), 루틴 미리보기(`routine_preview`), 운동 옵션(`workout_options`), 주간 요약(`weekly_overview`), 운동 도감(`exercise_library`), 도감 필터(`library_filters`)다. 관찰 대상이 절반 이상 보일 때 센다. 구역 노출로 안쪽 버튼의 노출이나 개인 목표 달성을 추정하지 않는다.|
 |`control_viewed`|면적의 절반 이상이 화면에 들어오고 보이는 부분의 중심이 가려지지 않은 요소를 센다. 검사 전에 직접 누른 조작도 노출을 인정한다. 같은 화면을 보는 동안 같은 위치와 상태의 같은 조작은 한 번만 센다. 다른 화면이나 백그라운드에서 돌아오면 다시 센다. 비활성 상태(`disabled`)로만 본 경우는 활성 버튼 노출에서 제외한다.|
 |`control_activated`|계정 창 열기, 도감 검색창, 접힌 안내 펼치기 등도 고정 `action_id`로 구분한다. 검색어, 화면 문구나 운동 수치는 보내지 않는다.|
 |`session_backgrounded`, `session_resumed`, `page_exited`|화면 숨김, 같은 세션 복귀, 브라우저의 페이지 이탈 신호다. `page_state=cached`이면 페이지로 돌아올 수 있고 `unloaded`에는 새로고침도 포함된다. 숨김과 이탈을 더하지 않는다. 브라우저 강제 종료나 통신 중단 시 마지막 신호가 빠질 수 있다.|
@@ -104,11 +131,11 @@
 2. 배포 후 온라인에서 시범 참여에 동의한 계정이나 비회원으로 새 세션을 시작한다. 홈에서 **운동** 탭을 누르고 도감 목록을 스크롤한 뒤 홈으로 돌아온다.
 3. 같은 프로젝트의 **Heatmaps**에서 새 세션이 포함된 기간을 지정하고 **URL → 정확히 일치**로 [화면별 보고서 주소](../tools/replay-sdk/README.md#히트맵)를 선택한다. 클릭맵에서 누른 위치, 선택자에서 공개 요소, 스크롤맵에서 화면별 도달 깊이를 확인한다.
 
-히트맵에는 홈과 운동 도감만 포함한다. 이전 세션은 소급 집계하지 않는다. 실제 수신 여부는 새 리플레이와 히트맵에서 각각 확인한다. `replay_started`는 녹화 시작을 뜻한다.
+v8.25에서 히트맵 대상을 홈과 운동 도감, 루틴·동작 시연, 운동 조작부, 투어·옷장·라운드 8개 화면으로 넓혔다. 보호 영역은 계속 제외한다. 이전 세션은 소급 집계하지 않는다. 실제 수신 여부는 새 리플레이와 히트맵에서 각각 확인한다. `replay_started`는 녹화 시작을 뜻한다.
 
 ### 앱 버전과 운동 전후 행동
 
-HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.24`를 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
+HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.25`를 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
 
 | 이벤트 | 세는 시점과 제외 범위 |
 |---|---|

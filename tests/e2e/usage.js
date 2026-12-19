@@ -187,10 +187,16 @@ async function verify(browser) {
   await tap('#tabs [data-golf]');
   await tap('#golf [data-g="five"][data-k="putt"]');
   await page.locator('.play-g:not(.wait) #gSwing').waitFor();
-  for (const ms of [450, 250, 100]) { await tap('#gSwing'); await delay(ms); }
+  await tap('[data-g="sfx"]');
+  await expectCounts({ setting_changed: 1 });
+  assert.equal(events.find(e => e.event_type === 'setting_changed').event_properties.setting_id, 'tour_sound');
+  await page.keyboard.press('Space');
+  await delay(450);
+  for (const ms of [250, 100]) { await tap('#gSwing'); await delay(ms); }
   await page.locator('.gfive-result').waitFor();
   await expectCounts({ baro_tour_entered: 1, baro_tour_play_resumed: 1, baro_tour_play_started: 0,
     baro_tour_shot_taken: 1, baro_tour_play_finished: 1 });
+  assert.equal(events.filter(e => e.event_type === 'control_activated' && e.event_properties.action_id === 'tour:swing').length, 3);
   await delay(800); // 결과가 뜬 직후에는 스윙의 연속 탭을 버리는 구간이 있다.
   await tap('.gfive-result [data-g="caddie"]');
   await tap('.gfive-result [data-g="caddie"]');
@@ -261,6 +267,73 @@ async function verifyCheck(browser) {
   } finally { await ctx.close(); }
 }
 
+async function verifyActions(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const props = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
+  const clicks = action => props('control_activated').filter(p => p.action_id === action).length;
+  try {
+    await page.route(base + 'vendor/account/firebase.js', route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        export function connect(_, observe) {
+          let retries = 0;
+          function reject() { throw new Error('sensitive-example'); }
+          return {
+            ready: Promise.resolve().then(() => observe(null)),
+            current: () => null,
+            async login() { reject(); },
+            async signup() { reject(); },
+            async resetPassword() { if (!retries++) reject(); },
+            async prepareGoogle() {},
+            async google() { throw { code: 'auth/popup-closed-by-user' }; }
+          };
+        }
+      `
+    }));
+    await page.goto(base);
+    await acceptPilot(page);
+    await tap('#workoutOptions > summary');
+    await page.locator('#workoutOptions button[data-lv][aria-checked=true]').press('ArrowRight');
+    await expectCounts({ routine_selection_changed: 1 });
+    assert.equal(clicks('data:lv'), 1);
+    await tap('#settingsLink');
+    await tap('[data-st=sound] > summary');
+    await tap('#swSound');
+    await tap('#swVoice');
+    await expectCounts({ setting_changed: 2 });
+    assert.deepEqual(props('setting_changed').map(p => p.setting_id).sort(), ['sound', 'voice']);
+    assert(props('setting_changed').every(p => ['on', 'off'].includes(p.option_id)));
+    await tap('#accountOpen');
+    await expectCounts({ auth_screen_viewed: 1 });
+    await page.fill('#baroEmail', 'sensitive@example.test');
+    await page.fill('#baroPassword', 'private-password');
+    await tap('#baroLogin');
+    await expectCounts({ auth_started: 1, auth_finished: 1, auth_screen_viewed: 1 });
+    await tap('#baroSignup');
+    await page.fill('#baroPassword', 'private-password');
+    await tap('#baroCreate');
+    await expectCounts({ auth_started: 2, auth_finished: 2 });
+    await tap('#baroBack');
+    await tap('#baroForgot');
+    await tap('#baroSendReset');
+    await expectCounts({ password_reset_requested: 1 });
+    await tap('#baroSendReset');
+    await expectCounts({ password_reset_requested: 2 });
+    await tap('#baroGoogle');
+    if (await page.locator('#baroOpenGoogle').isVisible()) await tap('#baroOpenGoogle');
+    await expectCounts({ auth_started: 3, auth_finished: 3 });
+    assert.deepEqual(props('auth_started').map(p => p.intent), ['email_login', 'email_signup', 'google']);
+    assert.deepEqual(props('auth_finished').map(p => p.outcome), ['failed', 'failed', 'cancelled']);
+    assert.deepEqual(props('password_reset_requested').map(p => p.outcome), ['failed', 'succeeded']);
+    for (const stage of ['email_login', 'email_signup', 'email_recovery']) {
+      assert(props('screen_viewed').some(p => p.screen_id === stage), stage);
+      assert(!props('control_viewed').some(p => p.screen_id === stage), 'No inputs in control impressions');
+    }
+    assert.doesNotMatch(JSON.stringify(events), /sensitive|private-password|example\.test/);
+    console.log('ok   방향키 선택, 설정 반영, 가입·로그인 실패와 취소, 재설정 요청 결과와 민감정보 제외');
+  } finally { await ctx.close(); }
+}
+
 async function verifyFirstHome(browser, scenario) {
   const { ctx, page, tap, events, expectCounts } = await fixture(browser, true);
   const script = body => ({ body, contentType: 'text/javascript' });
@@ -271,8 +344,20 @@ async function verifyFirstHome(browser, scenario) {
       return {
         current: () => current, ready: Promise.resolve().then(() => observe(current)),
         verifiedEmail: uid => current?.uid === uid && current.verified ? current.email : null,
-        login() { sessionStorage.signedIn = '1'; observe(current = user); },
-        logout() { delete sessionStorage.signedIn; observe(current = null); },
+        login() { sessionStorage.signedIn = '1'; observe(current = user); return user.uid; },
+        async logout() {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          delete sessionStorage.signedIn;
+          observe(current = null);
+        },
+        read() {
+          if (window.failRead) throw new Error('synthetic-read-failure');
+          return window.recordFixture;
+        },
+        remove() {
+          if (window.failRemove) throw new Error('synthetic-removal-failure');
+          window.recordFixture = null;
+        },
         enrolled: () => !!sessionStorage.joined,
         join() { sessionStorage.joined = '1'; return ${scenario !== 'other-device'}; },
         readConsent() {
@@ -427,6 +512,7 @@ async function verifyFirstHome(browser, scenario) {
   assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.receipt)), {
     baro: 15, golf: syncing ? 15 : 0, link: syncing, revision: syncing ? 2 : 1
   });
+  await expectCounts({ membership_activated: scenario === 'other-device' ? 0 : 1, auth_finished: 0 });
   await finishBoot();
   if (syncing) {
     await assertDelivery(1);
@@ -436,7 +522,35 @@ async function verifyFirstHome(browser, scenario) {
     await tap('#view [data-min="5"]');
     await tap('#settingsLink');
     await tap('#accountOpen');
+    await page.evaluate(() => {
+      const date = '2025-01-01';
+      const r = SC.recommend(SC.recInput(SC.fresh(), 5, date));
+      const entry = SC.makeEntry(date, r, r.steps.map(() => ({ d: 0, form: null, reps: null })), r.est, Date.parse(date), false);
+      window.recordFixture = { version: 1, revision: 1, updatedAt: 1, count: 1, payload: JSON.stringify([entry]) };
+      window.failRead = true;
+    });
+    await tap('#baroCompare');
+    await expectCounts({ records_comparison_failed: 1, records_comparison_finished: 0 });
+    await page.evaluate(() => { window.failRead = false; });
+    await tap('#baroCompare');
+    await tap('#baroRestore');
+    await page.evaluate(() => { window.failRead = true; });
+    await tap('#baroConfirmRestore');
+    await expectCounts({ records_comparison_finished: 1, restore_started: 1, restore_failed: 1, restore_finished: 0 });
+    await page.evaluate(() => { window.failRead = false; });
+    await tap('#baroConfirmRestore');
+    await expectCounts({ restore_started: 2, restore_failed: 1, restore_finished: 1 });
+    await tap('#baroCompare');
+    await tap('#baroRemove');
+    await page.evaluate(() => { window.failRemove = true; });
+    await tap('#baroConfirmRemove');
+    await expectCounts({ records_removal_started: 1, records_removal_failed: 1, records_removal_finished: 0 });
+    await page.evaluate(() => { window.failRemove = false; });
+    await tap('#baroConfirmRemove');
+    await expectCounts({ records_removal_started: 2, records_removal_failed: 1, records_removal_finished: 1 });
+    assert.doesNotMatch(JSON.stringify(events), /synthetic-read-failure|synthetic-removal-failure|2025-01-01/);
     await tap('#baroLogout');
+    await expectCounts({ logout_requested: 1 });
     // 로그아웃으로 이전 비회원 선택은 지워진다. 계정의 동의를 비회원에게 적용하지 않는다.
     await dialog.waitFor();
     assert.equal(await dialog.locator('input:checked').count(), 0);
@@ -445,10 +559,12 @@ async function verifyFirstHome(browser, scenario) {
     await page.locator('#baroCompare').waitFor();
     await backHome();
     await waitForView('home', 2);
-    await expectCounts({ service_opened: 2 });
+    await expectCounts({ service_opened: 2, membership_activated: 1, auth_finished: 1 });
+    assert.equal(events.find(e => e.event_type === 'auth_finished').event_properties.outcome, 'succeeded');
     await assertDelivery(1);
     await page.reload();
     await finishBoot(1);
+    await expectCounts({ membership_activated: 1, auth_finished: 1 });
     const ids = await page.evaluate(() => [window.experimentIntegration.getUser().user_id, window.guideUser]);
     assert.equal(ids[0], ids[1]);
     await assertDelivery(1, 0);
@@ -469,6 +585,7 @@ async function verifyFirstHome(browser, scenario) {
   try {
     await verify(browser);
     await verifyCheck(browser);
+    await verifyActions(browser);
     for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'new']) {
       await verifyFirstHome(browser, scenario);
     }

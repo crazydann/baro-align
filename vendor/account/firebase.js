@@ -227,6 +227,7 @@ export function connect(firebaseConfig, onUser, emulator = false) {
         committing();
         // Firebase validates the shared project and clones the user to Baro.
         await updateCurrentUser(auth, result.user);
+        return result.user.uid;
       } finally {
         if (helper.currentUser === result.user) void signOut(helper).catch(() => {});
       }
@@ -235,6 +236,7 @@ export function connect(firebaseConfig, onUser, emulator = false) {
       signedOut();
       const result = await signInWithEmailAndPassword(auth, email, password);
       ensure(result.user);
+      return result.user.uid;
     },
     async signup(email, password) {
       signedOut();

@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.24', sw: 52 };
+const VER = { name: 'v8.25', sw: 53 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -3116,6 +3116,11 @@ function sure(t, ask) {
 function routineChanged(before, after) {
   if (before !== after) void usage.record('routine_selection_changed');
 }
+// Only the approved option type is shared. Voice names and camera access never leave this device.
+function settingChanged(setting, value) {
+  const option = setting === 'voice_source' ? 'changed' : value ? 'on' : 'off';
+  void usage.record('setting_changed', { setting_id: setting, option_id: option });
+}
 function suggestionResolved() { void usage.record('routine_suggestion_resolved'); }
 function discoveryUsed() { void usage.record('library_discovery_used'); }
 function guideViewed() {
@@ -3300,11 +3305,11 @@ document.addEventListener('click', async e => {
     case 'next': case 'bigGo': tickPart(); P.left = 0; advance(true); navigated(); retick(); break; // 누른 때부터 1초씩: 세트의 첫 1초가 짧아지지 않고, 세트 시계와 남은 시간이 나란히 간다
     case 'home': exitPlay(); location.hash = '#home'; break;
     case 'rateHold': P.rateHold = true; renderRate(); break;
-    case 'camQuick': S.cam = !S.cam; save(); keepFocus(t, redrawWorkoutOptions); break;
-    case 'camSheet': S.cam = !S.cam; save(); keepFocus(t, () => { routineTop = $('#sheetBody').scrollTop; routineSheet(true); }); break;
+    case 'camQuick': S.cam = !S.cam; save(); settingChanged('camera', S.cam); keepFocus(t, redrawWorkoutOptions); break;
+    case 'camSheet': S.cam = !S.cam; save(); settingChanged('camera', S.cam); keepFocus(t, () => { routineTop = $('#sheetBody').scrollTop; routineSheet(true); }); break;
     case 'voiceBtn': { // 켤 때의 이 말이 (누르는 동작 안에서) 말하기를 열어 준다. 준비 중에 소개를 못 들었으면(끄면서 끊김 · 끈 채 시작) 무슨 운동인지도 함께
       if (S.voice) introMark();
-      S.voice = !S.voice; save(); updVoice(); renderCam();
+      S.voice = !S.voice; save(); settingChanged('voice', S.voice); updVoice(); renderCam();
       if (S.voice) introRedo('음성 안내를 켰어요'); else Voice.stop();
       break;
     }
@@ -3337,7 +3342,7 @@ document.addEventListener('click', async e => {
       if (want && !S.plan.notify) announce(permText()); // 켜려 했는데 꺼진 채다: 화면 읽기 프로그램에는 달라진 것이 없어 조용하므로 까닭(옆의 글)을 읽어 준다
       break;
     }
-    case 'swCam': S.cam = !S.cam; save(); t.setAttribute('aria-checked', S.cam); break;
+    case 'swCam': S.cam = !S.cam; save(); settingChanged('camera', S.cam); t.setAttribute('aria-checked', S.cam); break;
     case 'swResumeTrial': {
       const enable = t.getAttribute('aria-checked') !== 'true';
       if (!enable && resumeTrial.summary()?.some(r => r.days) && !confirm('안내 비교를 끄고 이 기기의 비교 기록만 지울까요?')) break;
@@ -3349,8 +3354,8 @@ document.addEventListener('click', async e => {
       }
       break;
     }
-    case 'swSound': S.sound = !S.sound; save(); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
-    case 'swVoice': S.voice = !S.voice; save(); t.setAttribute('aria-checked', S.voice); if (S.voice) say('음성 안내를 켰어요'); else Voice.stop(); break;
+    case 'swSound': S.sound = !S.sound; save(); settingChanged('sound', S.sound); t.setAttribute('aria-checked', S.sound); if (S.sound) beep(); break;
+    case 'swVoice': S.voice = !S.voice; save(); settingChanged('voice', S.voice); t.setAttribute('aria-checked', S.voice); if (S.voice) say('음성 안내를 켰어요'); else Voice.stop(); break;
     case 'voxTry':
       if (!P) { clearTimeout(audioOff); releaseAudio(); }
       Voice.sample(SC.VOX.SAMPLE);
@@ -3400,7 +3405,10 @@ document.addEventListener('change', e => {
   // 고치는 것은 그 줄뿐이다(voxFill을 부르지 않는다): 선택 칸은 이미 고른 것을 보여 주고 있고, 칸이 제 '바뀜'을 알리는 중에 그 칸의 목록을 갈아 끼우지 않는다 — 아이폰에서는 고르는 판이 아직 떠 있을 수 있는데, 거기서 어떻게 되는지 볼 수 없었다
   if (e.target.id === 'voxSel') {
     if (Voice.voices().trainer) Voice.stop();
-    S.vox = SC.okVox(e.target.value); save(); setTxt($('#voxD'), voxHelp(Voice.voices().forced));
+    const previous = S.vox;
+    S.vox = SC.okVox(e.target.value); save();
+    if (S.vox !== previous) settingChanged('voice_source');
+    setTxt($('#voxD'), voxHelp(Voice.voices().forced));
   }
   if (e.target.id === 'camFile' && e.target.files[0] && P && P.camMode) camStart(e.target.files[0]);
   if (e.target.id === 'backupIn' && e.target.files[0]) importBackup(e.target.files[0], e.target);
@@ -3499,11 +3507,18 @@ document.addEventListener('keydown', e => {
   const r = e.target.closest && e.target.closest('[role=radio]');
   if (r && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
     const all = [...r.closest('[role=radiogroup]').querySelectorAll('[role=radio]')], n = all[(all.indexOf(r) + (/Right|Down/.test(e.key) ? 1 : all.length - 1)) % all.length];
-    e.preventDefault(); n.focus(); n.click();
+    e.preventDefault();
+    n.focus();
+    usage.keyboardActivation?.(e, n);
+    n.click();
   }
   // 스페이스 = 일시정지. 운동 화면의 버튼에 초점이 있으면 그 버튼이 눌리는 것이 먼저다(그대로 둔다)
   // 단계별 보기가 운동 화면을 덮고 있는 동안에는 받지 않는다 (보는 사이에 밑에서 운동이 다시 흐르지 않게)
-  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && $('#sheet').hidden && !(e.target.closest && e.target.closest('button,a,input,label'))) { e.preventDefault(); togglePause(); }
+  if (P && e.key === ' ' && P.phase !== 'rate' && P.phase !== 'done' && $('#sheet').hidden && !(e.target.closest && e.target.closest('button,a,input,label'))) {
+    e.preventDefault();
+    usage.keyboardActivation?.(e, $('#pause'));
+    togglePause();
+  }
 });
 window.addEventListener('hashchange', () => { if (!P) route(); });
 window.addEventListener('pagehide', () => Voice.stop());
@@ -3613,7 +3628,7 @@ const Account = BaroAccount.create({
 const usage = Account.usage;
 // 바로 투어(골프 게임)와 상태 공유
 Golf.attach({
-  state: () => S, save: () => save(), sound: () => S.sound, usage, caddieChanged,
+  state: () => S, save: () => save(), sound: () => S.sound, usage, caddieChanged, settingChanged,
   refresh: () => { tourClosed(); if (!P) route(); },
   toWorkout: () => {
     if (location.hash !== '#home') location.hash = '#home'; else route();

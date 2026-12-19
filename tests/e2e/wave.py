@@ -38,7 +38,10 @@ def journey(page, receiver):
     assert opened["event_properties"].get("entry_context") == "pilot_start"
     assert opened["event_properties"]["visitor_type"] == visitor
     expect("session_started")
+    expect("performance_measured", metric_id="first_screen")
     replay = expect("replay_started")["event_properties"][REPLAY_ID]
+    accepted = expect("replay_snapshot_sent")["event_properties"]
+    assert accepted[REPLAY_ID] == replay
     until(page, lambda: (replay, 2) in receiver.frames, "No matching Replay snapshot")
     assert not matching("control_activated"), "Consent must stay outside the funnel"
     start = dict(screen_id="home", action_id="data:start", surface="home_primary", control_state="enabled")
@@ -48,6 +51,9 @@ def journey(page, receiver):
     assert not matching("content_viewed", section_id="weekly_overview")
     page.locator(".week").scroll_into_view_if_needed()
     expect("content_viewed", screen_id="home", section_id="weekly_overview")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    for depth in (25, 50, 75, 100):
+        expect("scroll_depth_reached", screen_id="home", depth_pct=depth)
     page.evaluate("window.scrollTo(0, 0)")
     page.tap("#view [data-routine]")
     expect("routine_previewed", screen_id="sheet")
@@ -99,6 +105,12 @@ def journey(page, receiver):
     assert all(e["event_properties"]["visitor_type"] == visitor for e in receiver.events)
     assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert len({e["event_id"] for e in receiver.events}) == len(receiver.events)
+    if receiver.heatmaps:
+        for view in ("routine", "workout_controls", "exercises", "home"):
+            url = ORIGIN + SCOPE + ("" if view == "home" else view)
+            for kind in ("click", "scroll"):
+                until(page, lambda: any(item["type"] == kind and item["pageUrl"] == url
+                                        for item in receiver.interactions), "Missing " + view + " " + kind)
     assert not receiver.errors, receiver.errors
     print("Verified Baro Align Wave exposures, search, workout, Replay and page lifecycle", visitor)
 
@@ -111,7 +123,7 @@ if __name__ == "__main__":
             for guest in (True, False):
                 with browser.new_context(service_workers="block", viewport={"width": 390, "height": 700},
                                          has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
-                    receiver = Receiver(guest=guest, capture_guest=True)
+                    receiver = Receiver(guest=guest, capture_guest=True, heatmaps=True)
                     context.route("**/*", receiver.intercept)
                     context.route_web_socket("**/*", lambda socket: socket.close())
                     page = context.new_page()

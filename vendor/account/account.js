@@ -40,7 +40,7 @@ window.BaroAccount = (() => {
     const configured = !!(config?.firebase?.appId && config.firebase.apiKey);
     let api, loading, user = null, member = null, screen = 'login', status = '', email = '';
     let busy = false, epoch = 0, comparison = null, panel = null, google = null;
-    let firstLoginAt = null;
+    let firstLoginAt = null, activation = null, authView = null;
     const appleHome = navigator.standalone === true ||
       (matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(navigator.userAgent));
     const active = () => !!panel?.isConnected;
@@ -95,23 +95,50 @@ window.BaroAccount = (() => {
       return content + button('CancelGoogle', '로그인 취소') +
         '<button type="button" class="btn account-link" data-close>비회원으로 계속하기</button>';
     }
-    function stopGoogle() {
+    function stopGoogle(cancelled = false) {
+      if (cancelled && google?.launched && google.phase !== 'commit' && !user) authFinished('cancelled');
       if (!google) return;
       clearTimeout(google.timer);
       google.controller.abort();
       google = null;
     }
-    function authStarted() { void usage.record('auth_started'); }
+    function authStarted(intent) { void usage.record('auth_started', { intent }); }
+    function authFinished(outcome) { void usage.record('auth_finished', { outcome }); }
+    function resetFinished(outcome) { void usage.record('password_reset_requested', { outcome }); }
+
+    // The Firebase observer and the interactive login promise can settle in
+    // either order. Only a verified member session can complete sign-in. Never
+    // forward guest IDs, guest attempts or the provider to that session.
+    function loginResolved(uid) {
+      if (!uid || (user && user.uid !== uid) || !usage.localParticipation(uid)) return;
+      activation = { uid, started: Date.now(), created: false };
+      memberReady();
+    }
+    function memberReady() {
+      if (!activation || !member || !account()) return;
+      const { uid, created, started } = activation;
+      const elapsed = Date.now() - started;
+      if (uid !== account() || elapsed < 0 || elapsed >= 1800000 || !usage.isEnabled()) {
+        activation = null;
+        return;
+      }
+      if (!usage.deliveryReady()) return;
+      activation = null;
+      if (created) void usage.record('membership_activated');
+      else authFinished('succeeded');
+    }
     function googleAction(action) {
       if (google?.phase === 'commit') return;
       if (action === 'CancelGoogle') {
-        stopGoogle(); status = 'Google 로그인을 취소했어요.'; draw(); return;
+        stopGoogle(true); status = 'Google 로그인을 취소했어요.'; draw(); return;
       }
       if (user || !api || !navigator.onLine) return;
-      stopGoogle();
+      stopGoogle(true);
       const step = google = { controller: new AbortController(), phase: 'prepare' };
       function failed(e) {
         if (google !== step) return;
+        if (step.launched && !user) authFinished(
+          ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code) ? 'cancelled' : 'failed');
         stopGoogle(); status = explain(e); draw();
       }
       function launch() {
@@ -125,10 +152,12 @@ window.BaroAccount = (() => {
           status = 'Google 창이 안 보이면 다시 열 수 있어요. 이미 선택했다면 잠시 기다려 주세요.';
           draw();
         }, 4000);
-        authStarted();
+        step.launched = true;
+        authStarted('google');
         api.google(step.controller.signal, () => {
           clearTimeout(step.timer); step.phase = 'commit'; status = ''; draw();
-        }).then(() => {
+        }).then(uid => {
+          loginResolved(uid);
           if (google === step) { stopGoogle(); status = ''; draw(); }
         }, failed);
         draw();
@@ -241,6 +270,11 @@ window.BaroAccount = (() => {
         el.disabled = busy || (offline && !el.matches('[data-close],#baroLogout,#baroBack')) || el.id === 'baroUpload';
       });
       syncPrivacyChoices(); // 오프라인에서도 동의를 철회할 수 있다.
+      const nextView = !user && !google && api && screen === 'login' ? panel : null;
+      if (nextView && authView !== nextView && !document.hidden && !$('#consent-center[open]')) {
+        void usage.record('auth_screen_viewed');
+      }
+      authView = nextView;
       const sheet = $('#sheetBody');
       if (sheet) sheet.scrollTop = 0;
     }
@@ -251,7 +285,10 @@ window.BaroAccount = (() => {
         const joined = await api.enrolled(uid);
         if (id !== epoch || account() !== uid) return;
         member = joined;
-        if (joined) usage.activate();
+        if (joined) {
+          usage.activate();
+          memberReady();
+        } else activation = null;
       } catch (e) { if (id === epoch) status = explain(e); }
       if (id === epoch) draw();
     }
@@ -259,6 +296,7 @@ window.BaroAccount = (() => {
     function observe(next) {
       firstLoginAt = null;
       if (next) stopGoogle();
+      if (!next?.verified || activation?.uid !== next.uid) activation = null;
       const changed = user?.uid !== next?.uid;
       if (changed) { usage.clearGuest(); email = ''; }
       const id = ++epoch;
@@ -300,6 +338,7 @@ window.BaroAccount = (() => {
       const diff = BaroRecords.compare(window.SC, state, remote);
       comparison = { uid, stamp, epoch: id, diff, revision: remote?.revision || 0, updated: remote?.updatedAt };
       screen = 'compare';
+      void usage.record('records_comparison_finished');
     }
     async function doAction(action, password, checked) {
       switch (action) {
@@ -307,24 +346,37 @@ window.BaroAccount = (() => {
         case 'Signup': screen = 'signup'; return;
         case 'Forgot': screen = 'reset'; return;
         case 'Back': comparison = null; screen = 'login'; return;
-        case 'Login': authStarted(); await api.login(email,password); return;
-        case 'Create': authStarted(); await api.signup(email,password); status = '인증 메일을 보냈어요.'; return;
-        case 'SendReset': await api.resetPassword(email); screen = 'login'; status = '가입한 주소라면 재설정 메일이 도착해요.'; return;
+        case 'Login':
+          authStarted('email_login');
+          loginResolved(await api.login(email,password));
+          return;
+        case 'Create': authStarted('email_signup'); await api.signup(email,password); status = '인증 메일을 보냈어요.'; return;
+        case 'SendReset': await api.resetPassword(email); resetFinished('succeeded'); screen = 'login'; status = '가입한 주소라면 재설정 메일이 도착해요.'; return;
         case 'Resend': await api.resend(); status = '인증 메일을 다시 보냈어요.'; return;
         case 'Refresh': {
           const next = await api.refresh();
           if (!next?.verified) status = '메일의 인증 링크를 먼저 열어 주세요.';
           return;
         }
-        case 'Logout': await api.logout(); return;
+        case 'Logout':
+          void usage.record('logout_requested');
+          await Promise.resolve(); // Dispatch while eligible, never wait for a network response.
+          await api.logout();
+          return;
         case 'Join': {
           const uid = account(), id = epoch;
           if (!uid || member !== false) fail('records/identity');
           const created = await api.join(uid);
           if (id !== epoch || uid !== account()) return;
           member = true;
-          if (created && active()) firstLoginAt = Date.now();
+          if (created && active()) {
+            firstLoginAt = Date.now();
+            // Count the current activation only. Enrollment can precede a
+            // member's own decision, so never emit membership_created here.
+            activation = { uid, started: firstLoginAt, created: true };
+          }
           usage.activate();
+          if (usage.deliveryReady()) memberReady();
           status = '가입했어요. 아직 운동 기록은 전송하지 않았어요.';
           return;
         }
@@ -334,8 +386,10 @@ window.BaroAccount = (() => {
         case 'ConfirmRemove': {
           const c = currentComparison();
           if (screen !== 'remove') return;
+          void usage.record('records_removal_started');
           await api.remove(c.uid,c.revision,c.updated);
           if (c.epoch !== epoch) return;
+          void usage.record('records_removal_finished');
           comparison = null; status = '계정에서 삭제했어요. 기기 기록은 그대로예요.'; return;
         }
         case 'Upload': case 'ConfirmRestore': {
@@ -359,6 +413,7 @@ window.BaroAccount = (() => {
             } catch { status = '계정에는 저장했어요. 기기 기록은 그대로예요. 다시 비교해 주세요.'; }
           } else {
             if (screen !== 'restore' || !d.remoteOnly) return;
+            void usage.record('restore_started');
             const latest = await api.read(c.uid);
             currentComparison();
             if (latest?.revision !== c.revision || latest?.payload == null || latest.updatedAt !== c.updated) fail('records/conflict');
@@ -380,9 +435,17 @@ window.BaroAccount = (() => {
         googleAction(action); return;
       }
       busy = true; status = '';
+      const id = epoch;
       const result = doAction(action, pass, checked);
       draw();
       result.catch(e => {
+        if (id === epoch) {
+          if (!user && (action === 'Login' || action === 'Create')) authFinished('failed');
+          if (!user && action === 'SendReset') resetFinished('failed');
+          if (action === 'Compare') void usage.record('records_comparison_failed');
+          if (action === 'ConfirmRestore') void usage.record('restore_failed');
+          if (action === 'ConfirmRemove') void usage.record('records_removal_failed');
+        }
         if (e.code === 'records/conflict') comparison = null;
         status = explain(e);
       }).finally(() => { busy = false; draw(); });
@@ -424,8 +487,8 @@ window.BaroAccount = (() => {
       });
     }
     function start() {
-      window.addEventListener('pagehide', () => { firstLoginAt = null; });
-      window.addEventListener('offline', () => { firstLoginAt = null; stopGoogle(); comparison = null; draw(); });
+      window.addEventListener('pagehide', () => { firstLoginAt = activation = null; });
+      window.addEventListener('offline', () => { firstLoginAt = activation = null; stopGoogle(); comparison = null; draw(); });
       window.addEventListener('online', () => {
         draw();
         if (user && !busy) runRefresh();
@@ -433,14 +496,17 @@ window.BaroAccount = (() => {
       async function runRefresh() {
         try { await api.refresh(); } catch (e) { status = explain(e); draw(); }
       }
-      window.addEventListener('consentchange', syncPrivacyChoices);
+      window.addEventListener('consentchange', () => {
+        syncPrivacyChoices();
+        memberReady();
+      });
       window.addEventListener('storage', e => {
         if (e.key === HINT && e.newValue && !api) void load();
         syncPrivacyChoices();
       });
       try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(); panel = null; comparison = null; email = ''; },
+    return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(true); authView = null; panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
   }
   return { create };

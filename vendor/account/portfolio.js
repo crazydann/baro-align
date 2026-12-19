@@ -7,12 +7,22 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.24',
+    version: '8.25',
     views,
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
     eventOptions: {
+      scroll_depth_reached: { depth_pct: [25, 50, 75, 100] },
+      performance_measured: { metric_id: ['first_screen'], duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
+      replay_snapshot_sent: { duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
       service_opened: { entry_context: ['pilot_start'] },
+      auth_started: { intent: ['google', 'email_login', 'email_signup'] },
+      auth_finished: { outcome: ['cancelled', 'failed', 'succeeded'] },
+      password_reset_requested: { outcome: ['failed', 'succeeded'] },
+      setting_changed: {
+        setting_id: ['sound', 'voice', 'camera', 'voice_source', 'tour_sound'],
+        option_id: ['on', 'off', 'changed']
+      },
       control_viewed: views?.placements,
       control_activated: views?.placements,
       content_viewed: { section_id: views?.sections || [] },
@@ -21,8 +31,11 @@
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed session_backgrounded page_exited replay_unavailable
+      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent session_backgrounded page_exited replay_unavailable
       weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
+      setting_changed auth_screen_viewed auth_finished password_reset_requested logout_requested
+      membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed
+      restore_started restore_failed records_removal_started records_removal_finished records_removal_failed
       standalone_opened auth_started pilot_first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed
       routine_selection_changed routine_suggestion_resolved library_discovery_used library_favorite_changed
@@ -48,15 +61,36 @@
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR
       tour:caddie tour:close tour:closet tour:club tour:course tour:cpast tour:cresult tour:cresume tour:cstart
       tour:dno tour:dyes tour:five tour:gender tour:home tour:intro tour:mull tour:new tour:part tour:pick
-      tour:resume tour:sfx tour:stage tour:swatch tour:swing tour:test tour:up tour:wear tour:workout`.split(/\s+/)),
-    screens: new Set(['home','exercises','stats','settings','account','sheet','tour','workout','round','closet']),
+      tour:next tour:finish tour:tapin tour:wait tour:resume tour:sfx tour:stage tour:swatch tour:swing tour:test tour:up tour:wear tour:workout`.split(/\s+/)),
+    screens: new Set(['home','exercises','stats','settings','account','email_login','email_signup','email_recovery',
+      'sheet','tour','workout','round','closet']),
     safePage: location => !location.hash || ['#home','#settings','#exercises','#stats'].includes(location.hash),
     screen(doc) {
-      if (doc.querySelector('#sheet:not([hidden])')) return doc.getElementById('accountPanel') ? 'account' : 'sheet'
+      if (doc.querySelector('#sheet:not([hidden])')) {
+        if (!doc.getElementById('accountPanel')) return 'sheet'
+        // Only the fixed screen name. The whole form stays outside control
+        // observation and Replay, including its labels, fields and errors.
+        if (doc.getElementById('baroCreate')) return 'email_signup'
+        if (doc.getElementById('baroSendReset')) return 'email_recovery'
+        if (doc.getElementById('baroLogin')) return 'email_login'
+        return 'account'
+      }
       if (doc.querySelector('#play:not([hidden])')) return 'workout'
       const tour = doc.querySelector('#golf:not([hidden])')
       if (tour) return tour.querySelector('#gSwing') ? 'round' : tour.querySelector('[data-g=wear]') ? 'closet' : 'tour'
       return doc.getElementById('view')?.dataset.r || 'home'
+    },
+    // Never label a generic sheet, camera check, result or account form as a public view.
+    heatmapScreen(doc) {
+      const id = product.screen(doc)
+      if (id === 'sheet') {
+        if (doc.querySelector('#sheetBody .lrn')) return 'exercise_demo'
+        if (doc.querySelector('#sheetBody .rtitle')) return 'routine'
+        return null
+      }
+      if (id === 'workout') return doc.querySelector('#play.play #pause') ? 'workout_controls' : null
+      if (id === 'tour' && doc.querySelector('#golf .gpk')) return null
+      return id
     },
     action(el) {
       if (el.closest('#accountPanel')) return

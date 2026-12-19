@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.24에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사에 `delivery.test.js`와 `resume-trial.test.js`가 추가됐다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.25에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v52`와 `52`다. `VER.name`을 `v8.24`로 설정하면 설정 화면에 **바로 v8.24 (52)**가 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.24`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v53`과 `53`이다. `VER.name`을 `v8.25`로 설정하면 설정 화면에 **바로 v8.25 (53)**가 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.25`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -218,11 +218,12 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 
 별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
 
-## v8.24 노출·이탈과 Replay 전송 검증
+## v8.25 노출·이탈과 Replay 전송 검증
 
 [분석 검증 명령](tracking-plan.md#변경과-확인)을 저장소 루트에서 실행한다. 브라우저의 분석 요청은 격리된 수신기로 보낸다.
 
-- `python3 product-standards/capture.py`로 참여 안내가 나타나는 경로를 확인한다. 새 참여 직후와 설정 복원 후의 `service_opened`를 비교하고 거절·철회 후 새 전송이 없는지 검사한다.
-- `python3 tests/e2e/wave.py`로 회원과 비회원의 실제 노출, 조작, 화면 전환, 앱 숨김과 이탈을 검사한다. 수신 순서가 달라도 같은 세션의 `event_id`로 조작 전후를 확인한다.
-- `python3 tools/replay-sdk/reliability.py`로 리플레이 초기 전송 장애와 재시도, 탭 숨김, 참여 종료 시 전송 중단을 검사한다.
-- 같은 커밋의 Pages와 `published`를 확인한 뒤 [운영 점검](analytics-operations.md#v824-배포-후-점검)에서 프로젝트 수신과 실제 재생을 따로 확인한다.
+- `python3 product-standards/capture.py`로 참여 안내가 나타나는 경로를 확인한다. 새 참여 직후와 설정 복원 후의 `service_opened`를 비교하고 거절·철회 후 새 전송이 없는지 검사한다. [히트맵 주소](../tools/replay-sdk/README.md#히트맵) 8종 외의 주소와 가린 영역의 클릭이 전송되지 않는지 확인한다.
+- `python3 tests/e2e/wave.py`로 회원과 비회원의 첫 화면 시간 구간, 구역과 버튼 노출, 스크롤 25·50·75·100%, 조작, 화면 전환, 앱 숨김과 이탈을 검사한다. 수신 순서가 달라도 같은 세션의 `event_id`로 조작 전후를 확인한다.
+- `python3 tools/replay-sdk/reliability.py`로 리플레이 초기 전송 장애와 재시도, 탭 숨김, 참여 종료 시 전송 중단을 검사한다. 첫 요청이 실패했을 때 `replay_snapshot_sent`가 없어야 한다. 재시도 성공 후 해당 `replay_started`와 같은 연결 ID로 한 번만 확인한다.
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`로 로그인 실패·취소와 직접 로그인 성공, 신규 활성화, 재설정 요청, 계정 기록 비교·복원·삭제의 성공과 실패를 재현한다. 인증 입력·운동 기록·오류 내용이 이벤트에 포함되지 않는지 확인한다.
+- 같은 커밋의 Pages와 `published`를 확인한 뒤 [운영 점검](analytics-operations.md#v824-배포-후-점검)에서 프로젝트 수신과 실제 재생을 따로 확인한다. 이전 버전 점검표에서 버전 필터를 `app_version=8.25`로 바꾸고 [Wave 분석 기준](tracking-plan.md#wave-분석-기준)을 적용한다.

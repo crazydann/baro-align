@@ -1437,6 +1437,8 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const sel = { id: 'voxSel', value: '', innerHTML: '' }, help = { textContent: '' }, on = {}; let saves = 0;
     const env = { esc: appFn('t => String(t).replace(/[&<>"]/g', {}, '[c]));'), voxH: '', Voice: m.V, S: m.S, SC, save: () => { saves++; }, $: q => (q === '#voxSel' ? sel : q === '#voxD' ? help : null), setTxt: (el, t) => { if (el && el.textContent !== t) el.textContent = t; },
       document: { activeElement: null, addEventListener: (t, f) => { on[t] = f; } } };
+    const changed = [];
+    env.settingChanged = appFn('function settingChanged(setting, value) {', { usage: { record: (...args) => changed.push(args) } });
     env.voxHelp = appFn('function voxHelp(forced) {', env); env.voxOpts = appFn('function voxOpts(v) {', env); env.voxFill = appFn('function voxFill() {', env); appFn("document.addEventListener('change', e => {", env, '\n});');
     const choose = key => { sel.value = key; on.change({ target: sel }); }, spoken = () => m.log.filter(x => !x.cancel), tap = ms => { const n = spoken().length; m.V.sample(SC.VOX.SAMPLE); m.run(ms); return spoken().slice(n).map(x => x.voice || '-').join(); };
     m.V.init(() => env.voxFill()); env.voxFill(); const h0 = help.textContent, o0 = sel.innerHTML;
@@ -1447,6 +1449,9 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     help.textContent = env.voxHelp(m.V.voices().forced); // 탭을 다시 열었다(voxRow가 그 줄을 새로 그린다)
     env.document.activeElement = sel; choose(''); const h4 = help.textContent, o4 = sel.innerHTML; // 자동으로 되돌린다(고르는 중: 선택 칸에 초점)
     const v5 = tap(8000), h5 = help.textContent; // 자동에서 처음 누른 것: 기본 목소리를 한 번 다시 해 보고, 2초 동안 신호가 없어 Eddy로 다시 들려준다
+    ok(changed.length === 2 && changed.every(([name, props]) => name === 'setting_changed' &&
+      JSON.stringify(props) === JSON.stringify({ setting_id: 'voice_source', option_id: 'changed' })),
+      '목소리 변경은 종류만 두 번 기록하고 선택한 목소리 이름은 제외');
     ok(typeof on.change === 'function' && h0 === AUTO && v1 === `-,${EDDY}` && h1 === FORCED && x2 === flo && s2 === 1 && h2 === AUTO && o0.length > 0 && o2 === o0 && (o2b.match(/ selected/g) || []).length === 1 && o2b.includes(`<option value="${flo}" selected>Flo · 기계음</option>`)
       && v3 === ELO[1].name && m.S.vox === '' && saves === 2 && h4 === FORCED && o4 === o2b && v5 === `-,${EDDY}` && h5 === FORCED,
       `설정에서 목소리를 고르면 설명 줄이 그 자리에서 따라온다: 목록의 첫 목소리로 넘어간 뒤("${h1}") Flo를 고르면 그 말이 사라지고(선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다. 목록이 다시 오면 Flo를 표시해 그린다), 자동으로 되돌리면 다시 그 말이다 — 그때 말하는 것은 ${EDDY.split(' ')[0]}다. 고른 목소리로 들어 본 것은 '기본 목소리를 한 번 다시 해 보기'를 쓰지 않는다`); }
@@ -1466,7 +1471,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(/if \(gk === 'reps'\) cueRep\(P\.cr\);/.test(code) && !/say\(String\(/.test(code) && /function cueRep\(n\) \{ if \(P\.cue\) \{ P\.cue\.rep = n; cueRepSay\(\); \} \}/.test(code) && /SC\.repWord\(n\)/.test(fn('function cueRepSay(')) && /SC\.repCue\(\{ next: nx, at: P\.at, lead: SC\.sayMs\(word \+ ',', SC\.CUE\.RATE\), last: n >= repGoal\(\) \}\)/.test(fn('function cueRepSay(')) && /cueRepSay\(\);\s*\}\s*$/.test(fn('function cueFrame(').trimEnd()), '화면: 카메라가 이끄는 반복 세트에서 부르는 수는 인정된 횟수(P.cr), 인정된 순간에');
   ok(!/(?:say|count)\((['`])(?:(?!\1).)*\d(?:(?!\1).)*\1/.test(code.replace(/\$\{[^}]*\}/g, '')), '화면이 직접 적은 말에는 숫자가 없다 (한글로 적는다)');
   ok(/if \(P\.paused\) \{ introMark\(\); Voice\.stop\(\);/.test(fn('function togglePause(')) && /Voice\.stop\(\);/.test(fn('function playLearn(')) && /if \(document\.hidden\) \{[^}]*Voice\.stop\(\);/.test(code) && /addEventListener\('pagehide', \(\) => Voice\.stop\(\)\)/.test(code) && (code.match(/togglePause\(\)/g) || []).length === 3, '화면: 일시정지 · 단계별 보기 · 화면이 가려질 때 말을 멈춘다');
-  ok(/<span id="pCount"><\/span><button class="vbtn" id="voiceBtn"><\/button><\/div>/.test(code) && !/P\.camMode \? '[^']*voiceBtn/.test(code) && /case 'voiceBtn': \{\s*if \(S\.voice\) introMark\(\);\s*S\.voice = !S\.voice; save\(\); updVoice\(\); renderCam\(\);\s*if \(S\.voice\) introRedo\('음성 안내를 켰어요'\); else Voice\.stop\(\);/.test(code), '화면: 음성 안내 켬 · 끔 버튼은 카메라 없이도 운동 화면 맨 윗줄에 있다 (스위치는 하나: S.voice)');
+  ok(/<span id="pCount"><\/span><button class="vbtn" id="voiceBtn"><\/button><\/div>/.test(code) && !/P\.camMode \? '[^']*voiceBtn/.test(code) && /case 'voiceBtn': \{\s*if \(S\.voice\) introMark\(\);\s*S\.voice = !S\.voice; save\(\); settingChanged\('voice', S\.voice\); updVoice\(\); renderCam\(\);\s*if \(S\.voice\) introRedo\('음성 안내를 켰어요'\); else Voice\.stop\(\);/.test(code), '화면: 음성 안내 켬 · 끔 버튼은 카메라 없이도 운동 화면 맨 윗줄에 있다 (스위치는 하나: S.voice)');
   // --- 검토 반영 ---
   // 안내를 말하는 중인가(guiding): 운동 소개가 끝난 뒤에 '삼, 이, 일'을 시작하려고 본다. 세는 말은 안내가 아니다
   { const m = mk({ dur: t => (/소개/.test(t) ? 3000 : 300) }); const g0 = m.V.guiding(); m.V.count('이'); const g1 = m.V.guiding(); m.run(500); m.V.say('두 번째, 글루트 브릿지 소개'); const g2 = m.V.guiding(); m.run(2900); const g3 = m.V.guiding(); m.run(200); const g4 = m.V.guiding();
@@ -2066,7 +2071,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
         `고르는 중에 온 목록: 초점이 있는 동안에는 그대로(${during}번), 초점이 떠나면 한 박자 뒤 한 번 채우고(${after}번 · ${n2}칸 · 고른 것에 표시) 그 뒤로는 다시 그리지 않는다. 목록이 그대로였으면 초점이 떠나도 아무 일도 없다`); } }
   // 화면의 자리 (글자만 본다): 설정에서 '음성 안내' 바로 아래, 누르면 들어 보기, 고르면 저장
   { const code = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<\/details>/.test(code) && /case 'voxTry':\s*if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \}\s*Voice\.sample\(SC\.VOX\.SAMPLE\);\s*void usage\.record\('voice_preview_requested'\);\s*break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\); setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
+    ok(/id="swVoice"[^\n]*<\/div>\s*\$\{voxRow\(\)\}\s*<\/details>/.test(code) && /case 'voxTry':\s*if \(!P\) \{ clearTimeout\(audioOff\); releaseAudio\(\); \}\s*Voice\.sample\(SC\.VOX\.SAMPLE\);\s*void usage\.record\('voice_preview_requested'\);\s*break;/.test(code) && /if \(e\.target\.id === 'voxSel'\) \{\s*if \(Voice\.voices\(\)\.trainer\) Voice\.stop\(\);\s*const previous = S\.vox;\s*S\.vox = SC\.okVox\(e\.target\.value\); save\(\);\s*if \(S\.vox !== previous\) settingChanged\('voice_source'\);\s*setTxt\(\$\('#voxD'\), voxHelp\(Voice\.voices\(\)\.forced\)\);\s*\}/.test(code) && /Voice\.init\(\(\) => voxFill\(\)\);/.test(code) && /prefs\.vox = SC\.pick3\(synced\.p\.vox, S\.vox, E\.vox\)/.test(code) && SC.VOX.SAMPLE === '올리기 삼, 이, 일. 여기까지' && SC.spoken(SC.VOX.SAMPLE) === SC.VOX.SAMPLE && SC.VOX.WAIT === 2000 && SC.VOX.FIRST === 4000,
       "화면: '목소리' 줄은 설정의 '음성 안내' 바로 아래. '들어 보기'는 선택한 목소리를 재생하고, 바꾸면 미리 듣기를 멈추고 바로 저장하고 설명 줄만 고친다(다음 말부터 그 목소리. 선택 칸의 목록은 그 자리에서 갈아 끼우지 않는다). 두 탭이면 바꾼 쪽의 값"); }
 }
 

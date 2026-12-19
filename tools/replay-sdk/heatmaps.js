@@ -1,11 +1,13 @@
 // These are reporting keys for each SPA. Never derive one from location, a
 // link, a DOM attribute or document.title. Private views have no heatmap.
 const root = 'https://crazydann.github.io/baro-align/'
-const pages = new Map([['home', root], ['exercises', root + 'exercises']])
+const views = `exercises tour closet round routine exercise_demo workout_controls`.split(/\s+/)
+const pages = new Map([['home', root], ...views.map(id => [id, root + id])])
 const urls = new Set(pages.values())
 export const pageFor = screen => pages.get(screen) || 'about:blank'
 export const safeUrl = url => urls.has(url) ? url : 'about:blank'
-export const scrollRoot = () => document
+export const scrollRoot = () => document.querySelector('#sheet:not([hidden]) #sheetBody') ||
+  document.querySelector('#play:not([hidden]), #golf:not([hidden])') || document
 export const urlPlugin = 'amplitude/url-tracking@1'
 
 const dimension = n => Number.isInteger(n) && n > 0 && n < 65536

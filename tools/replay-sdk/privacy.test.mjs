@@ -130,6 +130,10 @@ test('heatmap collection requires an explicit remote grant and keeps timestamp p
 test('replay markers contain only fixed reporting URLs and safe display dimensions', () => {
   const home = 'https://crazydann.github.io/baro-align/'
   assert.equal(pageFor('home'), home)
+  for (const view of 'exercises tour closet round routine exercise_demo workout_controls'.split(' ')) {
+    assert.equal(pageFor(view), home + view)
+    assert.equal(pageFor(view + '?id=' + sentinel), 'about:blank')
+  }
   for (const id of [null, '#home', 'account', 'creator', 'workout', 'stats', 'settings', '__proto__', sentinel])
     assert.equal(pageFor(id), 'about:blank')
   const marker = url => [6, { plugin: urlPlugin, payload: { type: 'url-change-event', href: url,

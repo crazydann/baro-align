@@ -1288,7 +1288,9 @@ window.Golf = (() => {
     const t = { x: m.x, y: -m.y }, d = Math.hypot(t.x - b.x, t.y - b.y); if (d < 1) return;
     const pin = Math.atan2(h.dx - b.x, h.len - b.y), dir = Math.atan2(t.x - b.x, t.y - b.y);
     let a = (dir - pin) * 180 / Math.PI; a = ((a + 540) % 360) - 180;
-    R.aim = Math.round(clamp(a, -40, 40) * 10) / 10; R.target = ui.c.id === 'putter' ? null : t; host.save(); play();
+    R.aim = Math.round(clamp(a, -40, 40) * 10) / 10; R.target = ui.c.id === 'putter' ? null : t; host.save();
+    if (e.isTrusted) void host.usage.record('baro_tour_map_aimed');
+    play();
   }
   // 위에서 본 홀 지도 (볼~핀 구간에 맞춰 확대)
   let view = null, mapSpec = null, mapSize = '';
@@ -1820,7 +1822,7 @@ window.Golf = (() => {
     if (a === 'cpast') return compResult(false, +t.dataset.w);
     if (a === 'test') { G.test = !G.test; host.save(); return home(true); }
     if (a === 'sfx') { // 효과음 켜기/끄기 (투어 홈 스위치, 홀 화면 스피커 버튼)
-      G.sfx = G.sfx === false; host.save(); sfx('set', G.sfx);
+      G.sfx = G.sfx === false; host.save(); host.settingChanged('tour_sound', G.sfx); sfx('set', G.sfx);
       if (G.sfx) { sfx('unlock'); sfx('tick'); if (ui) sfx('ambient', true); }
       if (t.classList.contains('sw')) t.setAttribute('aria-checked', G.sfx); else { t.innerHTML = SPK(G.sfx); t.setAttribute('aria-label', '효과음 ' + (G.sfx ? '끄기' : '켜기')); }
       return;
@@ -1856,7 +1858,13 @@ window.Golf = (() => {
       if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); // 누른 채로 두어 되풀이되는 키는 창의 버튼을 누르지 않는다(창을 연 Enter가 그대로 '예'가 되지 않게)
       return; // 창 뒤의 스윙은 막는다 (창 안 버튼의 Enter·Space는 그대로 눌림)
     }
-    if (e.key === ' ' && ui) { e.preventDefault(); if (!e.repeat) tapSwing(); }
+    if (e.key === ' ' && ui && !$('#consent-center[open]')) {
+      e.preventDefault();
+      if (!e.repeat && $('#gSwing')) {
+        host.usage.keyboardActivation?.(e, $('#gSwing'));
+        tapSwing();
+      }
+    }
   });
 
   function attach(h) { host = h; }
