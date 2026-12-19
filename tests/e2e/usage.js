@@ -39,11 +39,16 @@ async function fixture(browser, memberOnly = false) {
     assert.deepEqual(errors, []);
     for (const [name, n] of Object.entries(expected)) assert.equal(count(name), n, name);
   }
-  return { ctx, page, tap, events, expectCounts };
+  async function expectAction(name, id, expected) {
+    const count = () => events.filter(e => e.event_type === name && e.event_properties.action_id === id).length;
+    for (let n = 0; n < 100 && count() < expected; n++) await delay(30);
+    assert.equal(count(), expected, name + ' ' + id);
+  }
+  return { ctx, page, tap, events, expectCounts, expectAction };
 }
 
 async function verify(browser) {
-  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const { ctx, page, tap, events, expectCounts, expectAction } = await fixture(browser);
 
   // 이전에 공유를 거절한 비회원도 시범 서비스 참여 전 모든 항목을 다시 확인한다.
   await page.addInitScript(() => {
@@ -196,7 +201,7 @@ async function verify(browser) {
   await page.locator('.gfive-result').waitFor();
   await expectCounts({ baro_tour_entered: 1, baro_tour_play_resumed: 1, baro_tour_play_started: 0,
     baro_tour_shot_taken: 1, baro_tour_play_finished: 1 });
-  assert.equal(events.filter(e => e.event_type === 'control_activated' && e.event_properties.action_id === 'tour:swing').length, 3);
+  await expectAction('control_activated', 'tour:swing', 3);
   await delay(800); // 결과가 뜬 직후에는 스윙의 연속 탭을 버리는 구간이 있다.
   await tap('.gfive-result [data-g="caddie"]');
   await tap('.gfive-result [data-g="caddie"]');
@@ -222,9 +227,8 @@ async function verify(browser) {
 }
 
 async function verifyLists(browser) {
-  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const { ctx, page, tap, events, expectCounts, expectAction } = await fixture(browser);
   const props = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
-  const actions = (name, id) => props(name).filter(e => e.action_id === id).length;
   try {
     await page.goto(base);
     await acceptPilot(page);
@@ -245,14 +249,17 @@ async function verifyLists(browser) {
     await page.locator('#planTime').blur();
     await expectCounts({ schedule_change_finished: 2 });
     assert.deepEqual(props('schedule_change_finished').map(p => p.outcome), ['succeeded', 'succeeded']);
-    assert.equal(actions('control_activated', 'id:planTime'), 1);
+    await expectAction('control_activated', 'id:planTime', 1);
     await tap('#sheet .close');
     await tap('[data-st=mng] > summary');
+    // A file picker can open before the next IntersectionObserver callback.
+    await page.locator('label[for="backupIn"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expectAction('control_viewed', 'id:backupIn', 1);
     const picker = page.waitForEvent('filechooser');
     await tap('label[for="backupIn"]');
     await (await picker).setFiles({ name: marker + '.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
     await expectCounts({ backup_failed: 1, backup_finished: 0 });
-    for (const name of ['control_viewed', 'control_activated']) assert.equal(actions(name, 'id:backupIn'), 1);
+    for (const name of ['control_viewed', 'control_activated']) await expectAction(name, 'id:backupIn', 1);
     assert(!JSON.stringify(events).includes(marker));
     assert(!props('schedule_change_finished').some(p => JSON.stringify(p).includes(time)));
 
@@ -277,7 +284,7 @@ async function verifyLists(browser) {
       await delay(240);
     }
     await expectCounts({ baro_tour_shot_taken: 1 });
-    assert.equal(actions('control_activated', 'tour:swing'), 3);
+    await expectAction('control_activated', 'tour:swing', 3);
     console.log('ok   주간 체크·일정 저장, 파일 선택과 실패, 스윙 누른 뒤 바깥에서 떼기');
   } finally { await ctx.close(); }
 }
@@ -656,4 +663,11 @@ async function verifyFirstHome(browser, scenario) {
       await verifyFirstHome(browser, scenario);
     }
   } finally { await browser.close(); }
-})().catch(e => { console.error(e); process.exitCode = 1; });
+})().catch(e => {
+  const lines = [...String(e.stack).matchAll(/usage\.js:(\d+):/g)].map(m => m[1]);
+  if (process.env.GITHUB_ACTIONS && lines.length) {
+    console.error('::error file=tests/e2e/usage.js,line=' + lines[0] + '::Usage QA at lines ' + lines.join(', '));
+  }
+  console.error(e);
+  process.exitCode = 1;
+});
