@@ -25,6 +25,25 @@ PEER_PROJECT = re.search(r"\b" + PEER + r": '(US:[a-f0-9]{32})'", (ROOT / "vendo
 MEMBER = "demoSharedMember01"
 EMAIL = "verified+profile@example.test"
 REPLAY_ID = "[Amplitude] Session Replay ID"
+DEFINED = {e["name"] for e in json.loads((ROOT / "analytics/events.json").read_text())["events"]
+           if e["status"] == "defined"}
+# A home screen launch, as installed apps and iOS report it.
+STANDALONE = """
+    Object.defineProperty(navigator, 'standalone', {get: () => true})
+    const media = window.matchMedia.bind(window)
+    window.matchMedia = query => /display-mode:\\s*standalone/.test(query) ? media('all') : media(query)
+"""
+# Switch to another app and back without ending the session.
+RETURN = """() => {
+    for (const hidden of [true, false]) {
+        Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden})
+        Object.defineProperty(document, 'visibilityState', {configurable: true,
+            get: () => hidden ? 'hidden' : 'visible'})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+    delete document.hidden
+    delete document.visibilityState
+}"""
 ENDPOINT = "https://api2.amplitude.com/2/httpapi"
 CONFIG = "https://sr-client-cfg.amplitude.com/config/"
 UPLOAD = "https://api-sr.amplitude.com/sessions/v2/track?"
@@ -165,6 +184,14 @@ class Receiver:
             path = (ROOT / (unquote(url.path[len(SCOPE):]) or "index.html")).resolve()
             if not path.is_relative_to(ROOT) or ".git" in path.parts or not path.is_file():
                 route.abort()
+            elif GOLF and path.name == "guest-entry-api.js":
+                route.fulfill(content_type="text/javascript", body="""
+                    export async function recordVisit(key, valid) {
+                        if (!valid() || !/^[a-f0-9]{32}$/.test(key)) throw Error('invalid receipt')
+                        window.guestRegistrations = (window.guestRegistrations || 0) + 1
+                        return true
+                    }
+                """)
             elif not self.guest and path.name == "portfolio.js":
                 route.fulfill(body=path.read_text() + PROBE, content_type="text/javascript")
             else:
@@ -183,10 +210,10 @@ class Receiver:
             data = gzip.decompress(data)
         payload = json.loads(data) if data else None
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
-        assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME)), \
+        assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
-        expected = 1 if request.url == ENDPOINT and not self.guest else 0
+        expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest else 0
         assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
         result = {}
         if url.hostname == "cdn.amplitude.com":
@@ -216,8 +243,11 @@ class Receiver:
             assert request.method == "POST"
             check_key(payload["api_key"])
             assert "referer" not in request.headers
-            assert set(payload) == {"api_key", "events"} and len(payload["events"]) == 1
-            fields = {"device_id", "session_id", "time", "insert_id", "app_version", "event_type", "event_properties"}
+            assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16
+            if len(payload["events"]) > 1:
+                assert all(e["event_type"] in ("control_viewed", "content_viewed") for e in payload["events"])
+                assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
+            fields = {"device_id", "session_id", "time", "insert_id", "event_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
                 assert set(event) == (fields if self.guest else fields | {"user_id"})
                 assert event["app_version"] == APP_VERSION and "app_version" not in event["event_properties"]
@@ -228,6 +258,7 @@ class Receiver:
                 assert event["event_properties"]["service"] == SERVICE
                 assert event["event_properties"]["identity_scope"] == self.scope
                 assert event["session_id"] > 0 and event["device_id"]
+                assert type(event["event_id"]) is int and event["event_id"] > 0
                 self.events.append(event)
             result = {"code": 200, "events_ingested": len(payload["events"])}
         elif request.url.startswith(UPLOAD):
@@ -290,6 +321,15 @@ def until(page, condition, reason):
         if monotonic() > deadline:
             raise AssertionError(reason)
         page.wait_for_timeout(50)
+
+
+def dismiss_signup_guide(page):
+    """Explicitly continue as a guest after participation, leaving the grant untouched."""
+    if not GOLF:
+        return
+    guide = page.locator('#popup[open] #signup-guide')
+    guide.get_by_role('button', name="게스트로 계속하기").tap(timeout=7000)
+    guide.wait_for(state="hidden")
 
 
 class ConsentForm:
@@ -514,6 +554,17 @@ def competition_replay(page, receiver):
     for scenario, protected in [
         ("stats", "#player-stats .ps-condition strong"),
         ("social", ".rival-compare td b"),
+        ("arena:rivals", ".lounge-rival h3"),
+        ("directory:browse", "#golf-results .gd-row"),
+        ("directory:contact", "#golf-results [data-do=golfContact]"),
+        ("directory:operator", "#golf-operator li"),
+        ("directory:visits", "#golf-visit-list li"),
+        ("directory:basic", "#golf-profile .gd-person"),
+        ("directory:quick", "#golf-profile tbody td"),
+        ("directory:published", "#golf-publication .gd-check small"),
+        ("ghost:hub", ".ghost-record b"),
+        ("ghost:setup", "#ghost-opponent"),
+        ("ghost:result", "#ghost-board .tv-table strong"),
         ("arena:lobby", ".ar-balance"),
         ("arena:invited", "#arena-detail .ar-cover small"),
         ("arena:setup", "#arena-setup .ar-cover h3 span"),
@@ -522,17 +573,153 @@ def competition_replay(page, receiver):
         page.evaluate(stage, scenario)
         if scenario == "social":
             page.locator("[data-do=socialPlayer]").tap()
+        if scenario == "directory:basic":
+            page.locator("#golf-results [data-do=golfPlayer]").tap()
+        if scenario == "directory:operator":
+            page.locator("#golf-operator summary").tap()
+            assert page.locator("#golf-operator li").is_visible()
+        if scenario == "directory:published":
+            for selector in ("#golf-share-stats", "#golf-share-ghost"):
+                target = page.locator(selector)
+                assert target.evaluate("el => !!el.closest('[data-amp-block]')")
+                target.tap()
         # The receiver rejects the marker anywhere in an HTTP or Replay payload.
         page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
+        if scenario == "directory:browse":
+            page.locator("#golf-query").fill(PRIVATE)
+            page.locator("#golf-query").press("Enter")
         page.wait_for_timeout(100)
     page.evaluate("window.dispatchEvent(new Event('blur'))")
-    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위"}
+    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위", "실력 비슷한 순"}
     until(page, lambda: public <= {s.strip() for s in receiver.additions if isinstance(s, str)},
           "Missing public labels in arena replay")
-    print(SERVICE, "verified personal stats, rival and arena masking with readable controls")
+    print(SERVICE, "verified personal stats, rivals, discovery, ghost and arena masking with readable controls")
 
 
-def guest_entry(browser, query=""):
+def golf_participation_recovery(browser):
+    """Exercise the production entry point with real consent UI and only local routes."""
+    saved = None
+    for fault in ("controls", "storage", "returning", "network"):
+        context = browser.new_context(service_workers="block", viewport={"width": 360, "height": 740},
+                                      has_touch=True, is_mobile=True, storage_state=saved if fault == "returning" else None)
+        receiver = Receiver(guest=True, capture_guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        if fault in ("controls", "returning"):
+            page.route("**/vendor/amplitude/consent.js", lambda route: route.abort(), times=1)
+        elif fault == "storage":
+            page.add_init_script("""if (window === top && !sessionStorage.retry) {
+                sessionStorage.retry = 'yes'
+                Object.defineProperty(window, 'localStorage', {
+                    get() { throw new DOMException('Storage unavailable', 'SecurityError') }
+                })
+            }""")
+        else:
+            page.route("**/*.amplitude.com/**", lambda route: route.abort())
+        page.goto(ORIGIN + SCOPE)
+        ui = ConsentForm(page)
+        if fault != "network":
+            paused = page.locator("#participation-recovery[open]")
+            paused.wait_for()
+            page.evaluate("document.documentElement.style.fontSize = '140%'")
+            page.keyboard.press("Escape")
+            assert paused.evaluate("el => el.matches(':modal.amp-private') && el.scrollWidth <= el.clientWidth")
+            assert not page.locator("[data-do=begin], #schedule [data-do=training]").count()
+            assert not page.evaluate("usage.consent() || usage.deliveryReady() || usage.replayEnabled() || usage.engagementEnabled()")
+            assert paused.locator("#participation-exit").get_attribute("href") == "vendor/amplitude/privacy.html#rights"
+            page.evaluate(RETURN)
+            page.wait_for_timeout(300)
+            assert not receiver.calls and not receiver.errors, (fault, receiver.calls, receiver.errors)
+            with page.expect_navigation():
+                page.tap("#participation-retry")
+        if fault != "returning":
+            ui.check_unselected()
+            assert not receiver.calls
+            ui.save()
+        if fault == "controls":
+            page.locator("#popup[open] #signup-guide").wait_for()
+            saved = context.storage_state()
+        assert page.evaluate("usage.consent()")
+        if fault != "network":
+            until(page, lambda: receiver.properties("replay_started"), "Missing Replay after recovery")
+            assert len(receiver.properties("service_opened")) == 1 and not receiver.properties("control_activated")
+        if fault == "returning":
+            assert not page.locator("#popup[open] #signup-guide").count()
+        else:
+            dismiss_signup_guide(page)
+        page.tap("[data-do=begin]")
+        page.locator("#schedule [data-do=training]").wait_for()
+        if fault == "returning":
+            ui.open_settings()
+            ui.check_settings()
+            ui.decline()
+            assert not page.evaluate("usage.consent() || usage.deliveryReady()")
+        assert not receiver.errors, (fault, receiver.errors)
+        context.close()
+    print(SERVICE, "verified participation recovery, returning guest withdrawal and analytics outage")
+
+
+def golf_member_welcome(browser):
+    """A separate guest season reloads into a new account before member consent."""
+    context = browser.new_context(service_workers="block", viewport={"width": 360, "height": 740},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver()
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    # Keep production identity and consent binding. Replace only Firebase.
+    page.route("**/assets/portfolio.js", lambda route: route.fulfill(path=ROOT / "assets/portfolio.js"))
+    page.route("**/assets/arena-api.js", lambda route: route.fulfill(
+        content_type="text/javascript", body="export const touchDirectory = async () => true"))
+    page.route("**/assets/members-api.js", lambda route: route.fulfill(content_type="text/javascript", body="""
+        export const ready = async () => localStorage.getItem('gm-session'), localAccount = ready
+        export const sameAccount = uid => uid === localStorage.getItem('gm-session'), verifiedMember = sameAccount
+        export const verifiedEmail = uid => sameAccount(uid) ? 'verified+profile@example.test' : null
+        export const getProfile = async uid => ({uid, nickname:'테스트', number:'12345678', changes:0, accepts:true})
+        export const readSave = async () => null, watchSocial = () => () => {}
+        export const readConsent = async () => JSON.parse(sessionStorage.receipt || 'null')
+        export async function saveConsent(head, value, since) {
+            await new Promise(resolve => { window.confirmReceipt = resolve })
+            const receipt = { ...value, since, revision: head + 1, time: Date.now() }
+            sessionStorage.receipt = JSON.stringify(receipt)
+            return receipt
+        }
+    """))
+    page.add_init_script("""if (window === top && !localStorage.getItem('gm-session')) {
+        const uid = %s
+        localStorage.setItem('gm-session', uid)
+        sessionStorage.setItem('gm-welcome', JSON.stringify({uid, at: Date.now()}))
+    }""" % json.dumps(MEMBER))
+    page.goto(ORIGIN + SCOPE)
+    ui = ConsentForm(page)
+    until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
+          "Member profile did not finish loading")
+    assert not page.locator("#popup[open]").count(), "Welcome card obscured required member consent"
+    ui.check_unselected()
+    assert not receiver.calls
+    ui.save()
+    until(page, lambda: page.evaluate("typeof window.confirmReceipt === 'function'"),
+          "Member receipt callback missing")
+    page.locator("#popup[open] .member-welcome").wait_for()
+    assert not page.evaluate("usage.deliveryReady()") and not receiver.calls
+    page.evaluate("window.confirmReceipt()")
+    until(page, lambda: receiver.properties("membership_activated") and receiver.properties("member_card_viewed"),
+          "Missing verified welcome")
+    page.reload()
+    until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Member did not resume")
+    until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
+          "Member profile did not finish loading")
+    assert not page.locator("#popup[open] .member-welcome").count()
+    assert len(receiver.properties("membership_activated")) == len(receiver.properties("member_card_viewed")) == 1
+    assert not receiver.properties("membership_created") and not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified member consent before welcome, delayed receipt and one activation across reload")
+
+
+def guest_entry(browser, query="", standalone=False):
     # Follow a real first visit from the public route. No patched identity or SDK
     # hooks, and the receiver terminates every request locally.
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
@@ -546,6 +733,8 @@ def guest_entry(browser, query=""):
     page = context.new_page()
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     base = ORIGIN + SCOPE
+    if standalone:
+        page.add_init_script(STANDALONE)
     if private:
         page.add_init_script(f"localStorage.setItem('{SERVICE}.analytics.v3.declined', '20261216')")
     elif sms:
@@ -584,9 +773,18 @@ def guest_entry(browser, query=""):
             assert ui.step("accept").is_enabled()
     if not private:
         add_probe(page)
+    if GOLF:
+        assert not page.evaluate("window.guestRegistrations || localStorage.getItem('gm.guest-entry.v1')")
+        assert "익명 방문" in ui.dialog.inner_text()
     assert not receiver.calls, "Traffic while only drafting consent"
     ui.finish("accept")
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+    if GOLF:
+        # Playwright's wait_for_function may evaluate a string inside the page,
+        # which Chrome can reject under the production script-src policy.
+        until(page, lambda: page.evaluate("window.guestRegistrations === 1"),
+              "Expected exactly one guest registration after accepting")
+        assert page.evaluate("Object.keys(JSON.parse(localStorage.getItem('gm.guest-entry.v1')))") == ["end"]
     assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
     assert choice[PEER] == 0 and not choice["link"] and "device" not in choice
     assert PEER not in choice["projects"] and PEER not in choice["until"]
@@ -600,18 +798,29 @@ def guest_entry(browser, query=""):
         return
     until(page, lambda: receiver.properties("screen_viewed"), "Missing first guest screen")
     assert page.url == base
-    assert receiver.properties("screen_viewed")[0]["screen_id"] == ("creator" if GOLF else "home")
+    assert receiver.properties("screen_viewed")[0]["screen_id"] == ("signup_guide" if GOLF else "home")
     assert not receiver.properties("control_activated"), "Consent controls must remain private"
     until(page, lambda: any(t == 2 for _, t in receiver.frames) and receiver.properties("replay_started"),
           "Missing guest capture with remote recording enabled")
     assert {PUBLIC_LABEL, ("range", "37")} <= receiver.snapshot, "Missing readable controls in guest snapshot"
+    if GOLF:
+        assert len(receiver.properties("signup_guide_viewed")) == 1
+        dismiss_signup_guide(page)
+        until(page, lambda: receiver.properties("signup_guide_dismissed") and
+              receiver.properties("screen_viewed")[-1]["screen_id"] == "creator", "Missing creator after guide")
     first_control = page.locator('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
     label = first_control.inner_text().strip()
     assert label and label in receiver.snapshot, "The actual first control is unreadable in Replay"
     first_control.tap()
-    until(page, lambda: len(receiver.properties("screen_viewed")) == 2, "Missing first navigation")
+    until(page, lambda: len(receiver.properties("screen_viewed")) == (3 if GOLF else 2), "Missing first navigation")
     assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
-    action, = receiver.properties("control_activated")
+    if GOLF:
+        assert [s["screen_id"] for s in receiver.properties("screen_viewed")] == ["signup_guide", "creator", "induction"]
+        later, action = receiver.properties("control_activated")
+        assert later["action_id"] == "do:memberGuideLater" and later["screen_id"] == "signup_guide"
+        assert later[REPLAY_ID] == action[REPLAY_ID]
+    else:
+        action, = receiver.properties("control_activated")
     assert action["action_id"] == ("do:induction" if GOLF else "route:exercises")
     assert len({e["device_id"] for e in receiver.events}) == 1
     for event in receiver.events:
@@ -645,9 +854,19 @@ def guest_entry(browser, query=""):
     assert expected <= receiver.additions, "Replay lost public controls added after navigation"
     if GOLF and sms:
         competition_replay(page, receiver)
+    launched = int(standalone and "standalone_opened" in DEFINED)
+    assert len(receiver.properties("standalone_opened")) == launched, "Wrong display mode"
+    if "session_resumed" in DEFINED:
+        page.evaluate(RETURN)
+        until(page, lambda: receiver.properties("session_resumed"), "Missing return to the session")
+        page.wait_for_timeout(250)
+        assert len(receiver.properties("session_resumed")) == 1
+        assert len(receiver.properties("session_started")) == 1, "A short break started a new session"
+        assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert not receiver.errors, receiver.errors
     context.close()
-    print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")
+    print(SERVICE, "verified pilot guest entry, first action and return",
+          "SMS" if sms else "home screen" if standalone else "plain")
 
 
 def guest_controls(browser, legacy):
@@ -716,6 +935,7 @@ def guest_controls(browser, legacy):
     assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if GOLF:
+        dismiss_signup_guide(page)
         page.locator('[data-do="begin"]').tap()
     ui.open_settings()
     ui.check_settings()
@@ -750,6 +970,7 @@ def heatmaps(browser, *, short=False):
     ui.save()
     until(page, lambda: receiver.properties("replay_started"), "Recording missing before heatmap test")
     if GOLF:
+        dismiss_signup_guide(page)
         page.tap("[data-do=begin]")
         page.locator("[data-do=schedule]").wait_for()
     def showing(view):
@@ -820,9 +1041,13 @@ if __name__ == "__main__":
         chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
+            if GOLF:
+                golf_participation_recovery(chromium)
+                golf_member_welcome(chromium)
             heatmaps(chromium)
             heatmaps(chromium, short=True)
             guest_entry(chromium)
+            guest_entry(chromium, standalone=True)
             guest_entry(chromium, "?via=sms")
             guest_entry(chromium, "?via=sms&extra=" + PRIVATE)
             guest_controls(chromium, 2)

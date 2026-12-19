@@ -200,7 +200,7 @@ async function verify(browser) {
 
   assert(!JSON.stringify(events).includes(marker));
   assert(!JSON.stringify(events).includes('test@example.com'));
-  const allowed = new Set(['service', 'schema_version', 'display_mode', 'action_id', 'screen_id', 'entry_type', 'visitor_type', 'identity_scope']);
+  const allowed = new Set(Object.keys(require('../../analytics/properties.json').defined));
   for (const event of events) {
     assert.equal(event.user_id, undefined);
     assert.equal(event.event_properties.service, 'baro-align');
@@ -255,7 +255,7 @@ async function verifyCheck(browser) {
     for (const e of events.filter(e => e.event_type.startsWith('camera_check_'))) {
       assert.equal(e.app_version, require('../../analytics/properties.json').protocol.app_version);
       assert.deepEqual(Object.keys(e.event_properties).sort(),
-        ['display_mode', 'entry_type', 'identity_scope', 'schema_version', 'service', 'visitor_type']);
+        ['display_mode', 'entry_type', 'identity_scope', 'schema_version', 'screen_id', 'service', 'visitor_type']);
     }
     console.log('ok   카메라 점검 준비 실패 · 직접 중단 · 정상 종료 · 인식 정보 없음');
   } finally { await ctx.close(); }

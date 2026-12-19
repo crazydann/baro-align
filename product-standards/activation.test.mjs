@@ -131,6 +131,28 @@ test('30 min inactivity starts a new session without recounting a page load', as
   assert.notEqual(calls[0].device_id, calls[2].device_id)
 })
 
+test('a manual event after 30 idle minutes starts its session before the first action', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  const { client, calls } = fixture()
+  assert.ok(client.setConsent(true))
+  client.activate()
+  await Promise.resolve()
+
+  // An iframe can report actions without a click in the parent document.
+  const event = golf ? 'club_job_action' : 'client_error_observed'
+  const send = control => client.record(event, golf ? { job_control: control } : undefined)
+  now += 30 * 60 * 1000
+  const resumed = now
+  assert.ok(await send('drive_aim'))
+  now++
+  assert.ok(await send('drive_hit'))
+  assert.deepEqual(calls.map(c => c.event_type),
+    ['service_opened', 'session_started', 'session_started', event, event])
+  assert.notEqual(calls[1].session_id, resumed)
+  assert.deepEqual(calls.slice(2).map(c => c.session_id), [resumed, resumed, resumed])
+})
+
 test('engagement needs its own opt-in and cannot migrate from Replay or a guest session', () => {
   const { client, login } = fixture()
   assert.equal(client.setEngagement(true), false)
@@ -203,4 +225,59 @@ test('do not consume invitations, unrelated queries, duplicate parameters or pri
     assert.equal(calls[0].event_properties.entry_type, 'unmarked')
     assert.doesNotMatch(JSON.stringify(calls), /secret|via=|#match/)
   }
+})
+
+test('HTTP V2 retries only transient failures with stable event order and deduplication keys', async () => {
+  for (const scenario of ['offline-error', 'server', 'throttle', 'invalid', 'withdraw', 'switched', 'hidden']) {
+    const { client, env, login } = fixture()
+    const attempts = []
+    const status = scenario === 'throttle' ? 429 : scenario === 'invalid' ? 400 : 503
+    let timer
+    env.setTimeout = (fn, delay) => { timer = { fn, delay } }
+    env.clearTimeout = () => { timer = null }
+    env.fetch = async (_, req) => {
+      attempts.push(req.body)
+      if (scenario === 'offline-error' && attempts.length === 1) throw Error('temporary network failure')
+      return attempts.length === 1 ? { ok: false, status } : { ok: true, status: 200 }
+    }
+    assert.ok(client.setConsent(true))
+    const delivering = client.record('client_error_observed')
+    await new Promise(resolve => setImmediate(resolve))
+    const retry = ['offline-error', 'server', 'throttle'].includes(scenario)
+    if (scenario === 'invalid') assert.ok(!timer)
+    else assert.equal(timer.delay, scenario === 'throttle' ? 30000 : 1000)
+    if (scenario === 'withdraw') client.setConsent(false)
+    if (scenario === 'switched') login()
+    if (scenario === 'hidden') env.document = { hidden: true }
+    timer?.fn()
+    assert.equal(await delivering, retry, scenario)
+    assert.equal(attempts.length, retry ? 2 : 1)
+    assert.equal(attempts.at(-1), attempts[0])
+    assert.equal(JSON.parse(attempts[0]).events[0].event_id, 1)
+    assert.ok(!timer)
+  }
+})
+
+test('simultaneous impressions are bounded, ordered, scoped and never delivered after withdrawal', async () => {
+  const { client, env } = fixture()
+  const batches = []
+  env.document = { querySelector: () => null, getElementById: () => null }
+  env.fetch = async (_, req) => {
+    batches.push(JSON.parse(req.body).events)
+    return { ok: true }
+  }
+  assert.ok(client.setConsent(true))
+  const report = () => client.record('control_viewed', { action_id: golf ? 'do:step' : 'data:start', surface: 'home_primary',
+    has_dot: true, control_state: 'enabled', season_origin: 'restored', intro_state: 'incomplete' })
+  assert.equal(await client.record('control_viewed', { action_id: 'unreviewed:contact' }), false)
+  const results = await Promise.all(Array.from({ length: 35 }, report))
+  assert.ok(results.every(Boolean))
+  assert.deepEqual(batches.map(group => group.length), [16, 16, 3])
+  assert.deepEqual(batches.flat().map(e => e.event_id), Array.from({ length: 35 }, (_, i) => i + 1))
+  assert.equal(new Set(batches.flat().map(e => e.insert_id)).size, 35)
+  const pending = report()
+  await Promise.resolve()
+  client.setConsent(false)
+  assert.equal(await pending, false)
+  assert.equal(batches.length, 3)
 })

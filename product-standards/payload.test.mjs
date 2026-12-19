@@ -14,11 +14,14 @@ const userId = 'verified+member@example.test'
 const projectKey = 'test-only-' + service
 
 // Exercise both apps' real senders against the registry, never against a live project.
-for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.amplitude.com']]) {
-  test(`${service} · ${region} · 이벤트 목록과 실제 전송 범위 일치`, async t => {
+const destinations = [['US', 'api2.amplitude.com'], ['EU', 'api.eu.amplitude.com']]
+for (const [region, host, visitor] of destinations.flatMap(target =>
+  ['guest', 'member'].map(role => [...target, role]))) {
+  const guest = visitor === 'guest'
+  test(`${service} · ${region} · ${visitor} · 이벤트 목록과 실제 전송 범위 일치`, async t => {
     const network = t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected network') })
     const calls = []
-    const values = new Map(golf ? [['gm-session', uid]] : [])
+    const values = new Map(golf && !guest ? [['gm-session', uid]] : [])
     const display = region === 'US' ? 'browser' : 'standalone'
     const location = {
       origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/',
@@ -34,7 +37,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       },
       fetch: async (url, request) => { calls.push({ url, request }); return { ok: true } },
     }
-    const client = portfolio.create({ projectKey, region }, () => uid, env, undefined,
+    const client = portfolio.create({ projectKey, region }, () => guest ? undefined : uid, env, () => guest,
       id => id === uid ? userId : null)
     const screen_id = golf ? 'creator' : 'home'
     const action_id = golf ? 'do:induction' : 'id:settingsLink'
@@ -62,15 +65,24 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       const room = { room_filter: 'finished', room_status: 'inviting' }
       const setup = { control_type: 'aim', gesture_type: 'drag',
         shot_stage: name === 'tour_setup_changed' ? 'tour_approach' : 'putt' }
-      const privateData = { ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+      const toggle = { setting_id: 'large_text', option_id: 'on' }
+      const privateData = { ...toggle, decision: 'dismissed', outcome: 'cancelled', ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
-        opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80 }
+        opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80,
+        query: 'private-search', form: 'WDL', ghost: { scores: [4, 3, 4] }, order: 'private-order' }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
       }
-      if (name === 'control_activated') assert.equal(await client.record(name, privateData), false)
-      assert.equal(await client.record(name, name === 'control_activated' ? action_id : privateData), true, name)
+      const control = ['control_activated', 'control_viewed', 'opportunity_selected'].includes(name)
+      const placement = golf ? { surface: 'home_primary', has_dot: true, control_state: 'enabled',
+        season_origin: 'restored', intro_state: 'incomplete' } : { surface: 'home_primary', control_state: 'enabled' }
+      const detail = control ? { action_id, ...placement } :
+        name === 'page_exited' ? { page_state: 'cached', replay_state: 'restricted' } :
+        name === 'session_backgrounded' || name === 'replay_unavailable' ? { replay_state: 'restricted' } :
+        name === 'content_viewed' ? { section_id: 'today' } : {}
+      if (control) assert.equal(await client.record(name, privateData), false)
+      assert.equal(await client.record(name, { ...privateData, ...detail }), true, name)
       assert.equal(calls.length, ids.size + 1, name)
       const { url, request } = calls.at(-1)
       assert.equal(url, 'https://' + host + '/2/httpapi')
@@ -87,9 +99,12 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, user_id: userId, time, insert_id, session_id, device_id, app_version,
+        event_type: name, event_id: ids.size, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
-          entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
+          entry_type: 'unmarked', visitor_type: visitor, identity_scope: visitor + '_app',
+          ...(golf && name === 'setting_changed' && toggle),
+          ...(golf && name === 'install_prompt_resolved' && { decision: 'dismissed' }),
+          ...(golf && name === 'auth_finished' && { outcome: 'cancelled' }),
           ...(golf && name === 'audio_preferences_changed' && audio),
           ...(golf && ['shot_setup_changed', 'tour_setup_changed'].includes(name) && { ...setup, adjustment_reversed: true }),
           ...(golf && name === 'shot_setup_cancelled' && setup),
@@ -103,9 +118,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
             { half: tour.half, hole_index: tour.hole_index }),
           ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
-          ...(golf && ['tour_comparison_viewed', 'arena_settled'].includes(name) && { result_band: result.result_band }),
-          ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
-          ...(name === 'control_activated' && { action_id }) },
+          ...(golf && ['tour_comparison_viewed', 'arena_settled', 'ghost_settled'].includes(name) && { result_band: result.result_band }),
+          screen_id, ...detail },
       }] })
     }
     for (const { name, status } of events) {

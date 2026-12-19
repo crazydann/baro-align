@@ -41,11 +41,16 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
   }
   if (!live()) return false
   const run = current = { controller, live, sdk, startKey, configKey }
-  const layout = layouts()
-  // Never expose recognition feedback through CSS classes on the outer
-  // toolbar containers, even when only the camera status changes.
-  for (const key of layout.selectors) {
-    if (/^\.(?:rec-|(?:oncam|lcam|cm|hl)$)/.test(key)) layout.selectors.delete(key)
+  let layout
+  function prepareLayout() {
+    if (layout) return
+    const safe = layouts()
+    // Never expose recognition feedback through CSS classes on the outer
+    // toolbar containers, even when only the camera status changes.
+    for (const key of safe.selectors) {
+      if (/^\.(?:rec-|(?:oncam|lcam|cm|hl)$)/.test(key)) safe.selectors.delete(key)
+    }
+    layout = safe
   }
 
   async function handleFetchConfig({ url, headers, signal: timeout }) {
@@ -56,7 +61,12 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
     signal.addEventListener('abort', abort)
     timeout?.addEventListener('abort', abort)
     try {
-      const response = await fetch(url, { ...network, signal: request.signal, headers })
+      // Prepare public styles while waiting for the required remote policy.
+      // A failed policy lookup still leaves recording disabled.
+      const [response] = await Promise.all([
+        fetch(url, { ...network, signal: request.signal, headers }),
+        Promise.resolve().then(prepareLayout),
+      ])
       if (!response.ok) return response
       const safe = configResponse(await response.json())
       if (!safe || !live()) return new Response(null, { status: 403 })
@@ -109,8 +119,10 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
     localStorage.removeItem(configKey)
     await sdk.init(projectKey, {
       deviceId, sessionId, serverZone: 'US', sampleRate: 1, storeType: 'memory',
-      // This SDK counts the first send toward this limit.
-      logLevel: 0, flushMaxRetries: 1, privacyConfig, handleFetchConfig, handleSendEvents,
+      // The first send counts. Let the SDK retry a transient failure once
+      // while this exact run remains authorized, without persisting a queue.
+      logLevel: 0, flushMaxRetries: 2, privacyConfig, handleFetchConfig, handleSendEvents,
+      flushIntervalConfig: { minIntervalMs: 1000, maxIntervalMs: 4000 },
       useWebWorker: false, enableTransportCompression: false, eagerFullSnapshotSend: true,
       shouldInlineStylesheet: false, inlineImages: false, captureAdoptedStyleSheets: false,
       captureDocumentTitle: false, crossOriginIframes: { enabled: false },

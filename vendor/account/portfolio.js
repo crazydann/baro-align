@@ -2,11 +2,25 @@
 'use strict';
 (function (root) {
   const client = typeof module === 'undefined' ? root.ProductUsage : require('../amplitude/client.js')
+  // During a service worker upgrade an older shell can lack the optional helper.
+  const views = typeof module !== 'undefined' ? require('./control-views.js') :
+    typeof BaroViews !== 'undefined' ? BaroViews : null
+  const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.22',
+    version: '8.23',
+    views,
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
+    eventOptions: {
+      control_viewed: views?.placements,
+      control_activated: views?.placements,
+      content_viewed: { section_id: views?.sections || [] },
+      session_backgrounded: { replay_state: replayStates },
+      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },
+      replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
+    },
     events: new Set(`service_opened replay_started session_started
+      control_viewed content_viewed session_backgrounded page_exited replay_unavailable
       weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
       standalone_opened auth_started pilot_first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed
@@ -28,6 +42,8 @@
       id:rateHold id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
       id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
       id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
+      id:accountOpen id:exerciseQuery section:routine_options section:routine_reason section:library
+      section:alignment_help section:feedback section:workout_details
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR
       tour:caddie tour:close tour:closet tour:club tour:course tour:cpast tour:cresult tour:cresume tour:cstart
       tour:dno tour:dyes tour:five tour:gender tour:home tour:intro tour:mull tour:new tour:part tour:pick
@@ -44,9 +60,18 @@
     action(el) {
       if (el.closest('#accountPanel')) return
       if (el.dataset.r) return 'route:' + el.dataset.r
+      if (el.matches('a[href="#stats"]')) return 'route:stats'
       if (el.dataset.g) return 'tour:' + el.dataset.g
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
-      if (el.matches('summary')) return 'section:' + el.closest('[data-st]')?.dataset.st
+      if (el.matches('summary')) {
+        if (el.closest('[data-sh=opt]')) return 'section:routine_options'
+        if (el.closest('[data-sh=why]')) return 'section:routine_reason'
+        if (el.closest('#libD')) return 'section:library'
+        if (el.closest('.check-growth .how')) return 'section:alignment_help'
+        if (el.closest('.late-rate')) return 'section:feedback'
+        if (el.closest('.resd')) return 'section:workout_details'
+        return 'section:' + el.closest('[data-st]')?.dataset.st
+      }
       // Attribute name only. Neither the exercise nor its rating is sent.
       return el.getAttributeNames().filter(n => n.startsWith('data-'))
         .map(n => 'data:' + n.slice(5)).find(k => product.actions.has(k))
