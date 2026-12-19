@@ -42,9 +42,17 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
+      - name: Check Replay and masked input boundaries
+        run: |
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
+      - name: Check guest and member Wave journeys
+        run: |
           "$RUNNER_TEMP/analytics-test/bin/python" tests/e2e/wave.py
+      - name: Check first snapshot and Replay retry
+        run: |
           "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
+      - name: Check isolated guide and experiment events
+        run: |
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
       - name: Exercise official SDKs with isolated service responses
         run: |
