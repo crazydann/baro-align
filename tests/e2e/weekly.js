@@ -27,8 +27,13 @@ async function run(browser) {
   page.setDefaultTimeout(9000);
   const count = () => events.filter(e => e.event_type === 'weekly_recap_viewed').length;
   const weeklyViews = async n => {
+    // The title can be tappable even when the text below it is behind the tab
+    // bar. Only the intro counts as a view. Read it before waiting for a hit.
+    const intro = page.locator('#weeklyRecap[open] #recapIntro');
+    await intro.waitFor({ state: 'visible' });
+    await intro.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     for (let i = 0; i < 100 && count() < n; i++) await delay(30);
-    assert.equal(count(), n);
+    assert.equal(count(), n, 'weekly recap exposure count');
   };
   const tap = sel => page.locator(sel).first().tap();
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('baro.v1')));
@@ -115,4 +120,15 @@ async function run(browser) {
   const browser = process.env.BARO_WEBKIT ? await webkit.launch() :
     await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try { await run(browser); } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => {
+  // Surface the failing assertion in the job summary without including
+  // recorded payloads, personal history, URLs or authentication data.
+  const line = error.stack?.match(/weekly\.js:(\d+):/)?.[1] || '1';
+  const kind = error.code === 'ERR_ASSERTION' ? 'assertion' :
+    error.name === 'TimeoutError' ? 'timeout' : 'browser error';
+  const count = Number.isInteger(error.expected) && Number.isInteger(error.actual)
+    ? ' (expected ' + error.expected + ', saw ' + error.actual + ')' : '';
+  console.error('::error file=tests/e2e/weekly.js,line=' + line + '::Weekly recap ' + kind + count);
+  console.error(error);
+  process.exitCode = 1;
+});
