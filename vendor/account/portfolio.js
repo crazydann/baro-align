@@ -7,11 +7,12 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.23',
+    version: '8.24',
     views,
     service: 'baro-align', path: '/baro-align/',
     marketingEvent: 'pilot_first_login_home_viewed',
     eventOptions: {
+      service_opened: { entry_context: ['pilot_start'] },
       control_viewed: views?.placements,
       control_activated: views?.placements,
       content_viewed: { section_id: views?.sections || [] },

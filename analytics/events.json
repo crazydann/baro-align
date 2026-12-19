@@ -7,7 +7,7 @@
     {"name": "camera_check_completed", "status": "defined", "group": "카메라", "trigger": "운동 전 10초 점검 정상 종료", "proposedProperties": [], "guard": "전신 인식 성공 여부, 영상과 인식값 제외"},
     {"name": "camera_check_interrupted", "status": "defined", "group": "카메라", "trigger": "점검 도중 화면을 닫거나 이동하여 점검 중지", "proposedProperties": [], "guard": "준비 중 닫기도 포함하며 실패와 분리"},
     {"name": "camera_check_failed", "status": "defined", "group": "카메라", "trigger": "점검 준비 실패 또는 영상 정지로 비정상 종료", "proposedProperties": [], "guard": "권한, 장치 정보와 오류 내용 제외"},
-    {"name": "service_opened", "status": "defined", "group": "공통", "trigger": "새 페이지를 열고 분석 가능한 상태가 됨", "proposedProperties": ["entry_type", "visitor_type", "identity_scope"], "guard": "동의한 실행만 집계. 문자용 링크 실행과 전체 문자 클릭을 구분"},
+    {"name": "service_opened", "status": "defined", "group": "공통", "trigger": "새 페이지를 열고 분석 가능한 상태가 됨", "properties": ["entry_context"], "proposedProperties": ["entry_type", "visitor_type", "identity_scope"], "guard": "동의한 실행만 집계. 같은 페이지에서 새로 참여를 확인한 직후 첫 실행에만 pilot_start 표시. 문자용 링크 실행과 전체 문자 클릭을 구분"},
     {"name": "replay_started", "status": "defined", "group": "공통", "trigger": "별도 동의와 SDK 초기화 후 세션 ID 연결 확인", "proposedProperties": [], "guard": "재생 가능 여부와 업로드 완료는 별도 확인"},
     {"name": "replay_unavailable", "status": "defined", "group": "공통", "trigger": "참여 중 리플레이 시작이 제한되거나 SDK 연결을 확인하지 못함", "properties": ["replay_state"], "proposedProperties": [], "guard": "주소와 오류 원문 제외. 이후 정상 시작할 수 있으므로 같은 세션의 replay_started와 대조"},
     {"name": "session_started", "status": "defined", "group": "공통", "trigger": "첫 활동 또는 비활성 기준을 넘겨 복귀", "proposedProperties": ["entry_type", "launch_mode", "replay_eligible"], "guard": "SDK 세션과 중복 생성하지 않기"},

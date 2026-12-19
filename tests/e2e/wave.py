@@ -34,7 +34,9 @@ def journey(page, receiver):
         assert len(found) == count, "Duplicate " + description
         return found[-1]
 
-    expect("service_opened")
+    opened = expect("service_opened")
+    assert opened["event_properties"].get("entry_context") == "pilot_start"
+    assert opened["event_properties"]["visitor_type"] == visitor
     expect("session_started")
     replay = expect("replay_started")["event_properties"][REPLAY_ID]
     until(page, lambda: (replay, 2) in receiver.frames, "No matching Replay snapshot")
@@ -70,7 +72,8 @@ def journey(page, receiver):
     page.tap("#view [data-start]")
     tap = expect("control_activated", **start)
     outcome = expect("workout_started", screen_id="workout")
-    assert seen["event_id"] < tap["event_id"] < outcome["event_id"]
+    assert opened["event_id"] < seen["event_id"] < tap["event_id"] < outcome["event_id"]
+    assert (opened["device_id"], opened["session_id"]) == (outcome["device_id"], outcome["session_id"])
     assert all(e["event_properties"][REPLAY_ID] == replay for e in (seen, tap, outcome))
     pause = dict(screen_id="workout", action_id="id:pause", surface="screen")
     expect("control_viewed", **pause)
