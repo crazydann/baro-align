@@ -18,6 +18,19 @@ const read = file => readFileSync(path.join(__dirname, '../..', file));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const message = e => String(e?.message ?? e).split('\n')[0];
 
+// v8.27부터 처음 방문한 비회원의 참여 안내 단계는 결정 전에도 익명으로 집계한다.
+// 공개 사이트 검사에서도 운영 프로젝트로 보내지 않고 이 브라우저에서 받아 형식만 확인한다.
+const ENDPOINT = 'https://api2.amplitude.com/2/httpapi';
+const NOTICE = new Set(JSON.parse(read('analytics/events.json')).automatic.notice.map(e => e.name));
+const APP_VERSION = JSON.parse(read('analytics/properties.json')).protocol.app_version;
+
+// 사용자 ID 없이 안내 화면의 익명 범위로 보낸 묶음만 받는다.
+function anonymousNotice(events) {
+  return Array.isArray(events) && events.length > 0 && events.every(e => NOTICE.has(e.event_type) &&
+    e.user_id === undefined && e.app_version === APP_VERSION && e.event_properties?.screen_id === 'pilot_notice' &&
+    e.event_properties.identity_scope === 'anonymous' && e.event_properties.visitor_type === 'anonymous');
+}
+
 function target(args) {
   if (!args.length) return LIVE;
   assert(args.length === 2 && args[0] === '--local', 'node tests/e2e/published.js [--local http://127.0.0.1:8000/]');
@@ -70,11 +83,21 @@ async function probe(base, hash, end) {
   }
 }
 
-async function guestOnly(context, base, entries, errors) {
+async function guestOnly(context, base, entries, errors, notices = []) {
   const allowed = new Set(entries.map(e => new URL(e.file, base).href).concat(base + 'sw.js'));
+  const cors = { 'Access-Control-Allow-Origin': new URL(base).origin, 'Access-Control-Allow-Headers': '*' };
   await context.route('**/*', route => {
     const r = route.request();
     if (r.method() === 'GET' && allowed.has(r.url()) && r.url().startsWith(base)) return route.continue();
+    if (r.url() === ENDPOINT && r.method() === 'OPTIONS') return route.fulfill({ headers: cors, status: 204 });
+    if (r.url() === ENDPOINT && r.method() === 'POST') {
+      let events;
+      try { events = r.postDataJSON()?.events; } catch {}
+      if (anonymousNotice(events)) {
+        notices.push(...events);
+        return route.fulfill({ headers: cors, json: { code: 200, events_ingested: events.length } });
+      }
+    }
     errors.push('배포 목록 밖의 요청을 차단함 ' + r.method() + ' ' + new URL(r.url()).pathname);
     return route.abort();
   });
@@ -88,10 +111,10 @@ async function install(browser, base, entries, end) {
     viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'allow'
   });
-  const errors = [];
+  const errors = [], notices = [];
   const timer = setTimeout(() => context.close({ reason: '배포 대기 3분 초과' }).catch(() => {}), end - Date.now());
   try {
-    await guestOnly(context, base, entries, errors);
+    await guestOnly(context, base, entries, errors, notices);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const home = await page.goto(base, { timeout: 30000 });
@@ -122,7 +145,7 @@ async function install(browser, base, entries, end) {
     assert(!result.wrong.length, '저장본 SHA-256 불일치 ' + result.wrong.join(', '));
     assert(!result.missing.length, '저장본 누락 ' + result.missing.join(', '));
     console.log('ok  ' + result.caches.join(', ') + ' · sw.js와 저장한 파일 ' + entries.length + '개의 SHA-256이 모두 일치함');
-    return { context, page, errors };
+    return { context, page, errors, notices };
   } catch (e) {
     await context.close();
     throw new Error([message(e), ...errors].join(' / '));
@@ -162,7 +185,7 @@ async function fits(page, where, selectors) {
 }
 
 // 첫 게스트가 누르기 전에 한 화면이 열려야 한다. 초안만 바꾸고 전송 동의는 하지 않는다.
-async function reviewGuestConsent(page) {
+async function reviewGuestConsent(page, notices) {
   const dialog = page.locator('#consent-center[open]');
   const all = dialog.locator('[data-choice=all]');
   const accept = dialog.locator('[data-consent=accept]');
@@ -194,13 +217,23 @@ async function reviewGuestConsent(page) {
   await back.waitFor();
   await page.keyboard.press('Escape');
   assert(await back.isVisible());
+  // 결정 전 단계만 익명으로 받았는지 확인한다. 거절한 브라우저의 안내는 다시 집계하지 않는다.
+  for (let n = 0; n < 100 && !notices.some(e => e.event_type === 'pilot_notice_decided'); n++) await sleep(50);
+  const types = new Set(notices.map(e => e.event_type));
+  for (const name of ['pilot_notice_viewed', '[Amplitude] Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_decided']) {
+    assert(types.has(name), '공개 사이트의 익명 안내 이벤트 누락 ' + name);
+  }
+  assert.deepEqual(notices.filter(e => e.event_type === 'pilot_notice_decided').map(e => e.event_properties.decision), ['declined']);
+  const counted = notices.length;
   await page.reload();
   await all.waitFor();
   assert.equal(await dialog.locator('input:checked').count(), 0);
-  console.log('ok  시범 서비스 참여 거절 시 진입 차단 · 다시 방문하면 새 안내');
+  await sleep(1000);
+  assert.equal(notices.length, counted, '거절한 브라우저의 안내를 다시 집계했어요');
+  console.log('ok  시범 서비스 참여 거절 시 진입 차단 · 다시 방문하면 새 안내 · 결정 전 안내 ' + counted + '건 익명 수신, 거절 후 중단');
 }
 
-async function accountPreview({ page }, base) {
+async function accountPreview({ page, notices }, base) {
   const firebase = await page.evaluate(() => window.BaroConfig.firebase);
   assert.equal(firebase.projectId, 'golfer-maker-mvp');
   assert.equal(firebase.authDomain, 'golfer-maker-mvp.firebaseapp.com');
@@ -211,7 +244,7 @@ async function accountPreview({ page }, base) {
     assert(!await page.locator('#consent-center').isVisible());
     return previewForms(page);
   }
-  await reviewGuestConsent(page);
+  await reviewGuestConsent(page, notices);
   const endpoint = new URL('https://identitytoolkit.googleapis.com/v1/projects');
   endpoint.searchParams.set('key', firebase.apiKey);
   await page.route(endpoint.href, route => {

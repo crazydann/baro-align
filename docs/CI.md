@@ -223,6 +223,7 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 - `node --test product-standards/*.test.mjs`의 `autocapture.test.mjs`가 표준 이벤트 정제, 참여·세션·화면 게이트, 익명 안내, 기능 플래그와 허용 필드 목록을 검사한다.
 - `python3 product-standards/capture.py`가 실제 Chromium에서 공식 번들을 실행한다. 처음 방문한 비회원의 안내 이벤트, 회원의 안내 제외, 화면별 Page View, 앱 조작과 같은 화면의 Element Clicked, Rage Click, 실패한 요청, Main Thread Block, Web Vitals, 플래그 평가 요청과 브라우저 저장 공간을 확인한다.
 - `python3 product-standards/engagement.py`가 웹 실험·가이드 신호와 플래그 평가 요청을 함께 받는다. 운영 프로젝트로 시험 이벤트를 보내지 않는다.
+- 배포 후 `node tests/e2e/published.js`는 공개 사이트에서 처음 방문한 비회원의 안내 이벤트를 운영 프로젝트로 보내지 않고 브라우저 안에서 받는다. 사용자 ID가 없는 익명 범위의 안내 단계만 받고, 안내 열림·항목 선택·거절 결정이 들어오는지와 거절한 뒤 다시 집계하지 않는지를 확인한다. 그 밖의 배포 목록 밖 요청은 계속 차단한다.
 - 번들은 `tools/analytics-sdk`에서 `npm ci --ignore-scripts && npm run build`로 다시 만든다. 서비스 워커는 두 번들을 오프라인 저장본에 넣고 `platform.test.js`는 필요할 때 불러오는 파일로 검사한다.
 
 ## v8.26 노출·이탈과 Replay 전송 검증
