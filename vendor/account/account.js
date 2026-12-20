@@ -293,12 +293,15 @@ window.BaroAccount = (() => {
       if (id === epoch) draw();
     }
 
-    function observe(next) {
+    function observe(next, restoring) {
       firstLoginAt = null;
       if (next) stopGoogle();
       if (!next?.verified || activation?.uid !== next.uid) activation = null;
       const changed = user?.uid !== next?.uid;
-      if (changed) { usage.clearGuest(); email = ''; }
+      if (changed) {
+        usage.clearGuest({ restoredMember: restoring && next?.verified ? next.uid : undefined });
+        email = '';
+      }
       const id = ++epoch;
       user = next; member = null; comparison = null; screen = 'login'; status = '';
       try {
@@ -311,13 +314,13 @@ window.BaroAccount = (() => {
       else if (!user) usage.activate();
     }
 
-    async function load() {
+    async function load(restoring = false) {
       if (!configured || loading || api) return;
       loading = true;
       draw();
       try {
         const sdk = await import('./firebase.js');
-        api = sdk.connect(config.firebase, observe, config.emulator === true);
+        api = sdk.connect(config.firebase, next => observe(next, restoring && epoch === 0), config.emulator === true);
         await api.ready;
       } catch (e) { status = explain(e); }
       finally { loading = false; draw(); }
@@ -504,7 +507,7 @@ window.BaroAccount = (() => {
         if (e.key === HINT && e.newValue && !api) void load();
         syncPrivacyChoices();
       });
-      try { if (localStorage.getItem(HINT)) void load(); else usage.activate(); } catch {}
+      try { if (localStorage.getItem(HINT)) void load(true); else usage.activate(); } catch {}
     }
     return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(true); authView = null; panel = null; comparison = null; email = ''; },
       completed() { void usage.record('workout_completed'); } };
