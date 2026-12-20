@@ -54,6 +54,13 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
+  // The installed app must also open with no connection. Never cache remote
+  // assignments. If no SDK was loaded, the bridge retries online after consent.
+  if (r.method === 'GET' && r.destination === 'script' && self.navigator?.onLine === false &&
+      r.url === 'https://cdn.amplitude.com/script/efaa643dccf91b5196f35e380ebb9cf9.experiment.js') {
+    e.respondWith(new Response('', { headers: { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-store' } }));
+    return;
+  }
   if (r.method !== 'GET' || u.origin !== self.location.origin) return;
   const path = rel(u);
   if (path != null && AI.includes(path)) {
