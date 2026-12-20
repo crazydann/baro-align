@@ -95,6 +95,8 @@ async function verify(browser) {
   // 거절 기록이 있는 브라우저의 안내 단계는 참여한 세션에서 그 신원으로 함께 보낸다(3차 안내).
   await expectCounts({ service_opened: 1, pilot_notice_decided: 1 });
   const opened = events.find(e => e.event_type === 'service_opened');
+  assert(events.some(e => e.event_type === 'pilot_notice_clicked' && e.event_properties.notice_target === 'accept'));
+  assert(!events.some(e => e.event_type === 'ui_clicked'), '참여 안내는 일반 클릭에서 제외');
   for (const step of events.filter(e => e.event_properties.screen_id === 'pilot_notice')) {
     assert.deepEqual([step.device_id, step.session_id], [opened.device_id, opened.session_id]);
     assert(step.time <= opened.time && step.event_id < opened.event_id, step.event_type);
@@ -209,6 +211,7 @@ async function verify(browser) {
   await expectCounts({ baro_tour_entered: 1, baro_tour_play_resumed: 1, baro_tour_play_started: 0,
     baro_tour_shot_taken: 1, baro_tour_play_finished: 1 });
   await expectAction('control_activated', 'tour:swing', 3);
+  await expectAction('ui_clicked', 'tour:swing', 3);
   await delay(800); // 결과가 뜬 직후에는 스윙의 연속 탭을 버리는 구간이 있다.
   await tap('.gfive-result [data-g="caddie"]');
   await tap('.gfive-result [data-g="caddie"]');
@@ -314,6 +317,7 @@ async function verifyLists(browser) {
     }
     await expectCounts({ baro_tour_shot_taken: 1 });
     await expectAction('control_activated', 'tour:swing', 3);
+    await expectAction('ui_clicked', 'tour:swing', 3);
     console.log('ok   주간 체크·일정 저장, 파일 선택과 실패, 스윙 누른 뒤 바깥에서 떼기');
   } finally { await ctx.close(); }
 }
@@ -365,7 +369,7 @@ async function verifyCheck(browser) {
 }
 
 async function verifyActions(browser) {
-  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const { ctx, page, tap, events, expectCounts, expectAction } = await fixture(browser);
   const props = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
   const clicks = action => props('control_activated').filter(p => p.action_id === action).length;
   try {
@@ -402,6 +406,11 @@ async function verifyActions(browser) {
     assert(props('setting_changed').every(p => ['on', 'off'].includes(p.option_id)));
     await tap('#accountOpen');
     await expectCounts({ auth_screen_viewed: 1 });
+    await expectAction('ui_clicked', 'id:accountOpen', 1);
+    const entry = events.find(e => e.event_type === 'ui_clicked' && e.event_properties.action_id === 'id:accountOpen');
+    assert.equal(entry.app_version, require('../../analytics/properties.json').protocol.app_version);
+    const { screen_id, click_method, click_target } = entry.event_properties;
+    assert.deepEqual([screen_id, click_method, click_target], ['settings', 'touch', 'button']);
     await page.fill('#baroEmail', 'sensitive@example.test');
     await page.fill('#baroPassword', 'private-password');
     await tap('#baroLogin');
@@ -425,6 +434,7 @@ async function verifyActions(browser) {
     for (const stage of ['email_login', 'email_signup', 'email_recovery']) {
       assert(props('screen_viewed').some(p => p.screen_id === stage), stage);
       assert(!props('control_viewed').some(p => p.screen_id === stage), 'No inputs in control impressions');
+      assert(!props('ui_clicked').some(p => p.screen_id === stage), 'No clicks inside authentication forms');
     }
     assert.doesNotMatch(JSON.stringify(events), /sensitive|private-password|example\.test/);
     console.log('ok   방향키 선택, 설정 반영, 가입·로그인 실패와 취소, 재설정 요청 결과와 민감정보 제외');

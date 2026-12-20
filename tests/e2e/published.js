@@ -218,7 +218,10 @@ async function reviewGuestConsent(page, notices) {
   await page.keyboard.press('Escape');
   assert(await back.isVisible());
   // 결정 전 단계만 익명으로 받았는지 확인한다. 거절한 브라우저의 안내는 다시 집계하지 않는다.
-  for (let n = 0; n < 100 && !notices.some(e => e.event_type === 'pilot_notice_decided'); n++) await sleep(50);
+  const clicks = () => notices.filter(e => e.event_type === 'pilot_notice_clicked')
+    .sort((a, b) => a.event_id - b.event_id).map(e => e.event_properties.notice_target);
+  for (let n = 0; n < 100 && (clicks().length < 5 || !notices.some(e => e.event_type === 'pilot_notice_decided')); n++) await sleep(50);
+  assert.deepEqual(clicks(), ['all', 'overseas', 'age', 'terms', 'decline']);
   const types = new Set(notices.map(e => e.event_type));
   for (const name of ['pilot_notice_viewed', '[Amplitude] Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_decided']) {
     assert(types.has(name), '공개 사이트의 익명 안내 이벤트 누락 ' + name);

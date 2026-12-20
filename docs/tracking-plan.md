@@ -1,5 +1,24 @@
 # 바로얼라인 분석 계약
 
+## v8.30 클릭 집계
+
+Amplitude의 **Event Segmentation**에서 `app_version=8.30`을 선택하고 **`ui_clicked`의 Event Totals**로 참여 후 클릭 수를 본다. `visitor_type`과 `screen_id`로 나누고, 등록된 조작의 `control_activated`와 공식 SDK의 `[Amplitude] Element Clicked`는 합산하지 않는다. 한 번 눌러도 세 이벤트가 모두 올 수 있다. 화면이 바뀌면 클릭은 누르기 직전 화면에서 찾고 성공·실패·취소는 각 기능의 결과 이벤트로 확인한다.
+
+온라인에서 참여가 유효한 회원과 비회원이 앱 화면을 직접 누르면 브라우저가 전달한 `click`·`auxclick`마다 한 번 센다. 등록하지 않은 버튼, 배경, 키보드로 실행한 클릭도 포함한다. 같은 곳을 두 번 누르면 두 건이다. 비활성 버튼에서 브라우저가 클릭을 생략해도 포인터로 눌렀다 놓은 동작을 확인할 수 있으면 한 번 센다. 라벨을 눌러 연결된 입력 요소에 다시 발생한 클릭과 스크립트로 만든 클릭은 제외한다.
+
+|속성|기준|
+|---|---|
+|`click_target`|대상 종류는 `button`, `link`, `summary`, `input`, `select`, `label`, `canvas`, `media`, `background`, `other`, `disabled`다. `disabled`는 비활성 상태에서 누른 시도다.|
+|`click_method`|입력 방식은 `mouse`, `touch`, `pen`, `keyboard`, `other`, `auxiliary`다. 보조 버튼 클릭은 `auxiliary`로 본다. 브라우저가 입력 방식을 구분하지 못하면 분류가 실제 장치와 다를 수 있다.|
+|`autocapture_state`|클릭 당시 SDK가 준비 중(`loading`), 준비 완료(`ready`), 중지·사용 불가(`off`)인 경우를 모두 센다. 자동 수집 중지 플래그는 SDK 이벤트에 적용된다.|
+|`action_id`|허용 목록에 등록된 조작을 식별할 수 있을 때만 붙인다. 이 속성이 없는 클릭도 전체 건수에 포함한다.|
+
+- 인증·계정 창, 입력 폼, 편집 영역과 비공개 영역은 제외한다. 숨겨진 탭, 오프라인, 참여 확인 전과 철회 후에는 `ui_clicked`를 보내지 않는다. 클릭 속성에는 입력값, 화면 문구, 좌표, 선택자, URL을 넣지 않는다. 리플레이 가림은 그대로다. 이전 버전의 클릭을 소급해 채우지 않는다.
+- 참여 후 일시 오류는 [3차 안내의 재전송 기준](#v828-3차-안내)을 따른다. 같은 참여의 다음 세션에서 원래 `insert_id`로 재전송할 수 있으므로 7일 뒤 발생 시각을 기준으로 다시 집계한다.
+- 참여 안내 클릭은 `screen_id=pilot_notice`의 `pilot_notice_clicked`로 따로 센다. 처음 방문한 비회원은 즉시 익명으로 보내고, 회원이거나 브라우저에 거절·철회 이력이 있거나 저장 상태를 확인할 수 없으면 참여가 확인된 뒤에만 보류한 단계를 보낸다. 보류 한도는 다른 안내 단계와 합쳐 64건이며 마지막 한 자리는 결정을 위해 남긴다. 참여 후 다시 연 설정과 철회·삭제 문의는 제외한다.
+- 안내 클릭의 전용 속성 `notice_target`에는 체크 항목의 `choice_id` 또는 `accept`, `decline`, `details`(펼치기), `policy`(약관·처리방침), `transfer`(국외 이전), `background`, `other` 중 하나만 넣는다. 필수 항목이 빠졌을 때 참여 버튼을 누르면 `accept` 클릭과 `pilot_notice_blocked_tap`이 기록된다. 결정은 `pilot_notice_decided`, 실제 시작은 `service_opened`로 확인한다.
+- 바로 투어는 스윙 버튼을 누르는 순간 클릭을 기록한다. 손을 놓을 때 같은 클릭을 다시 세지 않는다. 한 샷을 세 번 눌러 치면 `action_id=tour:swing` 클릭은 세 건, `baro_tour_shot_taken`은 한 건이다. 단축키로 실행한 조작도 한 번씩 센다. 카메라 버튼을 누른 횟수로 권한 허용이나 점검 성공을 추정하지 않는다. 클릭에는 영상, 신체 정보와 개인 운동 기록을 넣지 않는다.
+
 ## v8.29 측정 변경과 검증
 
 `app_version=8.29`에서 이전과 같은 3차 안내를 적용한다. 현재 참여 설정을 유지하고 새로 동의를 받지 않는다.
@@ -74,6 +93,8 @@
 
 > 최근 7일간 이 프로젝트의 `visitor_type=guest`인 모든 `service_opened`를 기준으로, 가입이나 로그인 없이 첫 화면과 첫 조작까지 간 세션을 집계해 줘. `entry_context`가 없는 실행도 포함해. 전체와 안내 직후 시작한 실행(`entry_context=pilot_start`)을 구분하고, 각 그룹에서 문자용 링크 실행(`entry_type=sms_link`)과 출처 미표시 실행을 나눠 줘. 실행 속성은 첫 단계에만 적용해. v8.28부터는 같은 세션 앞부분에 참여 안내 단계(`screen_id=pilot_notice`)가 있을 수 있으니 첫 화면과 첫 조작에서 빼 줘.
 >
+> 참여 후 첫 클릭은 `ui_clicked`로 따로 세고, 등록된 조작 없이 배경이나 비활성 버튼을 누른 세션을 구분해 줘. SDK 클릭과 조작을 클릭 수에 더하지 마.
+>
 > 같은 세션에서 `screen_viewed` → `control_viewed` → 같은 화면·같은 버튼의 `control_activated` 순으로 진행한 수와 비율을 보여 줘. 조작 없이 `page_exited`만 확인된 경우와 종료 신호가 없는 경우를 나눠 줘. 첫 조작 후 `workout_started`가 확인된 세션 수를 알려 줘. 녹화 시작(`replay_started`)과 첫 전체 화면 전송(`replay_snapshot_sent`)이 확인된 세션 수도 각각 집계해 줘. 노출이 많은데 조작률이 낮은 화면 세 곳은 재생 가능한 리플레이로 원인을 검토해 줘.
 >
 > 포트폴리오에서는 `identity_scope=guest_linked`인 이벤트만 따로 보고, 같은 임시 기기 ID로 두 서비스에서 모두 활동한 경우를 양방향으로 집계해 줘. 각 앱에서 처음 확인된 행동과 두 번째 앱에서 이어진 행동을 요약해 줘. 첫 앱에서 연결 전에 발생한 `guest_app` 활동을 사후 결합하지 마. 두 앱의 분석 세션은 서로 다를 수 있어.
@@ -82,7 +103,7 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 85개 이름이 있다. v8.27의 공식 SDK 표준 이벤트 11종, 참여 안내 6종, 기능 플래그는 같은 파일의 `automatic`에 따로 정의하며 85개에 포함하지 않는다. 배포와 실제 수신은 따로 확인한다. `planned` 37개는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 SDK 기본 이름을 사용하고 설문 응답의 HTTP 결과만 별도로 측정한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`에서 실제 호출과 허용 목록을 갖춘 앱 이벤트(`status=defined`)는 86개다. 공식 SDK 표준 이벤트 11종, 참여 안내 7종, 기능 플래그는 같은 파일의 `automatic`에 따로 정의하며 86개에 포함하지 않는다. 배포와 실제 수신은 따로 확인한다. `planned` 37개는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 SDK 기본 이름을 사용하고 설문 응답의 HTTP 결과만 별도로 측정한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. v8.28부터 비회원의 임시 기기 ID는 앱별 참여 기간(최대 30일) 내내 유지되고, 연결한 비회원의 공통 기기 ID도 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 비회원 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 중단 후 재개와 부분 저장을 끝까지 마친 운동과 구분한다.
@@ -120,7 +141,7 @@ v8.28 전후를 비교할 때는 비회원 기기 ID 유지, 세션 앞부분의
 |`[Amplitude] Network Request`|상태 0 또는 400~599로 끝난 요청|앱 주소는 경로까지, 외부 주소는 출처만 남긴다. 헤더와 본문은 보내지 않는다. Amplitude 수집 요청은 제외한다.|
 |`[Amplitude] Main Thread Block`|화면을 멈춘 긴 작업|`Main Thread Block` 접두사의 시간 속성으로 지연 구간을 본다. 스크립트 주소와 함수 이름은 보내지 않는다. Chromium 계열 브라우저에서만 생기고 Safari에서는 없으므로 브라우저 비중이 다른 기간을 비교할 때 주의한다.|
 
-- 숨긴 탭(Web Vitals 제외), 참여 확인 전후, 보호 영역에서는 보내지 않는다. 30분 이상 활동이 없던 뒤의 첫 클릭은 새 세션만 시작하고 버린다. `Rage Click`은 첫 클릭 때의 화면, `Dead Click`·`Error Click`은 직전 입력 때의 화면으로 기록한다. 마찰 위치는 같은 화면의 리플레이로 확인한다. 비밀번호·숨김 입력, 편집 영역, 폼, 계정·참여 설정 등 가린 영역은 클릭과 노출 모두 요소 단위로 제외한다.
+- 숨긴 탭(Web Vitals 제외), 참여 확인 전후, 보호 영역에서는 보내지 않는다. 30분 이상 활동이 없던 뒤의 첫 클릭은 SDK 자동 클릭 집계에서 제외한다. `Rage Click`은 첫 클릭 때의 화면, `Dead Click`·`Error Click`은 직전 입력 때의 화면으로 기록한다. 마찰 위치는 같은 화면의 리플레이로 확인한다. 비밀번호·숨김 입력, 편집 영역, 폼, 계정·참여 설정 등 가린 영역은 클릭과 노출 모두 요소 단위로 제외한다.
 - 탭이 숨겨진 동안이나 페이지를 떠나는 중에 만든 자동 이벤트는 페이지가 닫혀도 이어지는 요청(keepalive)으로 보낸다. 최초 진입·조작 신호와 같은 2 KiB 공용 여유 안에서만 쓰고 넘치면 일반 요청으로 시도한다.
 - 운영자가 기능 플래그 `pilot-autocapture-stop`을 `on`으로 배정하면 해당 세션의 자동 수집이 멈춘다. 기존 앱 이벤트와 리플레이는 유지한다.
 - 이벤트 이름과 허용 필드는 `analytics/events.json`의 `automatic.standard`에 있다. 등록하지 않은 필드는 전송 전에 버린다. 번들은 `tools/analytics-sdk`에서 만든 `vendor/amplitude/analytics.js`와 `flags.js`다.
@@ -132,6 +153,7 @@ v8.28 전후를 비교할 때는 비회원 기기 ID 유지, 세션 앞부분의
 |이벤트|발생 시점|속성|
 |---|---|---|
 |`pilot_notice_viewed`와 `[Amplitude] Page Viewed`|안내 창이 열려 보일 때마다 한 번|Page View는 `pilot_notice` 가상 주소|
+|`pilot_notice_clicked`|v8.30부터 안내에서 누른 대상별 클릭|[`notice_target`](#v830-클릭-집계)|
 |`pilot_notice_choice_changed`|항목을 선택하거나 해제함|`choice_id`(`all`·`terms`·`stats`·`replay`·`engage`·`marketing`·`link`·`age`·`overseas`), `checked`|
 |`pilot_notice_blocked_tap`|필수 항목이 빠진 채 참여 버튼을 누름|`missing_count` 1~8|
 |`pilot_notice_decided`|참여하기 또는 참여하지 않기를 누름|`decision`=`accepted`·`declined`|
@@ -155,7 +177,7 @@ v8.28 전후를 비교할 때는 비회원 기기 ID 유지, 세션 앞부분의
 
 ### v8.26 첫 화면과 리플레이 전송 확인
 
-Wave에서 `app_version=8.26`의 최근 7일을 선택한다. 프로젝트 안에서 `device_id`와 `session_id`가 같은 이벤트를 한 세션으로 묶고 `visitor_type`별로 나눈다. `session_started`가 있는 세션을 분모로 삼아 아래 각 신호가 확인된 세션 수와 비율을 구한다. 긴 비활동 후 다시 시작한 세션까지 보려면 `service_opened`가 없는 경우도 포함한다.
+Wave에서 `app_version=8.30`의 최근 7일을 선택한다. 프로젝트 안에서 `device_id`와 `session_id`가 같은 이벤트를 한 세션으로 묶고 `visitor_type`별로 나눈다. `session_started`가 있는 세션을 분모로 삼아 아래 각 신호가 확인된 세션 수와 비율을 구한다. 긴 비활동 후 다시 시작한 세션까지 보려면 `service_opened`가 없는 경우도 포함한다.
 
 | 확인할 항목 | 판정 기준 |
 |---|---|
@@ -182,7 +204,7 @@ Wave에서 `app_version=8.26`의 최근 7일을 선택한다. 프로젝트 안�
 
 ### Wave 분석 기준
 
-`mk-demo-baro-align`에서 `app_version=8.29`을 선택한다. 같은 기간의 세션을 `visitor_type=guest`와 `member`로 나눠 단계별 분모와 전환 수를 함께 표시한다. 참여 안내 단계(`screen_id=pilot_notice`)는 첫 화면과 첫 조작 계산에서 뺀다. 비회원 기기 수로 사람 수를 추정하거나 가입 전후 세션을 합치지 않는다.
+`mk-demo-baro-align`에서 `app_version=8.30`을 선택한다. 같은 기간의 세션을 `visitor_type=guest`와 `member`로 나눠 단계별 분모와 전환 수를 함께 표시한다. 참여 안내 단계(`screen_id=pilot_notice`)는 첫 화면과 첫 조작 계산에서 뺀다. 비회원 기기 수로 사람 수를 추정하거나 가입 전후 세션을 합치지 않는다.
 
 **홈에서 운동을 시작하기까지**
 
@@ -194,9 +216,10 @@ Wave에서 `app_version=8.26`의 최근 7일을 선택한다. 프로젝트 안�
 |---|---|
 |`content_viewed`|홈과 도감의 대표 `section_id`는 오늘(`today`), 루틴 미리보기(`routine_preview`), 운동 옵션(`workout_options`), 주간 요약(`weekly_overview`), 운동 도감(`exercise_library`), 도감 필터(`library_filters`)다. 관찰 대상이 절반 이상 보일 때 센다. 구역 노출로 안쪽 버튼의 노출이나 개인 목표 달성을 추정하지 않는다.|
 |`control_viewed`|면적의 절반 이상이 화면에 들어오고 보이는 부분의 중심이 가려지지 않은 요소를 센다. 검사 전에 직접 누른 조작도 노출을 인정한다. 같은 화면을 보는 동안 같은 위치와 상태의 같은 조작은 한 번만 센다. 다른 화면이나 백그라운드에서 돌아오면 다시 센다. 비활성 상태(`disabled`)로만 본 경우는 활성 버튼 노출에서 제외한다.|
+|`ui_clicked`|[전체 클릭](#v830-클릭-집계)을 대상과 입력 방식별로 본다. `disabled`는 운동 시작 조작에서 뺀다.|
 |`control_activated`|계정 창 열기, 도감 검색창, 접힌 안내 펼치기 등도 고정 `action_id`로 구분한다. 검색어, 화면 문구나 운동 수치는 보내지 않는다.|
 |`session_backgrounded`, `session_resumed`, `page_exited`|화면 숨김, 같은 세션 복귀, 브라우저의 페이지 이탈 신호다. `page_state=cached`이면 페이지로 돌아올 수 있고 `unloaded`에는 새로고침도 포함된다. 숨김과 이탈을 더하지 않는다. 브라우저 강제 종료나 통신 중단 시 마지막 신호가 빠질 수 있다.|
-|`replay_unavailable`|주소 등 실행 제한(`restricted`)과 시작 확인 불가(`unavailable`)를 구분한다. 숨김과 이탈 시점의 `replay_state`에는 연결 확인(`ready`), 시작 중(`starting`), 비활성(`off`)도 있다. [운영 점검](analytics-operations.md#v824-배포-후-점검)에서 실제 재생과 대조한다.|
+|`replay_unavailable`|주소 등 실행 제한(`restricted`)과 시작 확인 불가(`unavailable`)를 구분한다. 숨김과 이탈 시점의 `replay_state`에는 연결 확인(`ready`), 시작 중(`starting`), 비활성(`off`)도 있다. [운영 점검](analytics-operations.md#v826-배포-후-점검)에서 실제 재생과 대조한다.|
 
 같은 시점의 노출은 최대 16건씩 묶어 보내므로 수신 순서와 발생 순서가 다를 수 있다. 같은 세션에서 발생 시각이 같으면 HTTP V2 최상위 `event_id` 순으로 본다. 이 값은 세션마다 1부터 시작한다. 일시적 통신 오류와 HTTP 429·5xx에 한해 화면이 보이고 권한과 세션이 유지되는 동안 같은 `insert_id`와 `event_id`로 한 번 더 전송할 수 있다. 실험·가이드 SDK 신호와 설문 응답의 처리 결과는 같은 허용 화면과 SDK가 유효할 때만 한 번 재시도한다. 가상 광고 실행 조건은 재전송하지 않는다. v8.27까지는 실패한 이벤트를 다음 방문으로 넘기지 않았다. v8.28부터 같은 페이지의 재시도까지 실패했거나 페이지를 떠나며 다시 시도하지 못한 일반 앱 이벤트와 SDK 표준 이벤트는 [3차 안내](#v828-3차-안내)의 재전송 기준으로 다음 세션에 보낸다.
 
@@ -212,7 +235,7 @@ v8.26에서 히트맵 대상을 홈과 운동 도감, 루틴·동작 시연, 운
 
 ### 앱 버전과 운동 전후 행동
 
-HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.28`을 넣는다. SDK 표준 이벤트, 참여 안내와 `$exposure`에도 같은 값을 넣는다. 참여 후 이벤트에는 `platform`, `ip`, `user_agent`, `language`도 최상위에 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
+HTTP V2 이벤트의 최상위 `app_version`에는 실행 중인 앱의 버전 `8.30`을 넣는다. SDK 표준 이벤트, 참여 안내와 `$exposure`에도 같은 값을 넣는다. 참여 후 이벤트에는 `platform`, `ip`, `user_agent`, `language`도 최상위에 넣는다. `event_properties`에 중복으로 넣거나 타기팅용 속성으로 전달하지 않는다. 서비스 워커가 새 파일을 설치해도 화면을 다시 열 때까지 기존 코드가 실행된다. 이전 이벤트에 버전을 추정해 채우지 않는다.
 
 | 이벤트 | 세는 시점과 제외 범위 |
 |---|---|
@@ -239,7 +262,7 @@ python3 tests/e2e/wave.py
 python3 tools/replay-sdk/reliability.py
 ```
 
-`capture.py`는 합성 사용자로 실제 SDK와 HTTP 요청 본문을, `wave.py`는 회원과 비회원의 노출·조작·이탈 순서를, `reliability.py`는 리플레이 재전송과 철회 시 중단을 로컬에서 검증한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
+`browser.py`는 회원과 비회원의 클릭 횟수와 보호 영역 제외를, `capture.py`는 실제 SDK와 안내 단계의 HTTP 요청 본문을 확인한다. [브라우저의 클릭 검증](CI.md#v830-클릭-검증)으로 계정 창 진입과 인증 입력, 스윙을 구분한다. `wave.py`는 노출·조작·이탈 순서를, `reliability.py`는 리플레이 재전송과 철회 시 중단을 검사한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
 
 ## 화면 실험과 가이드·설문
 

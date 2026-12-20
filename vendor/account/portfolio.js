@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.29',
+    version: '8.30',
     views,
     service: 'baro-align', path: '/baro-align/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -32,13 +32,18 @@
       },
       control_viewed: views?.placements,
       control_activated: { ...views?.placements, autocapture_state: ['loading', 'ready', 'off'] },
+      ui_clicked: {
+        click_target: ['button', 'link', 'summary', 'input', 'select', 'label', 'canvas', 'media', 'background', 'other', 'disabled'],
+        click_method: ['mouse', 'touch', 'pen', 'keyboard', 'other', 'auxiliary'],
+        autocapture_state: ['loading', 'ready', 'off'],
+      },
       content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },
       page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
+      control_viewed ui_clicked content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
       weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
       setting_changed auth_screen_viewed auth_finished password_reset_requested logout_requested
       membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed

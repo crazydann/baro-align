@@ -10,12 +10,12 @@
 
 ## 1. 계산 시험 (test)
 
-v8.29에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.30에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v57`과 `57`이다. `VER.name`을 `v8.29`로 설정하면 설정 화면에 **바로 v8.29 (57)**이 표시된다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.29`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v58`과 `58`이다. `VER.name`을 `v8.30`으로 설정하면 설정 화면에 **바로 v8.30 (58)**이 표시된다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.30`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
 
 ## 2. 브라우저 확인 (smoke)
@@ -217,6 +217,11 @@ SMOKE_CHROME=/usr/bin/chromium firebase emulators:exec --config ../golfer_maker/
 ```
 
 별도 브라우저의 철회와 만료는 `product-standards/consent.test.mjs`로 확인한다. 백업 파일 읽기 도중 저장본이 바뀐 경우는 `tests/session.test.js`와 모바일 흐름 C에서 확인한다. 카메라는 WebAssembly를 지원하는 현재 브라우저에서 시험한다. 구형 브라우저가 WebAssembly 실행을 차단하면 일반 운동을 이용한다.
+
+## v8.30 클릭 검증
+
+- `python3 product-standards/browser.py`로 참여한 비회원과 회원이 공개 화면을 눌렀을 때 `ui_clicked`가 한 번씩 기록되고 보호 영역이 제외되는지 확인한다. 등록한 조작은 같은 화면의 `control_activated`와 대조하고 합산하지 않는다.
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`로 설정의 계정 열기 버튼에 대한 클릭과 인증 화면 내부의 수집 차단을 확인한다. 첫 참여 안내에서 누른 대상은 `pilot_notice_clicked`에서 따로 확인한다.
 
 ## v8.29 3차 안내 검증
 

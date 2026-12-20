@@ -5,7 +5,7 @@
 // 새 버전은 이 파일(sw.js)이 바뀌면 설치된다. 그래서 V 끝에 앱 파일들의 지문을 둔다: 앱 파일을 고치면 지문이 달라져야 하고,
 // 안 맞으면 tests/platform.test.js가 실패한다(고치기: node tests/platform.test.js --fix). 앞부분(baro-vNN)은 배포할 때 올린다.
 // 그때 app.js의 VER도 함께 올린다(설정 맨 아래의 '바로 v8.13 (NN)': NN이 다르면 같은 테스트가 실패한다. --fix는 그 줄을 고치지 않는다).
-const V = 'baro-v57-7216582f';
+const V = 'baro-v58-bce1f01a';
 // 자세 인식 파일(약 15MB)은 따로 저장하고 MediaPipe·모델 파일이 바뀔 때만 다시 받는다 (앱을 올릴 때마다 다시 받지 않는다)
 const AIV = 'baro-ai-0.10.21-9f9704e8';
 const SHELL = ['./', 'index.html', 'style.css', 'golf.css', 'data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/voice/ko.json', 'vendor/voice/ko.bin', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/amplitude/consent.js', 'vendor/amplitude/consent.css', 'vendor/amplitude/privacy.html', 'vendor/amplitude/replay.js', 'vendor/amplitude/engage.js', 'vendor/amplitude/analytics.js', 'vendor/amplitude/flags.js', 'vendor/account/control-views.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'vendor/account/account.css', 'vendor/account/firebase.js', 'vendor/account/firebase-sdk.js', 'vendor/auto-update.js', 'resume-trial.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/fonts/Pretendard.woff2'];
