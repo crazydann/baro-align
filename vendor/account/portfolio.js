@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.31',
+    version: '8.32',
     views,
     service: 'baro-align', path: '/baro-align/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -46,7 +46,7 @@
       control_viewed ui_clicked content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
       weekly_recap_viewed camera_check_started camera_check_completed camera_check_interrupted camera_check_failed session_resumed screen_viewed control_activated
       setting_changed auth_screen_viewed auth_finished password_reset_requested logout_requested
-      membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed
+      signup_completed membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed
       restore_started restore_failed records_removal_started records_removal_finished records_removal_failed
       standalone_opened auth_started pilot_first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed

@@ -274,7 +274,7 @@ async function verifyLists(browser) {
     await page.locator('label[for="backupIn"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
     await expectAction('control_viewed', 'id:backupIn', 1);
     // Hold the read open so even a fast device sees the disabled state.
-    // This is a second impression, but still a single picker activation.
+    // Changing state must not count a second view of the same picker.
     await page.evaluate(() => {
       const read = File.prototype.text;
       File.prototype.text = function () {
@@ -285,12 +285,14 @@ async function verifyLists(browser) {
     const picker = page.waitForEvent('filechooser');
     await tap('label[for="backupIn"]');
     await (await picker).setFiles({ name: marker + '.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
-    await expectAction('control_viewed', 'id:backupIn', 2);
+    await page.waitForFunction(() => window.finishBackupRead && document.querySelector('#backupIn:disabled'));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expectAction('control_viewed', 'id:backupIn', 1);
     await page.evaluate(() => window.finishBackupRead());
     await expectCounts({ backup_failed: 1, backup_finished: 0 });
     await expectAction('control_activated', 'id:backupIn', 1);
     const backupStates = name => props(name).filter(p => p.action_id === 'id:backupIn').map(p => p.control_state);
-    assert.deepEqual(backupStates('control_viewed').sort(), ['disabled', 'enabled']);
+    assert.deepEqual(backupStates('control_viewed'), ['enabled']);
     assert.deepEqual(backupStates('control_activated'), ['enabled']);
     assert(!JSON.stringify(events).includes(marker));
     assert(!props('schedule_change_finished').some(p => JSON.stringify(p).includes(time)));
@@ -346,6 +348,26 @@ async function verifyCheck(browser) {
     await page.evaluate(() => cameraFixture.onState('error'));
     await expectCounts({ camera_check_started: 1, camera_check_interrupted: 1, camera_check_failed: 1 });
     await tap('#view [data-cam-check]');
+    // A delayed frame can run ahead of the timer tick after a main-thread pause.
+    await page.evaluate(() => {
+      const start = performance.now();
+      cameraFixture.onFrame({ hint: 'body' });
+      try {
+        performance.now = () => start + 11000;
+        cameraFixture.onFrame({ hint: 'body' });
+      } finally { delete performance.now; }
+    });
+    await expectCounts({ camera_check_started: 2, camera_check_failed: 2, camera_check_completed: 0 });
+    await tap('#checkAgain');
+    await page.evaluate(() => {
+      const start = performance.now();
+      try {
+        performance.now = () => start + 31000;
+        cameraFixture.onFrame({ hint: 'body' });
+      } finally { delete performance.now; }
+    });
+    await expectCounts({ camera_check_started: 2, camera_check_failed: 3, camera_check_completed: 0 });
+    await tap('#checkAgain');
     await page.evaluate(() => {
       const start = performance.now();
       try {
@@ -356,9 +378,9 @@ async function verifyCheck(browser) {
       } finally { delete performance.now; }
     });
     await tap('#sheetBody [data-close]');
-    await expectCounts({ camera_check_started: 2, camera_check_completed: 1, camera_check_failed: 1,
+    await expectCounts({ camera_check_started: 3, camera_check_completed: 1, camera_check_failed: 3,
       camera_check_interrupted: 1, workout_started: 0, workout_completed: 0 });
-    assert.equal(await page.evaluate(() => window.stopped), 3);
+    assert.equal(await page.evaluate(() => window.stopped), 5);
     for (const e of events.filter(e => e.event_type.startsWith('camera_check_'))) {
       assert.equal(e.app_version, require('../../analytics/properties.json').protocol.app_version);
       assert.deepEqual(Object.keys(e.event_properties).sort(),
@@ -430,6 +452,7 @@ async function verifyActions(browser) {
     await expectCounts({ auth_started: 3, auth_finished: 3 });
     assert.deepEqual(props('auth_started').map(p => p.intent), ['email_login', 'email_signup', 'google']);
     assert.deepEqual(props('auth_finished').map(p => p.outcome), ['failed', 'failed', 'cancelled']);
+    assert.equal(props('signup_completed').length, 0);
     assert.deepEqual(props('password_reset_requested').map(p => p.outcome), ['failed', 'succeeded']);
     for (const stage of ['email_login', 'email_signup', 'email_recovery']) {
       assert(props('screen_viewed').some(p => p.screen_id === stage), stage);
@@ -443,6 +466,7 @@ async function verifyActions(browser) {
 
 async function verifyFirstHome(browser, scenario) {
   const { ctx, page, tap, events, expectCounts } = await fixture(browser, true);
+  const syncing = scenario === 'syncing' || scenario === 'peer';
   const script = body => ({ body, contentType: 'text/javascript' });
   await page.route(base + 'vendor/account/firebase.js', route => route.fulfill(script(`
     export function connect(_, observe) {
@@ -474,7 +498,7 @@ async function verifyFirstHome(browser, scenario) {
             since: { golf: Date.now() - 1000, baro: 0 } } : null;
         },
         async saveConsent(revision, value, since) {
-          if (${scenario === 'syncing'}) await new Promise(resolve => { window.finishSync = resolve; });
+          if (${syncing}) await new Promise(resolve => { window.finishSync = resolve; });
           const next = { ...value, revision: revision + 1 };
           sessionStorage.receipt = JSON.stringify(next);
           sessionStorage.since = JSON.stringify(since);
@@ -539,7 +563,7 @@ async function verifyFirstHome(browser, scenario) {
     for (const e of events.filter(e => e.event_type === firstHome)) {
       assert.equal(e.event_properties.service, 'baro-align');
       assert.equal(e.event_properties.visitor_type, 'member');
-      assert.equal(e.event_properties.identity_scope, scenario === 'syncing' ? 'member_linked' : 'member_app');
+      assert.equal(e.event_properties.identity_scope, syncing ? 'member_linked' : 'member_app');
     }
     for (const { user_id, ...event } of events) {
       assert.equal(user_id, event.event_properties.visitor_type === 'member' ? 'tester@example.test' : undefined);
@@ -590,6 +614,23 @@ async function verifyFirstHome(browser, scenario) {
   await tap('#settingsLink');
   await tap('#accountOpen');
   await login();
+  if (scenario === 'peer') {
+    // A companion-only receipt can be reconciled while the new Baro
+    // membership's own participation dialog is still awaiting a decision.
+    await page.evaluate(() => {
+      const time = Date.now() - 60000;
+      const consent = { golf: 15, baro: 0, link: false, revision: 1 };
+      const since = { golf: time };
+      const project = 'US:test-peer';
+      sessionStorage.receipt = JSON.stringify(consent);
+      sessionStorage.since = JSON.stringify(since);
+      localStorage.setItem('portfolio.joined.v3.golf.SyntheticBaro01', project);
+      localStorage.setItem('portfolio.choice.v3.SyntheticBaro01', JSON.stringify({
+        ...consent, projects: { golf: project }, version: '20261219-pilot-v3',
+        since, time, dirty: false, age: true, overseas: true
+      }));
+    });
+  }
   await tap('#baroJoin');
   await page.locator('#baroCompare').waitFor();
   await dialog.waitFor();
@@ -615,7 +656,6 @@ async function verifyFirstHome(browser, scenario) {
     return;
   }
   await acceptPilot(page);
-  const syncing = scenario === 'syncing';
   await expectCounts({ service_opened: syncing ? 0 : 1, [firstHome]: 0 });
   assert.equal(await page.evaluate(() => !!window.finishBoot), false);
   await backHome();
@@ -628,11 +668,13 @@ async function verifyFirstHome(browser, scenario) {
   assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.receipt)), {
     baro: 15, golf: syncing ? 15 : 0, link: syncing, revision: syncing ? 2 : 1
   });
-  await expectCounts({ membership_activated: scenario === 'other-device' ? 0 : 1, auth_finished: 0 });
+  const signups = scenario === 'other-device' ? 0 : 1;
+  await expectCounts({ signup_completed: signups, membership_activated: signups, auth_finished: 0 });
+  assert.equal(events.filter(e => e.event_type === 'signup_completed').length, signups);
   await finishBoot();
   if (syncing) {
     await assertDelivery(1);
-    console.log('ok   골퍼 메이커의 기존 동의가 있어 회원 동기화가 늦어져도 첫 홈에서 확인 후 한 번만 안내');
+    console.log('ok   골퍼 메이커의 기존 동의와 회원 동기화 지연 시 신규 가입과 첫 홈 안내 각 1회', scenario);
   } else if (scenario === 'new') {
     await assertDelivery(1);
     await tap('#view [data-min="5"]');
@@ -675,12 +717,12 @@ async function verifyFirstHome(browser, scenario) {
     await page.locator('#baroCompare').waitFor();
     await backHome();
     await waitForView('home', 2);
-    await expectCounts({ service_opened: 2, membership_activated: 1, auth_finished: 1 });
+    await expectCounts({ service_opened: 2, signup_completed: 1, membership_activated: 1, auth_finished: 1 });
     assert.equal(events.find(e => e.event_type === 'auth_finished').event_properties.outcome, 'succeeded');
     await assertDelivery(1);
     await page.reload();
     await finishBoot(1);
-    await expectCounts({ membership_activated: 1, auth_finished: 1 });
+    await expectCounts({ signup_completed: 1, membership_activated: 1, auth_finished: 1 });
     const ids = await page.evaluate(() => [window.experimentIntegration.getUser().user_id, window.guideUser]);
     assert.equal(ids[0], ids[1]);
     await assertDelivery(1, 0);
@@ -703,7 +745,7 @@ async function verifyFirstHome(browser, scenario) {
     await verifyLists(browser);
     await verifyCheck(browser);
     await verifyActions(browser);
-    for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'new']) {
+    for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'peer', 'new']) {
       await verifyFirstHome(browser, scenario);
     }
   } finally { await browser.close(); }

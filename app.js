@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.31', sw: 59 };
+const VER = { name: 'v8.32', sw: 60 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -2690,11 +2690,18 @@ function cameraCheck(from) {
     else void usage.record('camera_check_completed');
   }
   const limit = performance.now() + 30000; // 권한을 기다리거나 첫 판정이 오지 않을 때도 무한히 켜 두지 않는다
+  // 타이머보다 늦게 도착한 프레임의 콜백이 먼저 실행될 수 있다.
+  // 마지막 수신 시각을 갱신하기 전에 두 경로에 같은 종료 기준을 적용한다.
+  function finished(now) {
+    if (stopCheck !== end) return true;
+    if (!deadline && now >= limit) end(unavailable);
+    else if (deadline && now - lastFrame > 3000) end(stalled);
+    else if (deadline && now >= deadline) end();
+    return stopCheck !== end;
+  }
   function tick() {
     const now = performance.now();
-    if (!deadline) { if (now >= limit) end(unavailable); return; }
-    if (now - lastFrame > 3000) return end(stalled);
-    if (now >= deadline) return end();
+    if (finished(now) || !deadline) return;
     setTxt(clock, Math.ceil((deadline - now) / 1000) + '초');
   }
   stopCheck = end;
@@ -2706,9 +2713,9 @@ function cameraCheck(from) {
       if (st === 'error' || st === 'stalled') end(st === 'error' ? unavailable : stalled);
     },
     onFrame: fb => {
-      if (stopCheck !== end) return;
-      lastFrame = performance.now();
-      if (deadline && lastFrame >= deadline) return end();
+      const now = performance.now();
+      if (finished(now)) return;
+      lastFrame = now;
       // 한 장만 우연히 잡힌 경우에는 전신이 보인다고 알리지 않는다.
       if (fb.hint) steadyAt = 0;
       else if (!steadyAt) steadyAt = lastFrame;

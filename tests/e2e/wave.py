@@ -45,7 +45,7 @@ def journey(page, receiver):
     until(page, lambda: (replay, 2) in receiver.frames, "No matching Replay snapshot")
     assert not matching("control_activated"), "Consent must stay outside the funnel"
     start = dict(screen_id="home", action_id="data:start", surface="home_primary", control_state="enabled")
-    expect("control_viewed", **start)
+    seen = expect("control_viewed", **start)
     expect("control_viewed", screen_id="home", action_id="route:exercises", surface="navigation")
     expect("content_viewed", screen_id="home", section_id="today")
     assert not matching("content_viewed", section_id="weekly_overview")
@@ -61,7 +61,8 @@ def journey(page, receiver):
     assert not matching("control_viewed", screen_id="sheet", surface="navigation")
     assert len(matching("control_viewed", **start)) == 1, "Scrolling doubled the exposure"
     page.tap("#sheetBody [data-close]")
-    expect("control_viewed", 2, **start)
+    expect("screen_viewed", 2, screen_id="home")
+    assert len(matching("control_viewed", **start)) == 1
 
     page.tap('#tabs [data-r="exercises"]')
     expect("content_viewed", screen_id="exercises", section_id="exercise_library")
@@ -74,13 +75,15 @@ def journey(page, receiver):
     expect("control_activated", **search)
     expect("library_discovery_used", screen_id="exercises")
     page.tap('#tabs [data-r="home"]')
-    seen = expect("control_viewed", 3, **start)
+    expect("screen_viewed", 3, screen_id="home")
     page.tap("#view [data-start]")
     tap = expect("control_activated", **start)
     outcome = expect("workout_started", screen_id="workout")
     assert opened["event_id"] < seen["event_id"] < tap["event_id"] < outcome["event_id"]
     assert (opened["device_id"], opened["session_id"]) == (outcome["device_id"], outcome["session_id"])
-    assert all(e["event_properties"][REPLAY_ID] == replay for e in (seen, tap, outcome))
+    assert all(e["event_properties"][REPLAY_ID] == replay for e in (tap, outcome))
+    # The first view can precede the SDK becoming ready.
+    assert seen["event_properties"].get(REPLAY_ID, replay) == replay
     pause = dict(screen_id="workout", action_id="id:pause", surface="screen")
     expect("control_viewed", **pause)
     page.tap("#pause")
@@ -102,6 +105,7 @@ def journey(page, receiver):
     if cached:
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
         expect("session_resumed", 2, screen_id="home")
+    assert matching("control_viewed", **start) == [seen]
     assert all(e["event_properties"]["visitor_type"] == visitor for e in receiver.events)
     assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert len({e["event_id"] for e in receiver.events}) == len(receiver.events)

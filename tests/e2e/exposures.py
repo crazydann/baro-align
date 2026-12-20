@@ -48,11 +48,10 @@ def check(page, receiver):
 
     page.tap('#tabs [data-r="exercises"]')
     seen("library_tile", 2)
-    until(page, lambda: shown("data:ex") >= 2, "Repeated exercise buttons collapsed")
-    # A visible control that becomes disabled is a distinct exposure. The
-    # adjacent bookmark remains in its old state and must not be counted twice.
+    until(page, lambda: shown("data:ex") == 1, "Missing first exercise button")
+    # List content still counts each slot. Buttons with one action share
+    # the first visible state on this screen for the entire session.
     page.locator(".exercise-tile [data-ex]").first.evaluate("el => el.disabled = true")
-    until(page, lambda: shown("data:ex", "disabled") == 1, "Disabled item missed")
     page.wait_for_timeout(150)
     before = (count("library_tile"), shown("data:ex"), shown("data:favorite"))
     total = page.locator(".exercise-tile").count()
@@ -64,10 +63,10 @@ def check(page, receiver):
     }""")
     page.wait_for_timeout(250)
     assert (count("library_tile"), shown("data:ex"), shown("data:favorite")) == before
-    assert shown("data:ex", "disabled") == 1
+    assert shown("data:ex", "disabled") == 0
     page.locator(".exercise-tile").last.scroll_into_view_if_needed()
     seen("library_tile", before[0] + 1)
-    until(page, lambda: shown("data:ex") > before[1], "Scrolled buttons missed")
+    assert shown("data:ex") == 1
     page.locator(".exercise-filter").scroll_into_view_if_needed()
     page.wait_for_timeout(250)
     before = count("library_tile")
@@ -83,8 +82,8 @@ def check(page, receiver):
     for key in ("trend", "period", "log-date"):
         buttons = page.locator("[data-" + key + "]")
         buttons.first.evaluate("el => el.scrollIntoView({block: 'center'})")
-        total = buttons.count()
-        until(page, lambda: shown("data:" + key, screen="stats") == total, "Missing " + key + " buttons")
+        assert buttons.count() > 1
+        until(page, lambda: shown("data:" + key, screen="stats") == 1, "Missing or repeated " + key + " buttons")
     seen("training_calendar")
     page.tap("#settingsLink")
     seen("settings_header")
@@ -116,6 +115,8 @@ def check(page, receiver):
     page.tap("#view [data-start]")
     seen("workout_header")
     seen("workout_timer")
+    keys = [(p["screen_id"], p["action_id"]) for p in receiver.properties("control_viewed")]
+    assert len(keys) == len(set(keys)), "Repeated action on one screen in the same session"
     assert not receiver.errors, receiver.errors
     print("PASS Baro Align impressions", "guest" if receiver.guest else "member")
 

@@ -13,11 +13,17 @@ const files = l => l.filter(f => f !== './');
 ok(files(SHELL).concat(AI).every(f => fs.existsSync(path.join(D, f))), '서비스 워커 목록의 파일이 모두 있음 (' + (SHELL.length + AI.length) + '개)');
 ok(new Set(SHELL.concat(AI)).size === SHELL.length + AI.length && !SHELL.some(f => AI.includes(f)), '목록에 중복 없음');
 const html = read('index.html');
-const refs = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"]+)"/g)].map(m => m[1]);
+// The approved external experiment is optional and must never enter the offline shell.
+const projectKey = read('vendor/account/config.js').match(/projectKey: '([a-f0-9]{32})', region: 'US'/)[1];
+const tag = '<script src="https://cdn.amplitude.com/script/' + projectKey + '.js" id="amplitude-web-experiment" type="text/plain" referrerpolicy="no-referrer"></script>';
+ok(html.indexOf(tag) === html.indexOf('<script ') && html.indexOf(tag) < html.indexOf('</head>') &&
+  html.indexOf(tag) > html.indexOf('Content-Security-Policy'), '참여 확인 전 실행되지 않는 Web Experiment 태그가 head에 있음');
+const localHtml = html.replace(tag, '');
+const refs = [...localHtml.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"]+)"/g)].map(m => m[1]);
 ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는 파일은 모두 SHELL에 있음: ' + refs.filter(f => !SHELL.includes(f)).join(', '));
 // 거꾸로도 본다: 저장만 해 두고 싣지 않는 스크립트가 없어야 한다 (태그가 빠지면 오류 없이 그 기능만 사라진다: pose-art.js가 빠지면 조용히 막대 그림만 나온다)
 // 순서도 약속이다: app.js는 열리자마자 첫 화면을 그리므로 그 앞에 나머지가 모두 있어야 하고(뒤에 실린 그림 파일은 첫 화면에서 쓰이지 않는다), golf.js는 golf-art.js를 쓴다
-const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
+const scripts = [...localHtml.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]), shellJs = SHELL.filter(f => /\.js$/.test(f));
 const deferred = ['vendor/account/firebase.js', 'vendor/account/firebase-sdk.js', 'vendor/amplitude/replay.js', 'vendor/amplitude/engage.js', 'vendor/amplitude/analytics.js', 'vendor/amplitude/flags.js'];
 ok(deferred.every(f => SHELL.includes(f)) && read('vendor/account/account.js').includes("import('./firebase.js')") && read(deferred[0]).includes("from './firebase-sdk.js'"), '회원 인증 모듈과 분석 SDK는 오프라인 저장 후 필요할 때만 불러옴');
 ok(shellJs.every(f => scripts.includes(f) || deferred.includes(f)) && new Set(scripts).size === scripts.length, 'SHELL의 스크립트는 모두 index.html이 한 번씩 실음: 빠진 것 ' + shellJs.filter(f => !scripts.includes(f) && !deferred.includes(f)).join(', '));

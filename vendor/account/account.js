@@ -118,14 +118,20 @@ window.BaroAccount = (() => {
       if (!activation || !member || !account()) return;
       const { uid, created, started } = activation;
       const elapsed = Date.now() - started;
-      if (uid !== account() || elapsed < 0 || elapsed >= 1800000 || !usage.isEnabled()) {
+      if (uid !== account() || elapsed < 0 || elapsed >= 1800000) {
         activation = null;
         return;
       }
-      if (!usage.deliveryReady()) return;
+      if (!usage.isEnabled()) {
+        if (!created || !usage.choice()?.companionOnly) activation = null;
+        return;
+      }
+      if (!usage.deliveryReady() || document.hidden) return;
       activation = null;
-      if (created) void usage.record('membership_activated');
-      else authFinished('succeeded');
+      if (created) {
+        void usage.record('signup_completed');
+        void usage.record('membership_activated');
+      } else authFinished('succeeded');
     }
     function googleAction(action) {
       if (google?.phase === 'commit') return;
@@ -372,11 +378,12 @@ window.BaroAccount = (() => {
           const created = await api.join(uid);
           if (id !== epoch || uid !== account()) return;
           member = true;
-          if (created && active()) {
-            firstLoginAt = Date.now();
+          if (created) {
+            const started = Date.now();
+            if (active()) firstLoginAt = started;
             // Count the current activation only. Enrollment can precede a
             // member's own decision, so never emit membership_created here.
-            activation = { uid, started: firstLoginAt, created: true };
+            activation = { uid, started, created: true };
           }
           usage.activate();
           if (usage.deliveryReady()) memberReady();
@@ -491,6 +498,9 @@ window.BaroAccount = (() => {
     }
     function start() {
       window.addEventListener('pagehide', () => { firstLoginAt = activation = null; });
+      document.addEventListener('visibilitychange', () => {
+        if (activation && !document.hidden && usage.deliveryReady()) memberReady();
+      });
       window.addEventListener('offline', () => { firstLoginAt = activation = null; stopGoogle(); comparison = null; draw(); });
       window.addEventListener('online', () => {
         draw();

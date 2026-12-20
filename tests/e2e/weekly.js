@@ -51,6 +51,12 @@ async function run(browser) {
   assert.match(await page.innerText('#recapIntro'), /다음 월요일/);
   assert.deepEqual((await read()).weekGoals, [{ from: '2026-12-14', goal: 3 }]);
   await weeklyViews(1);
+  // This is a Playwright touchscreen tap in both Chromium and mobile WebKit.
+  // A compatibility mouse click must not create a second row or change its type.
+  const statsTaps = () => events.filter(e => e.event_type === 'ui_clicked' &&
+    e.event_properties.action_id === 'route:stats');
+  for (let i = 0; i < 100 && !statsTaps().length; i++) await delay(30);
+  assert.deepEqual(statsTaps().map(e => e.event_properties.click_method), ['touch']);
   console.log('ok   예시 기록 제외 · 초기 안내와 첫 목표 저장');
 
   await page.evaluate(() => {
