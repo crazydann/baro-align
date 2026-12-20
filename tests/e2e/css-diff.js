@@ -8,6 +8,7 @@
 //   --probe '<선택자>;;<선택자>…': 지나는 화면마다 그 선택자에 걸리는 요소를 세어, 가장 많았던 수를 끝에 적는다 (지우려는 규칙이 정말 아무 데도 걸리지 않는지 볼 때)
 //   보지 않는 것: 아이폰 사파리(크롬이 아는 문법을 사파리가 모를 때의 대비책은 여기서 드러나지 않는다), 자세가 인식된 카메라 화면(가짜 카메라에는 사람이 없다: 그 모양은 글을 바꿔 넣어 본다), 누르고 있는 동안(:active) · 가리킨 동안(:hover)의 꾸밈
 // 환경 변수: SMOKE_CHROME · CHROME_BIN (smoke.js와 같다), CSSDIFF_SIZES='320x568,390x763,393x793' (기본), CSSDIFF_SRC 확인할 소스 폴더(기본: 이 저장소)
+const { mockExperiment } = require('./pilot');
 const fs = require('fs'), path = require('path'), http = require('http');
 const SRC = path.resolve(process.env.CSSDIFF_SRC || path.join(__dirname, '..', '..')), argv = process.argv.slice(2), kill = argv.includes('--kill') ? argv[argv.indexOf('--kill') + 1] : null;
 const probe = argv.includes('--probe') ? argv[argv.indexOf('--probe') + 1].split(';;').map(x => x.trim()).filter(Boolean) : [], hits = probe.map(() => 0);
@@ -56,6 +57,7 @@ async function walk(browser, base, css, w, h, scheme) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block', permissions: o.cam ? ['camera'] : [],
       storageState: o.state ? { cookies: [], origins: [{ origin: new URL(base).origin, localStorage: [{ name: KEY, value: o.state }] }] } : undefined });
     ctx.setDefaultTimeout(20000); await ctx.clock.install({ time: NOW }); await ctx.clock.pauseAt(NOW);
+    await mockExperiment(ctx);
     const page = await ctx.newPage();
     if (o.cam) await page.route('**/vendor/mediapipe/vision_bundle.mjs', r => r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: MODEL }));
     await page.goto(base); await page.locator('#view [data-start]').waitFor(); await page.evaluate(SETUP, css);

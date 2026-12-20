@@ -2,6 +2,7 @@
 // worker, not a reload from the test itself. Never contact an analytics project.
 'use strict';
 const assert = require('node:assert/strict');
+const { mockExperiment } = require('./pilot');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { chromium } = require('playwright-core');
 const root = path.resolve(__dirname, '../..');
@@ -35,6 +36,7 @@ const server = http.createServer((req, res) => {
     page.on('pageerror', error => errors.push(error.message));
     const origin = 'http://127.0.0.1:' + server.address().port;
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    await mockExperiment(page);
     await page.addInitScript(() => {
       sessionStorage.opens = String(Number(sessionStorage.opens || 0) + 1);
       // Advance only the release poll, without changing workout or browser timers.

@@ -98,6 +98,7 @@ def journey(page, receiver):
 
     page.evaluate(RETURN)
     expect("session_backgrounded", screen_id="home", replay_state="ready")
+    expect("page_exited", screen_id="home", page_state="hidden", replay_state="ready")
     expect("session_resumed", screen_id="home")
     cached = not receiver.guest
     page.evaluate("persisted => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted}))", cached)

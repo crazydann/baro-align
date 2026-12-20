@@ -26,7 +26,7 @@
     "outcome": ["cancelled", "failed", "succeeded"],
     "setting_id": ["sound", "voice", "camera", "voice_source", "tour_sound"],
     "option_id": ["on", "off", "changed"],
-    "page_state": ["cached", "unloaded"]
+    "page_state": ["cached", "unloaded", "hidden"]
   },
   "planned": [
     "assignment_unit",
@@ -109,7 +109,7 @@
     "workout_ref"
   ],
   "protocol": {
-    "app_version": "8.32",
+    "app_version": "8.33",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",

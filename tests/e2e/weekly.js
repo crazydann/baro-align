@@ -105,6 +105,8 @@ async function run(browser) {
   assert.doesNotMatch(JSON.stringify(events), /weekGoals|weeklyToggle|recap-week|2026-11|목표 달성/);
   console.log('ok   320px·390px, 운동일·부분 저장·복귀 · 한 번만 노출하고 날짜와 목표는 전송하지 않음');
   await page.clock.setFixedTime(new Date('2026-12-21T10:00:00+09:00'));
+  // Model the return visit from an iOS home screen in mobile WebKit and Chromium.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.reload();
   // 8.28: a guest's participation lasts up to 30 days, so five days later the visit simply continues.
   await page.locator('#tabs [data-r=stats]').waitFor();
@@ -116,6 +118,23 @@ async function run(browser) {
   assert.match(await page.innerText('#weeklyToggle'), /2\/6주 달성/);
   assert.match(await page.innerText('#recapDetail'), /1일 운동 · 목표 3일/);
   assert.deepEqual((await read()).history, state.history);
+  // The first app switch has no pagehide. On the next one it comes after hidden.
+  const signals = name => events.filter(e => e.event_type === name && e.event_properties.display_mode === 'standalone');
+  const visible = yes => page.evaluate(show => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: !show });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, yes);
+  await visible(false);
+  await visible(true);
+  await visible(false);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  for (let i = 0; i < 100 && (signals('page_exited').length < 2 ||
+    signals('session_backgrounded').length < 2 || !signals('session_resumed').length); i++) await delay(30);
+  assert.equal(signals('session_backgrounded').length, 2);
+  assert.equal(signals('session_resumed').length, 1);
+  assert.deepEqual(signals('page_exited').map(e => e.event_properties.page_state), ['hidden', 'hidden']);
+  console.log('ok   홈 화면 실행에서 앱 전환 두 번, 복귀 한 번, pagehide 중복 없음');
   assert.deepEqual(errors, []);
   console.log('ok   다음 월요일에 일요일까지의 목표로 집계 · 과거 운동 보존');
   await ctx.close();

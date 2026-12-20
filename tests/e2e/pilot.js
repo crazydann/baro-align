@@ -29,6 +29,24 @@ async function acceptPilot(page) {
   await dialog.waitFor({ state: 'hidden' });
 }
 
+// 참여 전 내려받는 Web Experiment는 프로젝트에 맞는 정적 스크립트만 로컬에서 대체한다.
+async function mockExperiment(context) {
+  const config = require('node:fs').readFileSync(require.resolve('../../vendor/account/config.js'), 'utf8');
+  const key = config.match(/projectKey: '([a-f0-9]{32})', region: 'US'/)[1];
+  await context.route(`https://cdn.amplitude.com/script/${key}.experiment.js`, route => {
+    const request = route.request();
+    assert.equal(request.method(), 'GET');
+    assert.equal(request.resourceType(), 'script');
+    assert.equal(request.headers().referer, undefined);
+    return route.fulfill({ contentType: 'text/javascript', body: `
+      window.webExperiment = {
+        isStub: true, trackEvent() {},
+        setConsentStatus(status) { this.isStub = status !== 'granted' }
+      };
+    ` });
+  });
+}
+
 // 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
 async function mockPilot(context, events = [], resent = []) {
   const seen = new Map();
@@ -60,11 +78,10 @@ async function mockPilot(context, events = [], resent = []) {
   await context.route('https://flag.lab.amplitude.com/sdk/v2/flags**', flag([]));
   await context.route('https://api.lab.amplitude.com/sdk/v2/vardata**', flag({}));
   const script = body => route => route.fulfill({ contentType: 'text/javascript', body });
-  await context.route('https://cdn.amplitude.com/script/*.experiment.js',
-    script('window.webExperiment = { setConsentStatus() {}, trackEvent() {} };'));
+  await mockExperiment(context);
   await context.route('https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz',
     script('window.engagement = { boot() {}, forwardEvent() {}, shutdown() {} };'));
   isolated.add(context);
 }
 
-module.exports = { acceptPilot, mockPilot, checkFirstNotice };
+module.exports = { acceptPilot, mockPilot, mockExperiment, checkFirstNotice };

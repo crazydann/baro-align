@@ -13,12 +13,15 @@ const files = l => l.filter(f => f !== './');
 ok(files(SHELL).concat(AI).every(f => fs.existsSync(path.join(D, f))), '서비스 워커 목록의 파일이 모두 있음 (' + (SHELL.length + AI.length) + '개)');
 ok(new Set(SHELL.concat(AI)).size === SHELL.length + AI.length && !SHELL.some(f => AI.includes(f)), '목록에 중복 없음');
 const html = read('index.html');
+const setup = 'window.experimentConfig={instanceName:"baro-align",consentOptions:{consentRequired:true,consentStatus:"denied"}}'
+const signature = "sha256-" + crypto.createHash("sha256").update(setup).digest("base64")
 // The approved external experiment is optional and must never enter the offline shell.
 const projectKey = read('vendor/account/config.js').match(/projectKey: '([a-f0-9]{32})', region: 'US'/)[1];
-const tag = '<script src="https://cdn.amplitude.com/script/' + projectKey + '.js" id="amplitude-web-experiment" type="text/plain" referrerpolicy="no-referrer"></script>';
-ok(html.indexOf(tag) === html.indexOf('<script ') && html.indexOf(tag) < html.indexOf('</head>') &&
-  html.indexOf(tag) > html.indexOf('Content-Security-Policy'), '참여 확인 전 실행되지 않는 Web Experiment 태그가 head에 있음');
-const localHtml = html.replace(tag, '');
+const tag = '<script src="https://cdn.amplitude.com/script/' + projectKey + '.experiment.js" id="amplitude-web-experiment" referrerpolicy="no-referrer"></script>';
+const boot = '<script>' + setup + '</script>';
+ok(html.includes(boot + '\n' + tag) && html.indexOf(boot) === html.indexOf('<script') && html.indexOf(tag) < html.indexOf('</head>') &&
+  html.indexOf(tag) > html.indexOf('Content-Security-Policy'), '초기 거부 설정 다음에 Web Experiment 전용 태그가 head에 있음');
+const localHtml = html.replace(tag, '').replace(boot, '');
 const refs = [...localHtml.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"]+)"/g)].map(m => m[1]);
 ok(refs.length >= 8 && refs.every(f => SHELL.includes(f)), 'index.html이 싣는 파일은 모두 SHELL에 있음: ' + refs.filter(f => !SHELL.includes(f)).join(', '));
 // 거꾸로도 본다: 저장만 해 두고 싣지 않는 스크립트가 없어야 한다 (태그가 빠지면 오류 없이 그 기능만 사라진다: pose-art.js가 빠지면 조용히 막대 그림만 나온다)
@@ -31,13 +34,13 @@ ok(SHELL.includes('vendor/amplitude/privacy.html') && refs.includes('vendor/ampl
 const ORDER = ['data.js', 'session.js', 'coach.js', 'pose-art.js', 'golf-art.js', 'golf.js', 'vendor/voice/player.js', 'vendor/account/config.js', 'vendor/amplitude/client.js', 'vendor/amplitude/consent.js', 'vendor/account/control-views.js', 'vendor/account/portfolio.js', 'vendor/account/records.js', 'vendor/account/account.js', 'vendor/auto-update.js', 'resume-trial.js', 'app.js'];
 ok(scripts.join() === ORDER.join(), '스크립트를 싣는 순서: ' + ORDER.join(' → ') + ' (지금 ' + scripts.join(' → ') + ')');
 ok(!/<script[^>]*\s(?:async|defer|type="module")/.test(html), '스크립트는 적힌 순서대로 실림 (async · defer · module 없음)');
-ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/\son[a-z]+\s*=/.test(html), 'index.html에 태그 안 스크립트·on… 속성 없음 (CSP가 막는다)');
+ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html.replace(boot, '')) && !/\son[a-z]+\s*=/.test(html), '승인된 초기 거부 설정 외 인라인 스크립트와 이벤트 속성 없음');
 const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1].split(';').map(s => s.trim()) || [];
 ok(["default-src 'none'", "base-uri 'none'", "object-src 'none'", "manifest-src 'self'", "worker-src 'self'", "font-src 'self'"].every(d => policy.includes(d)) &&
-  policy.includes("script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://cdn.amplitude.com/engagement-browser/prod/ https://cdn.amplitude.com/script/") &&
+  policy.includes("script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://cdn.amplitude.com https://app.amplitude.com '" + signature + "'") &&
   policy.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com https://flag.lab.amplitude.com https://api.lab.amplitude.com https://gs.amplitude.com") &&
   policy.includes("img-src 'self' data: blob: https://engagement-static.amplitude.com") &&
-  policy.includes("frame-src https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
+  policy.includes("frame-src 'self' https://golfer-maker-mvp.firebaseapp.com") && policy.includes("media-src 'self' blob:") && policy.includes("form-action 'none'"),
   'CSP는 Firebase 인증 및 기록 저장과 승인한 통계 목적지만 허용하고 영상은 로컬에서 재생');
 // 설치 정보(manifest)가 가리키는 아이콘도 실제로 있고 저장 목록에 있어야 한다(브라우저 확인에서는 아이콘을 받지 않아 걸리지 않는다).
 // 주소는 모두 상대 주소여야 한다: GitHub Pages는 사이트를 /<저장소 이름>/ 아래에 두므로 '/'로 시작하는 주소는 사이트 밖을 가리킨다

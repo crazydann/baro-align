@@ -14,6 +14,7 @@
 //   SMOKE_SRC     확인할 소스 폴더 (기본: 이 저장소). 그 폴더는 읽기만 한다
 //   SMOKE_CHROME  쓸 브라우저 실행 파일(주면 그것만 쓴다). 없으면 CHROME_BIN, 그것이 안 열리면 설치된 크롬(channel: 'chrome'). 브라우저를 내려받지 않는다
 //   SMOKE_SHOTS   폴더를 주면 확인한 화면마다, 그리고 실패한 자리의 화면을 그 폴더에 PNG로 남긴다
+const { mockExperiment } = require('./pilot');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const T0 = Date.now();
 const SRC = path.resolve(process.env.SMOKE_SRC || path.join(__dirname, '..', '..'));
@@ -107,7 +108,8 @@ async function launch() {
 
 /* ---------- 화면에서 일어난 문제 모으기: 스크립트 오류 · 콘솔 오류 · 실패한 같은 출처 요청 ---------- */
 // soft를 주면: 자세 인식 묶음(vendor/mediapipe)이 남긴 콘솔 오류는 거기에 따로 모은다(적기만 하고 실패로 치지 않는다: 흐름 E)
-function watch(ctx, base, bad, soft) {
+async function watch(ctx, base, bad, soft) {
+  await mockExperiment(ctx);
   const site = new URL(base).origin + '/', same = u => u.startsWith(site), rel = u => (u.startsWith(base) ? u.slice(base.length) || './' : u.slice(site.length - 1)); // 사이트 경로 밖으로 나간 요청은 '/'부터 적는다
   ctx.on('weberror', e => bad.push('스크립트 오류: ' + first(e.error())));
   ctx.on('console', m => { if (m.type() === 'error') (soft && String((m.location() || {}).url || '').startsWith(base + 'vendor/mediapipe/') ? soft : bad).push('콘솔 오류: ' + first(m.text()).slice(0, 300)); });
@@ -227,7 +229,7 @@ const startInView = page => page.evaluate(() => {
 /* ---------- A. 서비스 워커 없이, 저장된 것 없이 처음 연 앱 ---------- */
 async function flowA(browser, base, dir) {
   const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, VIEW));
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   // 시계를 세워 두고 이 스크립트가 돌린다: 날짜에 따라 달라지는 추천·인사말이 늘 같고, 운동 시간은 몇 초에 지나가며, 화면 속 타이머가 돈 횟수가 실행마다 같다
   const run = ms => ctx.clock.runFor(ms); // 시계를 ms만큼 돌린다 (그 사이의 타이머와 그림 프레임이 차례로 돈다)
   // 화면이 실제로 한 번 갱신될 때까지 (가짜 시계와 상관없는 브라우저의 프레임: IntersectionObserver의 첫 알림이 그때 온다. 앱이 그림을 미뤄 둔 알림도 같은 때 온다)
@@ -441,7 +443,7 @@ async function flowB(browser, base, dir, log) {
   ok(!badAI.length, `자세 인식 파일 ${AI.length}개가 묶음에 있고 HTTP 200으로 옴${badAI.length ? ': ' + badAI.map(x => `${x.f} (HTTP ${x.r.status})`).join(', ') : ''}`);
 
   const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'allow' }, VIEW));
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   let page = null, at = '';
   const step = s => { at = s; STEP = 'B · ' + s; };
   // 저장본 c에 아직 없는 파일들. 다 들어올 때까지(길어야 ms) 다시 본다 — waitForFunction은 비동기 함수를 기다려 주지 않으므로 화면 안에서 돈다
@@ -545,7 +547,7 @@ async function flowC(browser, base) {
   const told = s => `운동 ${s && Array.isArray(s.history) ? s.history.length : '?'}/${old.history.length}번 · 주간 체크 ${s && Array.isArray(s.checks) ? s.checks.length : '?'}/${old.checks.length}번${kept(s) ? '' : ' ✗ 견본과 다름'}`;
   // 저장된 것이 있는 채로 연다 (첫 화면을 받기 전에 localStorage에 들어 있다)
   const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block', storageState: { cookies: [], origins: [{ origin: new URL(base).origin, localStorage: [{ name: KEY, value: raw }] }] } }, VIEW));
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   let page = null, at = '';
   const step = s => { at = s; STEP = 'C · ' + s; };
   try {
@@ -676,7 +678,7 @@ function fakeSpeech(names) {
 }
 async function flowD(browser, base) {
   const bad = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, VIEW));
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   const run = ms => ctx.clock.runFor(ms);
   let page = null, at = '';
   const step = s => { at = s; STEP = 'D · ' + s; };
@@ -764,7 +766,7 @@ async function flowD(browser, base) {
 // 자세 인식 묶음(vendor/mediapipe)이 남기는 콘솔 오류는 적기만 한다: 그래픽 쪽 준비가 안 되면 묶음이 오류를 적고 앱은 CPU로 다시 해 본다(coach.js의 load). 앱의 파일에서 난 콘솔 오류는 실패다
 async function flowE(browser, base) {
   const bad = [], soft = [], ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block', permissions: ['camera'] }, VIEW));
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad, soft);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad, soft);
   let page = null, at = '';
   const step = s => { at = s; STEP = 'E · ' + s; };
   const NOTE = /카메라를 쓸 수 없어요|자세 인식을 시작하지 못했어요|카메라가 멈췄어요/;
@@ -871,7 +873,7 @@ async function flowE(browser, base) {
 /* ---------- F. 320px 화면에서 운동과 5타 도전 이어하기 ---------- */
 async function flowF(browser, base) {
   const bad = [], ctx = await browser.newContext({ ...VIEW, viewport: { width: 320, height: 568 }, serviceWorkers: 'block' });
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   let page;
   const click = sel => page.locator(sel).click();
   async function until(sel) {
@@ -976,7 +978,7 @@ async function flowF(browser, base) {
 /* ---------- G. 판정이 연속한 영상과 서로 다른 두 번의 실수 구별 ---------- */
 async function flowG(browser, base) {
   const bad = [], ctx = await browser.newContext({ ...VIEW, serviceWorkers: 'block' });
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   let page;
   try {
     STEP = 'G · 반복 오류와 다음 소개';
@@ -1031,7 +1033,7 @@ async function flowG(browser, base) {
 /* ---------- H. 작은 화면에서 빠른 시작 · 도감 · 투어 · 성장 기록 ---------- */
 async function flowH(browser, base) {
   const bad = [], ctx = await browser.newContext({ ...VIEW, viewport: { width: 320, height: 568 }, colorScheme: 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
-  ctx.setDefaultTimeout(WAIT); watch(ctx, base, bad);
+  ctx.setDefaultTimeout(WAIT); await watch(ctx, base, bad);
   let page;
   const click = s => page.locator(s).click();
   const run = async () => ctx.clock.runFor(750);

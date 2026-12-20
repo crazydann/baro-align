@@ -5,7 +5,7 @@
 // 로그인하거나 기록을 보내지 않는다. 공개 사이트 검사에서만 Firebase 승인 도메인을 한 번 조회한다.
 'use strict';
 const assert = require('node:assert/strict');
-const { acceptPilot, mockPilot, checkFirstNotice } = require('./pilot');
+const { acceptPilot, mockPilot, mockExperiment, checkFirstNotice } = require('./pilot');
 const { createHash } = require('node:crypto');
 const { readFileSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -101,6 +101,7 @@ async function guestOnly(context, base, entries, errors, notices = []) {
     errors.push('배포 목록 밖의 요청을 차단함 ' + r.method() + ' ' + new URL(r.url()).pathname);
     return route.abort();
   });
+  await mockExperiment(context);
   context.on('weberror', e => errors.push(message(e.error())));
   context.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
   context.on('response', r => { if (r.status() >= 400) errors.push('HTTP ' + r.status() + ' ' + new URL(r.url()).pathname); });

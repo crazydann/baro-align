@@ -2,6 +2,7 @@
 // BARO_AUTH_ONLY=1은 로컬 점검용이다. 이때는 Firestore 규칙·트랜잭션을 검증하지 않는다.
 'use strict';
 const assert = require('node:assert/strict');
+const { mockExperiment } = require('./pilot');
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -164,6 +165,7 @@ async function device(browser, base, receiver) {
     errors.push('외부 요청 차단 · ' + origin);
     return route.abort();
   });
+  await mockExperiment(ctx);
   if (authOnly) {
     await ctx.exposeFunction('testGetDoc', key => memory.get(key));
     await ctx.exposeFunction('testSetDoc', (key, data) => { writes.push(key); memory.set(key, data); });
