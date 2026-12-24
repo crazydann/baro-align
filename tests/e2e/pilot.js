@@ -9,10 +9,15 @@ async function checkFirstNotice(page) {
   await dialog.waitFor();
   await page.locator('#view .home-shell').waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 1);
-  assert.match(await dialog.innerText(), /Amplitude 기능을 체험하는 가상 서비스/);
+  const intro = await dialog.locator('#cc-intro').innerText();
+  assert.match(intro, /사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스/);
+  assert.doesNotMatch(intro, /Amplitude/i);
+  const transfer = await dialog.locator('.cc-transfer').innerText();
+  assert.match(transfer, /Amplitude, Inc\. \(미국\)/);
+  assert.match(transfer, /privacy@amplitude\.com/);
   assert.equal(await page.locator('#baroInvite, #baroInviteSetup, #baroInviteDecline').count(), 0);
   const background = await page.locator('body > :visible:not(#consent-center)').allInnerTexts();
-  assert.doesNotMatch(background.join('\n'), /시범 서비스|시범 참여|참여 안내|가상 광고|이용 통계 공유|Amplitude 기능/);
+  assert.doesNotMatch(background.join('\n'), /시범 서비스|시범 참여|참여 안내|가상 광고|이용 통계 공유|사용자 행동을 추적/);
 }
 
 async function acceptPilot(page) {
