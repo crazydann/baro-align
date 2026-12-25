@@ -104,6 +104,10 @@ async function run(browser) {
   assert.equal(count(), 2);
   assert.doesNotMatch(JSON.stringify(events), /weekGoals|weeklyToggle|recap-week|2026-11|목표 달성/);
   console.log('ok   320px·390px, 운동일·부분 저장·복귀 · 한 번만 노출하고 날짜와 목표는 전송하지 않음');
+  // The simulated return is five days later. Drain today's mocked WebKit
+  // fetches before navigating, to avoid aborting their CORS preflight.
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(errors, []);
   await page.clock.setFixedTime(new Date('2026-12-21T10:00:00+09:00'));
   // Model the return visit from an iOS home screen in mobile WebKit and Chromium.
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
@@ -125,6 +129,8 @@ async function run(browser) {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
   }, yes);
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(errors, []);
   await visible(false);
   await visible(true);
   await visible(false);

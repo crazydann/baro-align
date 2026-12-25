@@ -249,7 +249,8 @@ def held_notice(browser, outcome):
             until(page, lambda: receiver.properties("replay_snapshot_sent"), "Held retry not accepted")
             # Before policy confirmation there was no recorder. Exercise
             # both views again now and verify only these taps are recorded.
-            for button, view in routes:
+            taps = ["[data-do=dayTab]", "[data-do=weekTab]"] if GOLF else [button for button, _ in routes]
+            for button in taps:
                 page.tap(button)
                 page.wait_for_timeout(240)
             until(page, lambda: sum(e["type"] == "click" for e in receiver.interactions) >= 2,
@@ -260,13 +261,22 @@ def held_notice(browser, outcome):
             assert sent[REPLAY_ID] == start[REPLAY_ID]
             assert {link for link, _ in receiver.frames} == {start[REPLAY_ID]}
             clicks = [e["pageUrl"] for e in receiver.interactions if e["type"] == "click"]
-            assert sorted(clicks) == [ORIGIN + SCOPE, ORIGIN + SCOPE + routes[0][1]], clicks
+            paths = ("daily", "weekly") if GOLF else ("", "exercises")
+            assert sorted(clicks) == [ORIGIN + SCOPE + path for path in paths], clicks
         else:
             until(page, lambda: receiver.properties("replay_unavailable"), "No recording failure signal")
             page.wait_for_timeout(800)
             assert len(receiver.snapshots) == {"denied": 0, "disabled": 1, "exhausted": 2}[outcome]
-            assert not receiver.interactions and not receiver.frames and not receiver.properties("replay_started")
-            assert not any(REPLAY_ID in e["event_properties"] for e in receiver.events)
+            assert not receiver.interactions and not receiver.frames and not receiver.properties("replay_snapshot_sent")
+            assert len(receiver.properties("replay_unavailable")) == 1
+            if outcome == "denied":
+                assert not receiver.properties("replay_started")
+                assert not any(REPLAY_ID in e["event_properties"] for e in receiver.events)
+            else:
+                # The authorized recorder starts before the first POST. As in
+                # ordinary_retry, a failed snapshot must retire that recorder.
+                assert len(receiver.properties("replay_started")) == 1
+                assert page.evaluate("Object.keys(ProductReplay.properties()).length") == 0
         assert not receiver.errors, receiver.errors
         print("PASS no pre-consent recorder and delayed policy", outcome)
 

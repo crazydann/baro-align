@@ -42,7 +42,7 @@ async function mockExperiment(context, totals = []) {
   // 외부 쓰기를 막고, 식별 정보 없이 일별 개수만 증가시키는지 검사한다.
   await context.route('https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit', route => {
     const req = route.request();
-    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, *' };
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     assert.equal(req.method(), 'POST');
     for (const key of ['authorization', 'cookie', 'referer']) assert.equal(req.headers()[key], undefined);
@@ -78,7 +78,7 @@ async function mockExperiment(context, totals = []) {
 // 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
 async function mockPilot(context, events = [], resent = [], totals = []) {
   const seen = new Map();
-  const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Headers': '*' };
+  const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, *' };
   await context.route('https://api2.amplitude.com/2/httpapi', route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
