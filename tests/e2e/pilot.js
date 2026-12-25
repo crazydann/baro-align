@@ -96,6 +96,7 @@ async function mockPilot(context, events = [], resent = [], totals) {
     // can be resent from the next page (3차 안내); it must be the same row.
     for (const event of batch) {
       assert.notEqual(event.event_type, 'guest_daily_metric', '비회원 합계는 서버에서만 내보내야 해요.');
+      assert.notEqual(event.event_type, 'guest_live_metric', '비회원 당일 누계는 서버에서만 내보내야 해요.');
       const prior = seen.get(event.insert_id);
       if (prior) {
         assert.deepEqual(event, prior, '재전송한 이벤트가 바뀌었어요: ' + event.event_type);
