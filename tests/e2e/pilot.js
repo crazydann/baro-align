@@ -52,20 +52,26 @@ async function mockExperiment(context, totals) {
     const paths = new Set();
     for (const write of payload.writes) {
       const { name } = write.update;
-      const match = /^projects\/golfer-maker-mvp\/databases\/\(default\)\/documents\/pilotTotals\/baro\/days\/\d+\/(counters|guestCounters)\/((?:event|screen|view|content|action|reach|visit)_[a-zA-Z0-9_]+)$/.exec(name);
+      const match = /^projects\/golfer-maker-mvp\/databases\/\(default\)\/documents\/pilotTotals\/baro\/days\/\d+\/(counters|guestCounters)\/((?:event|screen|view|content|action|reach|visit)_[a-zA-Z0-9_]+|guest_(?:new_browser|returning_browser|retained_d(?:1|7|28)))$/.exec(name);
       assert(match, 'Unexpected counter path');
       const [, collection, metric] = match;
-      paths.add(collection);
+      const retention = metric.startsWith('guest_');
+      if (retention) assert.equal(collection, 'guestCounters');
+      paths.add(retention ? 'retention' : collection);
       const n = write.updateTransforms[0].increment.integerValue;
       assert(Number.isInteger(+n) && +n >= 1 && +n <= 500);
       assert.deepEqual(write, { update: { name }, updateMask: { fieldPaths: [] },
         updateTransforms: [{ fieldPath: 'count', increment: { integerValue: n } }] });
-      if (totals) {
+      if (totals && !(retention && totals.rejectRetention)) {
         const counts = totals[collection];
         counts.set(metric, (counts.get(metric) || 0) + Number(n));
       }
     }
-    assert.equal(paths.size, 1, '전체 집계와 비회원 집계는 별도로 전송해야 해요.');
+    assert.equal(paths.size, 1, '전체·비회원·재방문은 각각 별도로 전송해야 해요.');
+    if (paths.has('retention') && totals?.rejectRetention) {
+      totals.rejected += payload.writes.length;
+      return route.fulfill({ headers, status: 403, json: { error: { status: 'PERMISSION_DENIED' } } });
+    }
     return route.fulfill({ headers, json: {} });
   });
   const config = require('node:fs').readFileSync(require.resolve('../../vendor/account/config.js'), 'utf8');

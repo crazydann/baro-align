@@ -58,9 +58,10 @@ async function verifyDirectGuest(browser) {
   });
   async function endVisit(number) {
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    for (let n = 0; n < 100 && Object.values(totals).some(group => group.get('event_page_exited') !== number); n++) await delay(30);
+    for (let n = 0; n < 100 && (!guestCounters.has('guest_new_browser') ||
+      Object.values(totals).some(group => group.get('event_page_exited') !== number)); n++) await delay(30);
     assert.equal(guestCounters.get('event_page_exited'), number);
-    assert.deepEqual(guestCounters, counters);
+    assert.deepEqual(guestCounters, new Map([...counters, ['guest_new_browser', 1]]));
     await expectCounts({ service_opened: 0, trial_started: 0 });
     assert.deepEqual(events, []);
     assert.deepEqual(analytics, []);
@@ -86,7 +87,7 @@ async function verifyDirectGuest(browser) {
   await endVisit(2);
   assert.equal(guestCounters.get('event_first_open'), 1);
   assert.equal(guestCounters.get('event_page_open'), 2);
-  const before = new Map(guestCounters);
+  const before = new Map(guestCounters), beforeAll = new Map(counters);
   await page.reload();
   await tap('#settingsLink');
   const opt = page.locator('[data-product-totals]');
@@ -100,11 +101,45 @@ async function verifyDirectGuest(browser) {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await delay(450);
   assert.deepEqual(guestCounters, before);
-  assert.deepEqual(counters, before);
+  assert.deepEqual(counters, beforeAll);
   assert.deepEqual(analytics, []);
   await expectCounts({ service_opened: 0, trial_started: 0 });
   await ctx.close();
   console.log('ok   비회원과 전체 집계의 첫 실행·노출·반복 클릭 일치, 재방문 중복과 설정 해제 후 전송 없음');
+}
+
+async function verifyGuestReturns(browser) {
+  const { ctx, page, totals, events, expectCounts } = await fixture(browser);
+  const { guestCounters, counters } = totals;
+  const expected = new Map([['guest_new_browser', 1]]);
+  // 자정 직전 첫 실행 후 2분 뒤는 한국 날짜로 다음 날이다.
+  const midnight = Date.parse('2026-12-21T00:00:00+09:00');
+  let visits = 0;
+  totals.rejected = 0;
+  for (const [day, returning] of [[0, 0], [1, 1], [1, 1], [3, 2], [7, 3], [8, 3], [28, 4]]) {
+    visits++;
+    totals.rejectRetention = day === 8;
+    await page.clock.setFixedTime(new Date(midnight + (day ? (day - 1) * 86400000 + 60000 : -60000)));
+    await page.goto(base);
+    await page.locator('#trialQuick').waitFor();
+    await page.waitForFunction(() =>
+      JSON.parse(localStorage.getItem('product.guestDays.baro'))?.last === Math.floor((Date.now() + 32400000) / 86400000));
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    if (returning) expected.set('guest_returning_browser', returning);
+    if ([1, 7, 28].includes(day)) expected.set('guest_retained_d' + day, 1);
+    const pending = () => [guestCounters, counters].some(group => group.get('event_page_exited') !== visits) ||
+      (day === 8 && !totals.rejected) || [...expected].some(([key, count]) => guestCounters.get(key) !== count);
+    for (let n = 0; n < 100 && pending(); n++) await delay(30);
+    assert.equal(guestCounters.get('event_page_open'), visits);
+    assert.equal(counters.get('event_page_exited'), visits);
+    assert.equal(guestCounters.get('event_first_open'), 1);
+    assert.deepEqual(guestCounters, new Map([...counters, ...expected]));
+  }
+  assert.equal(totals.rejected, 1);
+  assert.deepEqual(events, []);
+  await expectCounts({ service_opened: 0 });
+  await ctx.close();
+  console.log('ok   비회원 한국 날짜 기준 D1·D7·D28, 같은 날 중복 제외와 이전 규칙에서 기존 집계 유지');
 }
 
 async function verify(browser) {
@@ -823,6 +858,7 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verifyDirectGuest(browser);
+    await verifyGuestReturns(browser);
     await verify(browser);
     await verifyLists(browser);
     await verifyCheck(browser);
