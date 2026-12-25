@@ -38,7 +38,7 @@ async function acceptPilot(page) {
 }
 
 // 참여 전 내려받는 Web Experiment는 프로젝트에 맞는 정적 스크립트만 로컬에서 대체한다.
-async function mockExperiment(context, totals = []) {
+async function mockExperiment(context, totals) {
   // 외부 쓰기를 막고, 식별 정보 없이 일별 개수만 증가시키는지 검사한다.
   await context.route('https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit', route => {
     const req = route.request();
@@ -48,15 +48,24 @@ async function mockExperiment(context, totals = []) {
     for (const key of ['authorization', 'cookie', 'referer']) assert.equal(req.headers()[key], undefined);
     const payload = req.postDataJSON();
     assert.deepEqual(Object.keys(payload), ['writes']);
+    assert(payload.writes.length > 0);
+    const paths = new Set();
     for (const write of payload.writes) {
       const { name } = write.update;
-      assert.match(name, /^projects\/golfer-maker-mvp\/databases\/\(default\)\/documents\/pilotTotals\/baro\/days\/\d+\/counters\/[a-zA-Z0-9_]+$/);
+      const match = /^projects\/golfer-maker-mvp\/databases\/\(default\)\/documents\/pilotTotals\/baro\/days\/\d+\/(counters|guestCounters)\/((?:event|screen|view|content|action|reach|visit)_[a-zA-Z0-9_]+)$/.exec(name);
+      assert(match, 'Unexpected counter path');
+      const [, collection, metric] = match;
+      paths.add(collection);
       const n = write.updateTransforms[0].increment.integerValue;
       assert(Number.isInteger(+n) && +n >= 1 && +n <= 500);
       assert.deepEqual(write, { update: { name }, updateMask: { fieldPaths: [] },
         updateTransforms: [{ fieldPath: 'count', increment: { integerValue: n } }] });
-      totals.push(name.split('/').pop());
+      if (totals) {
+        const counts = totals[collection];
+        counts.set(metric, (counts.get(metric) || 0) + Number(n));
+      }
     }
+    assert.equal(paths.size, 1, '전체 집계와 비회원 집계는 별도로 전송해야 해요.');
     return route.fulfill({ headers, json: {} });
   });
   const config = require('node:fs').readFileSync(require.resolve('../../vendor/account/config.js'), 'utf8');
@@ -76,7 +85,7 @@ async function mockExperiment(context, totals = []) {
 }
 
 // 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
-async function mockPilot(context, events = [], resent = [], totals = []) {
+async function mockPilot(context, events = [], resent = [], totals) {
   const seen = new Map();
   const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, *' };
   await context.route('https://api2.amplitude.com/2/httpapi', route => {
@@ -86,6 +95,7 @@ async function mockPilot(context, events = [], resent = [], totals = []) {
     // Amplitude keeps one event per insert_id. A row that a reload cancelled
     // can be resent from the next page (3차 안내); it must be the same row.
     for (const event of batch) {
+      assert.notEqual(event.event_type, 'guest_daily_metric', '비회원 합계는 서버에서만 내보내야 해요.');
       const prior = seen.get(event.insert_id);
       if (prior) {
         assert.deepEqual(event, prior, '재전송한 이벤트가 바뀌었어요: ' + event.event_type);

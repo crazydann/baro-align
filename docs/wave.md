@@ -1,8 +1,16 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
-## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
+## v8.36 비회원 통계로 점검할 질문
 
-- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+[두 앱 통합 설정](https://crazydann.github.io/golfer_maker/setup.html#wave)을 완료한 뒤 아래 요청을 사용할 수 있다. [분석 계약](tracking-plan.md)에 집계 단위와 예외를 정리했다.
+
+> 바로얼라인 프로젝트 934187에서 한국 시간 기준으로 어제까지 7일간 `guest_daily_metric` 중 `traffic_class=production`, `service=baro-align`인 자료만 분석해 줘. `day_kst`와 `metric_key`별로 `SUM(metric_count)`를 구해 줘. 첫 실행 `event_first_open`, 전체 페이지 열기 `event_page_open`, 홈 체험 버튼 노출 `view_id_trialQuick`, 클릭 `action_id_trialQuick`, 체험 시작 `event_trial_started`, 완료 `event_trial_completed`, 취소 `event_trial_cancelled`를 각각 보여 줘. 체험 완료 구간 중 정규 운동을 시작한 구간의 비율은 `reach_trial_to_workout` 합계를 `reach_trial_completed` 합계로 나눠 줘. 수신 공백과 분모가 없는 날을 표시해 줘. 최초 실행을 신규 사용자 수로 해석하지 말고 개별 행동 순서도 추정하지 마. 변화가 가장 큰 지표에 대해 검증 가능한 개선안을 하나 제안해 줘.
+
+집계용 고정 기기와 검증용 행은 실제 이용자의 활동 차트에서 제외한다. 비회원의 상세 행동 분석 참여 여부와 무관하게 기본 집계에 포함될 수 있다. 상세 분석 및 전체 이용 집계와 수치를 더하면 중복된다.
+
+## 골퍼 메이커 71.0과 바로얼라인 8.35에서 도입한 기본 집계
+
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 개별 행동과 리플레이는 상세 분석에 참여한 경우에만 전송한다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
 - 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
 - `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
 - 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.

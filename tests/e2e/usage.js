@@ -18,7 +18,7 @@ async function fixture(browser, memberOnly = false) {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', locale: 'ko-KR', timezoneId: 'Asia/Seoul'
   });
-  const events = [], errors = [], totals = [];
+  const events = [], errors = [], totals = { counters: new Map(), guestCounters: new Map() };
   ctx.on('weberror', e => errors.push(e.error().message));
   await ctx.route('**/*', route => {
     const req = route.request(), url = req.url();
@@ -50,21 +50,61 @@ async function fixture(browser, memberOnly = false) {
 
 async function verifyDirectGuest(browser) {
   const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
+  const { counters, guestCounters } = totals;
+  const analytics = [];
+  ctx.on('request', req => {
+    const url = new URL(req.url());
+    if (url.hostname.endsWith('.amplitude.com') && url.hostname !== 'cdn.amplitude.com') analytics.push(url.hostname);
+  });
+  async function endVisit(number) {
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    for (let n = 0; n < 100 && Object.values(totals).some(group => group.get('event_page_exited') !== number); n++) await delay(30);
+    assert.equal(guestCounters.get('event_page_exited'), number);
+    assert.deepEqual(guestCounters, counters);
+    await expectCounts({ service_opened: 0, trial_started: 0 });
+    assert.deepEqual(events, []);
+    assert.deepEqual(analytics, []);
+    assert.equal(await page.evaluate(() => localStorage.getItem('portfolio.guest.v5')), null);
+  }
   await page.goto(base);
   await page.locator('#trialQuick').waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 0);
   await delay(650);
   await tap('#trialQuick');
+  await tap('#trialPause');
+  await tap('#trialPause');
+  await tap('#trialReturn');
+  await endVisit(1);
+  for (const name of ['event_first_open', 'visit_home', 'action_id_trialQuick',
+    'event_trial_started', 'event_trial_cancelled']) assert.equal(guestCounters.get(name), 1, name);
+  assert(guestCounters.get('view_id_trialQuick') > 0);
+  assert(guestCounters.get('content_today') > 0);
+  assert.equal(guestCounters.get('event_ui_clicked'), 4);
+  assert.equal(guestCounters.get('action_id_trialPause'), 2);
+  await page.reload();
+  await page.locator('#trialQuick').waitFor();
+  await endVisit(2);
+  assert.equal(guestCounters.get('event_first_open'), 1);
+  assert.equal(guestCounters.get('event_page_open'), 2);
+  const before = new Map(guestCounters);
+  await page.reload();
+  await tap('#settingsLink');
+  const opt = page.locator('[data-product-totals]');
+  await opt.waitFor();
+  assert(await opt.isChecked());
+  await opt.uncheck();
+  assert(!await opt.isChecked());
+  await page.goto(base);
+  await tap('#trialQuick');
   await tap('#trialReturn');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-  for (let n = 0; n < 100 && !totals.includes('event_page_exited'); n++) await delay(30);
+  await delay(450);
+  assert.deepEqual(guestCounters, before);
+  assert.deepEqual(counters, before);
+  assert.deepEqual(analytics, []);
   await expectCounts({ service_opened: 0, trial_started: 0 });
-  assert.equal(events.length, 0);
-  assert.equal(await page.evaluate(() => localStorage.getItem('portfolio.guest.v5')), null);
-  for (const name of ['event_first_open', 'visit_home', 'view_id_trialQuick', 'action_id_trialQuick',
-    'event_trial_started', 'event_trial_cancelled', 'event_page_exited']) assert(totals.includes(name), name);
   await ctx.close();
-  console.log('ok   첫 방문은 홈에서 바로 체험, 상세 이벤트 없이 노출·클릭·체험 일별 개수만 집계');
+  console.log('ok   비회원과 전체 집계의 첫 실행·노출·반복 클릭 일치, 재방문 중복과 설정 해제 후 전송 없음');
 }
 
 async function verify(browser) {

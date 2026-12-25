@@ -109,7 +109,7 @@
     "workout_ref"
   ],
   "protocol": {
-    "app_version": "8.35",
+    "app_version": "8.36",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",

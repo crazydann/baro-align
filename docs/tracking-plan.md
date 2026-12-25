@@ -1,8 +1,15 @@
 # 바로얼라인 분석 계약
 
-## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
+## v8.36 비회원 통계
 
-- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+- 앱은 비회원 이용 중 허용된 항목의 합계를 `pilotTotals/baro/days/{day}/guestCounters/{metric}`에 보낸다. 전체 사용자 합계 `counters`는 별도 요청으로 유지한다. 새 규칙을 게시하기 전 자료는 전체 합계에서 비회원만 분리할 수 없다.
+- 한국 날짜가 마감되면 서버가 앱별로 비회원 통계를 Amplitude로 전송한다. 프로젝트 934187에서 `guest_daily_metric`을 선택하고 `traffic_class=production` 및 `service=baro-align` 조건으로 조회한다. `metric_key`와 `day_kst`로 나눠 **SUM(metric_count)**를 구한다. `traffic_class=qa`는 검증용이다. [두 앱 공통 설정](https://crazydann.github.io/golfer_maker/setup.html#wave)과 [Wave 분석 예시](wave.md)를 참고한다.
+- 일별 자료에는 비회원의 사용자 번호나 기기 번호를 넣지 않는다. 앱마다 집계 전송에만 쓰는 고정 기기 번호 하나를 사용하므로 사용자 수·리텐션·세션 차트에서 제외한다. 계정과 연결하거나 노출 건을 개별 클릭에 연결할 수 없다. 별도 참여 비회원도 일별 합계에 포함되므로 상세 분석 이벤트와 더하지 않는다.
+- 설정에서 집계를 끄거나 거절한 경우 및 브라우저의 Global Privacy Control이 활성화된 경우 집계하지 않는다. 규칙, 네트워크, 할당량, 페이지 종료에 따라 누락이 생길 수 있다. 차트가 비어 있으면 먼저 서버 내보내기와 수신 상태를 확인한다.
+
+## 골퍼 메이커 71.0과 바로얼라인 8.35에서 도입한 기본 집계
+
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 개별 행동과 리플레이는 상세 분석에 참여한 경우에만 전송한다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
 - 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
 - `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
 - 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.
