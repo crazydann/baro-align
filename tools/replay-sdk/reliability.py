@@ -126,8 +126,7 @@ def exercise(browser, withdraw):
     ConsentForm(page).save()
     until(page, lambda: receiver.snapshots, "Missing initial Replay upload")
     if withdraw:
-        # A removed grant shows the notice again. Its new recording stays in
-        # memory and uploads nothing, so only the withdrawn run must be gone.
+        # The expired guest can continue without a notice or another recording.
         until(page, lambda: page.evaluate("""typeof window.__withdrawnReplay === 'string' &&
             !localStorage.getItem('portfolio.guest.v5') &&
             ProductReplay.properties()['[Amplitude] Session Replay ID'] !== window.__withdrawnReplay"""),
@@ -201,7 +200,7 @@ def slow_policy(browser, enabled, transient=False):
 
 
 def held_notice(browser, outcome):
-    """The first guest's in-memory recorder uses a different upload path."""
+    """Only the post-consent recorder may await remote policy."""
     with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                              has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
         receiver = SnapshotReceiver(held=True, failures=2 if outcome == "exhausted" else 1)
@@ -219,10 +218,11 @@ def held_notice(browser, outcome):
         page = context.new_page()
         page.on("pageerror", lambda error: receiver.errors.append(str(error)))
         page.goto(ORIGIN + SCOPE)
-        page.wait_for_function("!!window.ProductReplay")
+        assert not page.evaluate("!!window.ProductReplay"), "Recorder loaded before participation"
         form = ConsentForm(page)
         form.prepare()
         assert not waiting and not receiver.snapshots and not receiver.interactions
+        assert not page.evaluate("!!window.ProductReplay")
         form.finish("accept")
         until(page, lambda: waiting and receiver.properties("service_opened"), "Missing policy after joining")
         if outcome not in ("exhausted", "disabled"):
@@ -247,8 +247,13 @@ def held_notice(browser, outcome):
             receiver.intercept(request)
         if outcome == "recovered":
             until(page, lambda: receiver.properties("replay_snapshot_sent"), "Held retry not accepted")
+            # Before policy confirmation there was no recorder. Exercise
+            # both views again now and verify only these taps are recorded.
+            for button, view in routes:
+                page.tap(button)
+                page.wait_for_timeout(240)
             until(page, lambda: sum(e["type"] == "click" for e in receiver.interactions) >= 2,
-                  "Lost public taps while confirming Replay")
+                  "Missing authorized public taps after confirming Replay")
             assert len(receiver.snapshots) == 2 and receiver.snapshots[0] == receiver.snapshots[1]
             start, = receiver.properties("replay_started")
             sent, = receiver.properties("replay_snapshot_sent")
@@ -263,7 +268,7 @@ def held_notice(browser, outcome):
             assert not receiver.interactions and not receiver.frames and not receiver.properties("replay_started")
             assert not any(REPLAY_ID in e["event_properties"] for e in receiver.events)
         assert not receiver.errors, receiver.errors
-        print("PASS held notice", outcome)
+        print("PASS no pre-consent recorder and delayed policy", outcome)
 
 
 if __name__ == "__main__":

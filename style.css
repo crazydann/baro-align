@@ -1004,8 +1004,8 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .phase{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left}
 .phase b{line-height:1.3}
 .phase #pReps{font-size:14px;line-height:1.4;color:#c8d2e5}
-.phase #pSoon{font-size:15px;line-height:1.35;font-weight:700;color:var(--vial)}
-.phase:has(#pSoon:not([hidden])) #pReps{display:none}
+.workout-order{flex:1;min-width:0;display:grid;gap:4px}
+.workout-order #pSoon{font-size:14px;line-height:1.2;font-weight:700;color:var(--vial);word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .rest-guide{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 #restBreath{font-variant-numeric:tabular-nums;color:#96e4ec;font-weight:800;font-size:16px}
 #restMore{min-width:60px;min-height:44px;font-size:16px;color:#ddfcff;background:#71d6f41f;border:1px solid #71d6f46b;border-radius:14px;font-weight:800}
@@ -1211,7 +1211,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .lvrow .lvg{flex-direction:row;gap:8px;align-items:center}
 .lvrow .level{width:94px;flex:none}
 .lvrow .go{width:14px;height:14px;stroke:#fff}
-.home-plan .today h2{font-size:19px;margin:16px 0 10px;letter-spacing:-.035em}
+.home-plan .today h2{font-size:19px;margin:12px 0;letter-spacing:-.035em}
 .today .seg{background:var(--card);padding:3px;gap:3px;border-radius:16px}
 .today .seg:not(.lv){grid-template-columns:repeat(4,minmax(0,1fr))}
 .today .seg.lv{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px}
@@ -1297,7 +1297,6 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
   .lvrow .lvn b{font-size:34px}
   .lvrow .level{width:min(22vw,88px)}
   #heroAvatar{height:92px;width:92px;right:8px}
-  .home-plan .today h2{margin:12px 0 7px}
   .today .rec{margin-top:8px}.today .lvd{margin-top:3px}
   .today .seg{padding:2px}
   .rec .strip div{padding-top:3px;padding-bottom:5px}
@@ -1314,4 +1313,45 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 }
 @media (max-width:359px){
   .lvrow .level{width:56px}#heroAvatar{right:0}
+}
+
+/* 운동 시간과 전체 순서를 확인하고 한 동작만 체험할 수 있다. */
+.home-plan .today{display:grid;grid-template-columns:1fr auto;align-items:center}
+.home-plan .today>:not(h2,#trialQuick){grid-column:1/-1}
+#trialQuick{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;font-weight:750;font-size:15px}
+#trialQuick svg{width:21px;height:21px;fill:var(--ink)}
+#trialQuick path{fill:var(--bg)}
+[data-min][aria-checked=true]::before{content:"";display:inline-block;width:9px;height:5px;margin:0 6px 4px 0;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.routine-estimate{margin-top:8px;font-size:15px}
+.routine-estimate b{color:var(--blue)}
+.sheet .go2.stick{z-index:2}
+.sheet .go2.learn-actions{flex-wrap:wrap;background:linear-gradient(transparent,var(--bg) 10%)}
+.sheet .go2.learn-actions #trialStart{flex:1 1 100%;min-height:46px;color:var(--ink);background:var(--surface);border:1px solid var(--sil);font-size:16px}
+.sheet:has(.learn-actions){scroll-padding-bottom:calc(156px + env(safe-area-inset-bottom,0px))}
+.sheet .learn-actions .btn{min-width:0;padding-inline:6px}
+.sheet .learn-actions .btn.ghost{flex:0 0 64px}
+.trial-kicker{font-size:14px;font-weight:750;color:var(--blue);margin-bottom:6px}
+.trial-info{font-size:14px;line-height:1.45;color:var(--soft);margin-top:8px}
+.sheet .trial-stage{padding:10px 10px 8px}
+.trial-stage canvas.pose.live{width:min(100%,calc(34vh*var(--ar,1.54)))}
+.trial-stage svg.pose.live{max-height:34vh}
+.trial-clock,.trial-plan button{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.trial-clock b{font-size:30px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;margin-right:3px}
+.trial-clock span{white-space:nowrap;font-size:14px}
+#trialProgress{display:block;width:100%;height:8px;margin:10px 0 0;appearance:none;border:0;border-radius:8px;overflow:hidden;background:var(--sil)}
+#trialProgress::-webkit-progress-bar{background:var(--sil)}
+#trialProgress::-webkit-progress-value{background:var(--blue);border-radius:8px}
+#trialProgress::-moz-progress-bar{background:var(--blue);border-radius:8px}
+.trial-plan{border-radius:18px;background:var(--surface);padding:8px 16px 16px;margin-top:20px}
+.trial-plan button{width:100%;min-height:44px;padding:4px 0;font-weight:750;text-align:left}
+.trial-plan button span{font-size:14px;color:var(--blue)}
+@media (max-width:369px){
+  .sheet .go2 .btn.big[data-start],.rec .go2 .btn.big[data-start]{padding-inline:5px;font-size:15px}
+  .trial-clock strong{font-size:15px}
+  .workout-order #pSoon{font-size:13px}
+}
+@media (max-height:640px){
+  .trial-stage canvas.pose.live{width:min(100%,calc(25vh*var(--ar,1.54)))}
+  .trial-stage svg.pose.live{max-height:25vh}
+  .sheet .trial-stage{margin-block:8px;padding-block:4px}
 }

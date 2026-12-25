@@ -253,11 +253,32 @@ async function flowA(browser, base, dir) {
     await fits(page, '홈');
     await clean(bad, '홈', page);
 
+    step('한 동작 체험');
+    const beforeTrial = JSON.stringify(await stored(page));
+    await page.locator('#trialQuick').click();
+    await run(1000);
+    await page.locator('#trialPause').click();
+    const left = await page.locator('#trialLeft').textContent();
+    await ctx.clock.fastForward(31000);
+    ok(left === '29' && await page.locator('#trialLeft').textContent() === left, '체험 일시정지 중에는 시간이 줄지 않음');
+    await page.locator('#trialPause').click();
+    await ctx.clock.fastForward(30000);
+    await page.locator('#sheetBody [data-start]').waitFor();
+    ok(await page.locator('#play').isHidden() && beforeTrial === JSON.stringify(await stored(page)), '체험 완료 시 정규 루틴을 제안하고 기록·일정·보상은 그대로 둠');
+    await page.locator('#trialReturn').click();
+
     step('루틴 시트');
     await page.locator('#view [data-routine]').click();
     await page.locator('#sheetBody [data-start]').waitFor();
     const steps = await page.locator('#sheetBody button[data-ex]').count();
     ok(steps > 0, `오늘 루틴 시트가 열림: 운동 ${steps}가지`);
+    ok(/약 \d+분/.test(await page.locator('#sheetBody .routine-estimate').textContent()), '준비·휴식 포함 전체 시간 표시');
+    await page.locator('#sheetBody .sitem').first().click();
+    ok(await page.locator('#trialStart').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight), '긴 설명도 스크롤 없이 체험 시작 가능');
+    await page.locator('#trialStart').click();
+    await page.keyboard.press('Escape');
+    ok(await page.locator('#trialStart').isVisible() && beforeTrial === JSON.stringify(await stored(page)), '체험 도중 나가면 운동 설명으로 복귀');
+    await page.locator('#sheetBody .back').click();
     const gear = await page.locator('#view .gear-note').textContent();
     ok(gear && gear === await page.locator('#sheetBody .gear-note').textContent() && !/밴드/.test(gear) && !await page.locator('#sheetBody [data-ex="pallof"]').count(), '홈과 루틴의 준비물이 같고 밴드 운동이 없음');
     await fits(page, '루틴 시트', ['#sheetBody']);
@@ -270,10 +291,13 @@ async function flowA(browser, base, dir) {
     const min = await page.evaluate(() => Math.min(...[...document.querySelectorAll('#view [data-min]')].map(b => +b.dataset.min)));
     await page.locator(`#view [data-min="${min}"]`).click();
     await page.locator(`#view [data-min="${min}"][aria-checked="true"]`).waitFor();
+    ok(await page.locator('#view [data-start]').textContent() === `${min}분 운동 시작 · ${await page.locator('.strip button').count()}개 동작`, '선택한 시간과 동작 수로 시작 버튼 갱신');
     ok(await page.locator('#workoutOptions:not([open]) > summary').isVisible() && !await page.locator('#camQuick').isVisible() &&
       await page.locator('#view [data-start]').isEnabled(), '시간만 골라도 난이도와 카메라를 펼치지 않고 바로 시작할 수 있음');
     await page.locator('#view [data-start]').click();
     await page.locator('#play #quit').waitFor();
+    ok(await page.locator('#pSoon').isVisible() && (await page.locator('#pSoon').textContent()).startsWith('다음 동작') &&
+      await page.locator('#pCount').isVisible() && await page.locator('#pLeft').isVisible(), '정규 운동 시작 직후 순서·다음 동작·남은 시간 표시');
     const fig = await waitDrawn('#play canvas.pfig.live'), stick0 = await page.locator('#play svg.pose.live').count();
     ok(drawn(fig) && !stick0, `운동이 시작됨: 운동 화면의 큰 그림이 캐릭터(캔버스)로 그려짐 ${inkText(fig)}${stick0 ? ' · 막대 그림으로 바뀌어 있음' : ''}`);
     ok(await covers(page, '#play'), '운동 화면이 화면 전체를 덮음');
@@ -822,7 +846,7 @@ async function flowE(browser, base) {
     step('카메라로 운동 시작');
     await page.locator('#view [data-start]').click();
     await page.locator('#play #camBtn').waitFor();
-    ok(label === '카메라로 시작' && await covers(page, '#play'), `'카메라 코치'를 켜면 시작 버튼이 '${label}', 누르면 운동 화면에 카메라 버튼이 있음 (이 브라우저: ${has})`);
+    ok(label === `${min}분 카메라로 시작 · ${await page.locator('.strip button').count()}개 동작` && await covers(page, '#play'), `'카메라 코치'를 켜면 시작 버튼이 '${label}', 누르면 운동 화면에 카메라 버튼이 있음 (이 브라우저: ${has})`);
     await page.locator('#play #next').click(); // 바로 시작
 
     // 인식 표시가 뜨거나(켜짐), 앱이 못 켠다고 알릴 때까지 0.1초마다 본다(그 알림은 6초 뒤 사라진다). 그 사이에 스크립트 오류가 나면 더 기다리지 않는다

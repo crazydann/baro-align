@@ -18,19 +18,6 @@ const read = file => readFileSync(path.join(__dirname, '../..', file));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const message = e => String(e?.message ?? e).split('\n')[0];
 
-// v8.27부터 처음 방문한 비회원의 참여 안내 단계는 결정 전에도 익명으로 집계한다.
-// 공개 사이트 검사에서도 운영 프로젝트로 보내지 않고 이 브라우저에서 받아 형식만 확인한다.
-const ENDPOINT = 'https://api2.amplitude.com/2/httpapi';
-const NOTICE = new Set(JSON.parse(read('analytics/events.json')).automatic.notice.map(e => e.name));
-const APP_VERSION = JSON.parse(read('analytics/properties.json')).protocol.app_version;
-
-// 사용자 ID 없이 안내 화면의 익명 범위로 보낸 묶음만 받는다.
-function anonymousNotice(events) {
-  return Array.isArray(events) && events.length > 0 && events.every(e => NOTICE.has(e.event_type) &&
-    e.user_id === undefined && e.app_version === APP_VERSION && e.event_properties?.screen_id === 'pilot_notice' &&
-    e.event_properties.identity_scope === 'anonymous' && e.event_properties.visitor_type === 'anonymous');
-}
-
 function target(args) {
   if (!args.length) return LIVE;
   assert(args.length === 2 && args[0] === '--local', 'node tests/e2e/published.js [--local http://127.0.0.1:8000/]');
@@ -83,21 +70,11 @@ async function probe(base, hash, end) {
   }
 }
 
-async function guestOnly(context, base, entries, errors, notices = []) {
+async function guestOnly(context, base, entries, errors) {
   const allowed = new Set(entries.map(e => new URL(e.file, base).href).concat(base + 'sw.js'));
-  const cors = { 'Access-Control-Allow-Origin': new URL(base).origin, 'Access-Control-Allow-Headers': '*' };
   await context.route('**/*', route => {
     const r = route.request();
     if (r.method() === 'GET' && allowed.has(r.url()) && r.url().startsWith(base)) return route.continue();
-    if (r.url() === ENDPOINT && r.method() === 'OPTIONS') return route.fulfill({ headers: cors, status: 204 });
-    if (r.url() === ENDPOINT && r.method() === 'POST') {
-      let events;
-      try { events = r.postDataJSON()?.events; } catch {}
-      if (anonymousNotice(events)) {
-        notices.push(...events);
-        return route.fulfill({ headers: cors, json: { code: 200, events_ingested: events.length } });
-      }
-    }
     errors.push('배포 목록 밖의 요청을 차단함 ' + r.method() + ' ' + new URL(r.url()).pathname);
     return route.abort();
   });
@@ -112,10 +89,10 @@ async function install(browser, base, entries, end) {
     viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'allow'
   });
-  const errors = [], notices = [];
+  const errors = [];
   const timer = setTimeout(() => context.close({ reason: '배포 대기 3분 초과' }).catch(() => {}), end - Date.now());
   try {
-    await guestOnly(context, base, entries, errors, notices);
+    await guestOnly(context, base, entries, errors);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const home = await page.goto(base, { timeout: 30000 });
@@ -146,7 +123,7 @@ async function install(browser, base, entries, end) {
     assert(!result.wrong.length, '저장본 SHA-256 불일치 ' + result.wrong.join(', '));
     assert(!result.missing.length, '저장본 누락 ' + result.missing.join(', '));
     console.log('ok  ' + result.caches.join(', ') + ' · sw.js와 저장한 파일 ' + entries.length + '개의 SHA-256이 모두 일치함');
-    return { context, page, errors, notices };
+    return { context, page, errors };
   } catch (e) {
     await context.close();
     throw new Error([message(e), ...errors].join(' / '));
@@ -185,8 +162,8 @@ async function fits(page, where, selectors) {
   assert(!bad.length, where + ' 가로 폭 또는 표시 오류 ' + bad.join(', '));
 }
 
-// 첫 게스트가 누르기 전에 한 화면이 열려야 한다. 초안만 바꾸고 전송 동의는 하지 않는다.
-async function reviewGuestConsent(page, notices) {
+// 비회원이 선택해 연 설정을 거절해도 홈을 사용할 수 있어야 한다. 상세 전송 요청은 guestOnly가 막고 실패로 처리한다.
+async function reviewGuestConsent(page) {
   const dialog = page.locator('#consent-center[open]');
   const all = dialog.locator('[data-choice=all]');
   const accept = dialog.locator('[data-consent=accept]');
@@ -218,26 +195,17 @@ async function reviewGuestConsent(page, notices) {
   await back.waitFor();
   await page.keyboard.press('Escape');
   assert(await back.isVisible());
-  // 결정 전 단계만 익명으로 받았는지 확인한다. 거절한 브라우저의 안내는 다시 집계하지 않는다.
-  const clicks = () => notices.filter(e => e.event_type === 'pilot_notice_clicked')
-    .sort((a, b) => a.event_id - b.event_id).map(e => e.event_properties.notice_target);
-  for (let n = 0; n < 100 && (clicks().length < 5 || !notices.some(e => e.event_type === 'pilot_notice_decided')); n++) await sleep(50);
-  assert.deepEqual(clicks(), ['all', 'overseas', 'age', 'terms', 'decline']);
-  const types = new Set(notices.map(e => e.event_type));
-  for (const name of ['pilot_notice_viewed', '[Amplitude] Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_decided']) {
-    assert(types.has(name), '공개 사이트의 익명 안내 이벤트 누락 ' + name);
-  }
-  assert.deepEqual(notices.filter(e => e.event_type === 'pilot_notice_decided').map(e => e.event_properties.decision), ['declined']);
-  const counted = notices.length;
+  await dialog.locator('[data-consent=continue]').tap();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('#trialQuick').tap();
+  await page.locator('#trialReturn').tap();
   await page.reload();
-  await all.waitFor();
-  assert.equal(await dialog.locator('input:checked').count(), 0);
-  await sleep(1000);
-  assert.equal(notices.length, counted, '거절한 브라우저의 안내를 다시 집계했어요');
-  console.log('ok  시범 서비스 참여 거절 시 진입 차단 · 다시 방문하면 새 안내 · 결정 전 안내 ' + counted + '건 익명 수신, 거절 후 중단');
+  await page.locator('#trialQuick').waitFor();
+  assert.equal(await dialog.count(), 0);
+  console.log('ok  비회원은 바로 진입 · 상세 참여 거절 후에도 체험 사용 · 새로고침 후 추가 안내 없음');
 }
 
-async function accountPreview({ page, notices }, base) {
+async function accountPreview({ page }, base) {
   const firebase = await page.evaluate(() => window.BaroConfig.firebase);
   assert.equal(firebase.projectId, 'golfer-maker-mvp');
   assert.equal(firebase.authDomain, 'golfer-maker-mvp.firebaseapp.com');
@@ -248,7 +216,7 @@ async function accountPreview({ page, notices }, base) {
     assert(!await page.locator('#consent-center').isVisible());
     return previewForms(page);
   }
-  await reviewGuestConsent(page, notices);
+  await reviewGuestConsent(page);
   const endpoint = new URL('https://identitytoolkit.googleapis.com/v1/projects');
   endpoint.searchParams.set('key', firebase.apiKey);
   await page.route(endpoint.href, route => {
@@ -335,7 +303,7 @@ async function offline({ context, page, errors }, base) {
   }
   assert((await page.goto(start)).fromServiceWorker(), '앱 시작 주소를 오프라인에서 열 수 없어요');
   // 설치 캐시와 오프라인 전용 프로필만 사용하고 이 세션은 다시 연결하지 않는다.
-  if (base === LIVE) await acceptPilot(page);
+  assert(!await page.locator('#consent-center').isVisible());
   await page.locator('#view [data-start]').click({ trial: true });
   await fits(page, '앱 시작 화면', ['#view', '#tabs']);
   console.log('ok  오프라인 새로고침 · standalone 설치 정보와 아이콘, 시작 주소 · 비회원 홈');
@@ -376,11 +344,7 @@ async function standalone(base) {
     const page = context.pages()[0];
     await page.goto(base, { timeout: 30000 });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 45000 });
-    // 온라인에서는 참여하지 않는다. 설치 후 오프라인에서만 격리된 테스트 기기의 설정을 변경한다.
-    if (base === LIVE) {
-      await page.locator('#consent-center[open] [data-consent=decline]').click();
-      await page.locator('#consent-center[open] [data-consent=back]').waitFor();
-    }
+    assert(!await page.locator('#consent-center').isVisible());
     const cdp = await context.newCDPSession(page);
     await cdp.send('PWA.install', { manifestId, installUrlOrBundleUrl: base });
     try {
@@ -388,8 +352,6 @@ async function standalone(base) {
       if (base === LIVE) {
         await context.setOffline(true);
         await page.waitForFunction(() => !navigator.onLine);
-        await page.locator('#consent-center[open] [data-consent=back]').click();
-        await acceptPilot(page);
       }
       await page.locator('#settingsLink').click();
       await page.locator('#settingsPanel [data-st="prefs"] > summary').click();

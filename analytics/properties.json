@@ -17,7 +17,7 @@
     "click_method": ["mouse", "touch", "pen", "keyboard", "other", "auxiliary"],
     "autocapture_state": ["loading", "ready", "off"],
     "control_state": ["enabled", "disabled"],
-    "section_id": ["today", "routine_preview", "workout_options", "weekly_overview", "exercise_library", "library_filters", "app_notice", "routine_summary", "routine_tip", "preview_tile", "resume_prompt", "library_tile", "library_empty", "routine_details", "routine_step", "routine_reasons", "exercise_demo", "demo_options", "demo_instructions", "camera_check", "schedule", "weekly_check", "progress_chart", "monthly_report", "progress_map", "training_calendar", "settings_header", "profile_options", "audio_options", "backup_options", "workout_header", "workout_timer", "workout_instructions", "rest_guide", "workout_feedback", "workout_summary", "result_details", "tour_dialog", "golfer_selection", "outfit_preview", "outfit_choices", "tour_profile", "tour_course", "tour_competition", "tour_challenge", "club_offer", "hole_intro", "course_map", "swing_preview", "swing_gauge", "shot_notice", "hole_result", "tour_result", "competition_result", "scorecard", "caddie"],
+    "section_id": ["today", "routine_preview", "workout_options", "weekly_overview", "exercise_library", "library_filters", "app_notice", "routine_summary", "routine_tip", "preview_tile", "resume_prompt", "library_tile", "library_empty", "routine_details", "routine_step", "routine_reasons", "exercise_demo", "demo_options", "demo_instructions", "trial_demo", "trial_timer", "trial_plan", "camera_check", "schedule", "weekly_check", "progress_chart", "monthly_report", "progress_map", "training_calendar", "settings_header", "profile_options", "audio_options", "backup_options", "workout_header", "workout_timer", "workout_instructions", "rest_guide", "workout_feedback", "workout_summary", "result_details", "tour_dialog", "golfer_selection", "outfit_preview", "outfit_choices", "tour_profile", "tour_course", "tour_competition", "tour_challenge", "club_offer", "hole_intro", "course_map", "swing_preview", "swing_gauge", "shot_notice", "hole_result", "tour_result", "competition_result", "scorecard", "caddie"],
     "depth_pct": [25, 50, 75, 100],
     "metric_id": ["first_screen"],
     "duration_band": ["under_1s", "1_to_3s", "3_to_10s", "10s_plus"],
@@ -109,7 +109,7 @@
     "workout_ref"
   ],
   "protocol": {
-    "app_version": "8.34",
+    "app_version": "8.35",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",

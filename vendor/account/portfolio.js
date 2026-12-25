@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.34',
+    version: '8.35',
     views,
     service: 'baro-align', path: '/baro-align/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -49,6 +49,7 @@
       signup_completed membership_activated baro_tour_map_aimed records_comparison_finished records_comparison_failed
       restore_started restore_failed records_removal_started records_removal_finished records_removal_failed
       standalone_opened auth_started pilot_first_login_home_viewed cloud_save_failed cloud_save_started cloud_save_finished restore_finished
+      trial_started trial_completed trial_cancelled trial_pause_changed
       workout_started workout_completed workout_exit_selected backup_finished routine_previewed
       routine_selection_changed routine_suggestion_resolved library_discovery_used library_favorite_changed
       demo_guide_viewed demo_control_used voice_preview_requested workout_pause_changed workout_rest_extended
@@ -69,6 +70,7 @@
       id:rateHold id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
       id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
       id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
+      id:trialQuick id:trialStart id:trialPause id:trialReturn
       id:accountOpen id:exerciseQuery id:planTime id:birthYear section:routine_options section:routine_reason section:library
       section:alignment_help section:feedback section:workout_details
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR
@@ -76,10 +78,11 @@
       tour:dno tour:dyes tour:five tour:gender tour:home tour:intro tour:mull tour:new tour:part tour:pick
       tour:next tour:finish tour:tapin tour:wait tour:resume tour:sfx tour:stage tour:swatch tour:swing tour:test tour:up tour:wear tour:workout`.split(/\s+/)),
     screens: new Set(['home','exercises','stats','settings','account','email_login','email_signup','email_recovery',
-      'sheet','tour','workout','round','closet']),
+      'sheet','tour','workout','round','closet','trial','trial_result']),
     safePage: location => !location.hash || ['#home','#settings','#exercises','#stats'].includes(location.hash),
     screen(doc) {
       if (doc.querySelector('#sheet:not([hidden])')) {
+        if (doc.querySelector('#sheetBody .motion-trial')) return doc.getElementById('trialPause') ? 'trial' : 'trial_result'
         if (!doc.getElementById('accountPanel')) return 'sheet'
         // Only the fixed screen name. The whole form stays outside control
         // observation and Replay, including its labels, fields and errors.

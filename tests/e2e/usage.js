@@ -18,7 +18,7 @@ async function fixture(browser, memberOnly = false) {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', locale: 'ko-KR', timezoneId: 'Asia/Seoul'
   });
-  const events = [], errors = [];
+  const events = [], errors = [], totals = [];
   ctx.on('weberror', e => errors.push(e.error().message));
   await ctx.route('**/*', route => {
     const req = route.request(), url = req.url();
@@ -29,9 +29,10 @@ async function fixture(browser, memberOnly = false) {
     errors.push('Unexpected request ' + new URL(url).pathname);
     return route.abort();
   });
-  await mockPilot(ctx, events);
+  await mockPilot(ctx, events, [], totals);
   const page = await ctx.newPage();
   page.setDefaultTimeout(9000);
+  page.setDefaultNavigationTimeout(30000);
   const tap = selector => page.locator(selector).first().tap();
   const count = name => events.filter(e => e.event_type === name && (!memberOnly || e.event_properties.visitor_type === 'member')).length;
   async function expectCounts(expected) {
@@ -44,7 +45,26 @@ async function fixture(browser, memberOnly = false) {
     for (let n = 0; n < 100 && count() < expected; n++) await delay(30);
     assert.equal(count(), expected, name + ' ' + id);
   }
-  return { ctx, page, tap, events, expectCounts, expectAction };
+  return { ctx, page, tap, events, totals, expectCounts, expectAction };
+}
+
+async function verifyDirectGuest(browser) {
+  const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
+  await page.goto(base);
+  await page.locator('#trialQuick').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await delay(650);
+  await tap('#trialQuick');
+  await tap('#trialReturn');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  for (let n = 0; n < 100 && !totals.includes('event_page_exited'); n++) await delay(30);
+  await expectCounts({ service_opened: 0, trial_started: 0 });
+  assert.equal(events.length, 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('portfolio.guest.v5')), null);
+  for (const name of ['event_first_open', 'visit_home', 'view_id_trialQuick', 'action_id_trialQuick',
+    'event_trial_started', 'event_trial_cancelled', 'event_page_exited']) assert(totals.includes(name), name);
+  await ctx.close();
+  console.log('ok   첫 방문은 홈에서 바로 체험, 상세 이벤트 없이 노출·클릭·체험 일별 개수만 집계');
 }
 
 async function verify(browser) {
@@ -88,7 +108,12 @@ async function verify(browser) {
   assert(await center.isVisible());
   await action('back');
   assert.equal(await center.locator('input:checked').count(), 0);
+  await action('continue');
+  await center.waitFor({ state: 'hidden' });
   await page.reload();
+  await page.locator('#trialQuick').waitFor();
+  assert.equal(await center.count(), 0);
+  await page.evaluate(() => window.ConsentCenter.open());
   await all.waitFor();
   assert.equal(events.length, 0);
   await acceptPilot(page);
@@ -149,6 +174,11 @@ async function verify(browser) {
   await tap('#view [data-routine]');
   await tap('#sheetBody [data-close]');
   await expectCounts({ routine_previewed: 1, routine_selection_changed: 2, workout_started: 0 });
+  await tap('#trialQuick');
+  await tap('#trialPause');
+  await tap('#trialReturn');
+  await expectCounts({ trial_started: 1, trial_pause_changed: 1, trial_cancelled: 1, trial_completed: 0, workout_started: 0 });
+  await expectAction('control_activated', 'id:trialReturn', 1);
   await tap('#view [data-start]');
   await tap('#pause');
   await tap('#pause');
@@ -160,8 +190,8 @@ async function verify(browser) {
   // 일부만 마친 뒤 직접 나가기. 이어하기는 재실행 뒤에만 검증한다.
   await tap('#view [data-start]');
   await tap('#skip');
-  await tap('#quit');
-  await tap('#quit');
+  // 첫 운동에서 실제 터치 2회를 따로 검증했다. 이번에는 3초 확인 창 안에 연속 입력한다.
+  await page.locator('#quit').dblclick();
   await expectCounts({ workout_started: 2, workout_exit_selected: 2, workout_partial_saved: 1,
     workout_feedback_resolved: 0, workout_completed: 0, workout_result_viewed: 0 });
   await tap('#view [data-start]');
@@ -184,6 +214,16 @@ async function verify(browser) {
   await tap('[data-favorite]');
   await tap('.exercise-tile [data-ex]');
   await tap('#sheetBody [data-freeze]');
+  await tap('#trialStart');
+  await page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + 31000;
+  });
+  await page.locator('#sheetBody [data-start]').waitFor();
+  await page.evaluate(() => { delete performance.now; });
+  await tap('#trialReturn');
+  await expectCounts({ trial_started: 2, trial_completed: 1, trial_cancelled: 1, workout_started: 3, workout_completed: 1 });
+  await expectAction('control_activated', 'id:trialStart', 1);
   await tap('#sheetBody [data-close]');
   await expectCounts({ library_favorite_changed: 1, demo_guide_viewed: 1, demo_control_used: 1 });
 
@@ -578,11 +618,9 @@ async function verifyFirstHome(browser, scenario) {
   const dialog = page.locator('#consent-center[open]');
   await page.goto(base);
   if (scenario === 'returning') {
-    // 빈 브라우저의 첫 열람은 처음 방문한 비회원의 익명 안내로만 집계된다.
-    for (let n = 0; n < 100 && !events.some(e => e.event_type === 'pilot_notice_viewed'); n++) await delay(30);
-    assert.deepEqual(events.map(e => e.event_type).sort(), ['[Amplitude] Page Viewed', 'pilot_notice_viewed']);
-    assert(events.every(e => e.event_properties.visitor_type === 'anonymous' && e.user_id === undefined));
-    const anonymous = events.length;
+    await page.locator('#trialQuick').waitFor();
+    assert.equal(await dialog.count(), 0);
+    assert.equal(events.length, 0);
     // 직전 버전에서 이미 통계와 실험에 참여하던 회원의 다음 접속을 재현한다.
     await page.evaluate(() => {
       sessionStorage.signedIn = sessionStorage.joined = '1';
@@ -604,7 +642,7 @@ async function verifyFirstHome(browser, scenario) {
     await page.reload();
     await dialog.locator('[data-choice=all]').waitFor();
     assert.equal(await dialog.locator('input:checked').count(), 0);
-    assert.equal(events.length, anonymous, '회원의 안내와 거절은 집계하지 않는다');
+    assert.equal(events.length, 0, '참여 전 안내와 거절은 전송하지 않는다');
     await expectCounts({ [firstHome]: 0 });
     console.log('ok   기존 회원도 시범 참여 거절 시 전송 없이 다음 방문에 다시 안내');
     await ctx.close();
@@ -710,6 +748,9 @@ async function verifyFirstHome(browser, scenario) {
     await tap('#baroLogout');
     await expectCounts({ logout_requested: 1 });
     // 로그아웃으로 이전 비회원 선택은 지워진다. 계정의 동의를 비회원에게 적용하지 않는다.
+    await page.locator('#baroLogin').waitFor();
+    assert.equal(await dialog.count(), 0);
+    await page.evaluate(() => window.ConsentCenter.open());
     await dialog.waitFor();
     assert.equal(await dialog.locator('input:checked').count(), 0);
     await acceptPilot(page);
@@ -741,6 +782,7 @@ async function verifyFirstHome(browser, scenario) {
   const executablePath = process.env.SMOKE_CHROME || process.env.CHROME_BIN;
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
+    await verifyDirectGuest(browser);
     await verify(browser);
     await verifyLists(browser);
     await verifyCheck(browser);

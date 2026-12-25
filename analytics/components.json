@@ -155,7 +155,11 @@
         "exclude": "양식과 입력값은 제외. 인증·비밀번호 재설정 결과만 별도 계측"
       }
     },
+    "vendor/amplitude/totals.js": {
+      "listener:change": { "count": 2, "exclude": "일반 조절은 고정 키 control_changed 횟수만 합산하고 통계 중지 선택과 입력값은 분석하지 않음" }
+    },
     "vendor/amplitude/consent.js": {
+      "data:product-totals": { "count": 1, "exclude": "기기 내 집계 설정 자체는 측정하지 않음" },
       "data:choice": {
         "count": 2,
         "exclude": "앱 조작에서 제외. 참여 안내에서만 pilot_notice_clicked로 누른 대상을, pilot_notice_choice_changed로 항목과 선택 여부를 확인"
@@ -166,10 +170,10 @@
       },
       "handler:change": {
         "count": 1,
-        "exclude": "앱 입력에서 제외. 안내 확인란 변경은 pilot_notice_choice_changed로 기록. 첫 방문 비회원은 익명으로, 회원과 거절·철회 기록이 있는 브라우저는 참여 후에만 전송"
+        "exclude": "앱 입력에서 제외. 안내 확인란 변경은 pilot_notice_choice_changed로 기록. 모든 이용자에게 참여 후에만 전송"
       },
       "handler:click": {
-        "count": 4,
+        "count": 6,
         "exclude": "참여·거절은 앱 조작에서 제외. 안내에서 누른 대상은 pilot_notice_clicked, 결정은 pilot_notice_decided로 확인. 철회와 다시 보기·닫기 제외"
       },
       "unkeyed:a": {
@@ -228,6 +232,11 @@
       }
     },
     "app.js": {
+      "id:trialQuick": { "count": 1, "event": "trial_started" },
+      "id:trialStart": { "count": 1, "event": "trial_started", "before": ["id:preview0"] },
+      "id:trialPause": { "count": 1, "event": "trial_pause_changed", "before": ["id:trialQuick"] },
+      "id:trialReturn": { "count": 1, "event": "trial_cancelled", "before": ["id:trialQuick"] },
+      "data:routine": { "count": 1, "event": "routine_previewed" },
       "id:swResumeTrial": {
         "count": 1,
         "exclude": "기기에만 저장하는 개인 실험 선택과 결과는 수집하지 않음"

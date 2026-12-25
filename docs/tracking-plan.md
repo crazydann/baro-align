@@ -1,5 +1,14 @@
 # 바로얼라인 분석 계약
 
+## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
+
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+- 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
+- `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
+- 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.
+- 네트워크 차단, 할당량, 종료, 집계 중지와 거절로 누락될 수 있다. 인증 없는 누적 쓰기는 위조할 수 있으므로 보상이나 개인별 평가에 쓰지 않는다. 앱 사용 차단 없이 실패한 요청은 폐기하며 서버가 429를 명시한 경우만 같은 날 열린 탭에서 다시 시도한다.
+
+
 ## v8.33 Web Experiment와 모바일 앱 전환
 
 - `head`에서 `consentOptions`를 `consentRequired: true`, `consentStatus: "denied"`로 설정한 직후 프로젝트별 `https://cdn.amplitude.com/script/{키}.experiment.js`를 동기 실행한다. 전용 태그는 Analytics를 추가로 초기화하지 않는다. 참여와 현재 화면을 확인한 뒤 같은 인스턴스에 `setConsentStatus('granted')`를 호출한다.

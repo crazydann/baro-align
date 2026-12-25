@@ -252,7 +252,7 @@ window.BaroAccount = (() => {
       const decline = $('#baroDecline');
       settings.disabled = decline.disabled = busy || !usage.available();
       decline.hidden = !pending;
-      $('#baroUsageStatus').textContent = pending ? '모든 항목에 동의하면 테스트에 참여할 수 있어요.' :
+      $('#baroUsageStatus').textContent = pending ? (usage.isGuest() ? '기본 기능은 가입 없이 바로 쓸 수 있어요. 상세 분석 참여는 선택이에요.' : '모든 항목에 동의하면 테스트에 참여할 수 있어요.') :
         usage.isEnabled() ? '테스트에 참여해 이용 통계를 공유하고 있어요.' : '테스트 참여를 중단했어요.';
       $('#baroExperimentReload').hidden = !usage.experimentNeedsReload?.();
     }

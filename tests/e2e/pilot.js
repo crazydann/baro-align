@@ -3,11 +3,13 @@
 const assert = require('node:assert/strict');
 const isolated = new WeakSet();
 
-// 첫 방문 안내는 하나의 모달에서만 보여야 한다. 배경 홈에는 별도 배너나 같은 문구가 없다.
+// 처음에는 홈이 바로 보이고, 상세 참여 설정은 선택해서 연다.
 async function checkFirstNotice(page) {
   const dialog = page.locator('#consent-center[open]');
-  await dialog.waitFor();
   await page.locator('#view .home-shell').waitFor();
+  assert.equal(await dialog.count(), 0);
+  await page.evaluate(() => window.ConsentCenter.open());
+  await dialog.waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 1);
   const intro = await dialog.locator('#cc-intro').innerText();
   assert.match(intro, /사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스/);
@@ -24,6 +26,7 @@ async function acceptPilot(page) {
   assert(isolated.has(page.context()) || await page.evaluate(() => !navigator.onLine),
     '모의 수신기나 오프라인 프로필 없이 시범 참여할 수 없어요.');
   const dialog = page.locator('#consent-center[open]');
+  if (!await dialog.isVisible()) await page.evaluate(() => window.ConsentCenter.open());
   await dialog.locator('[data-choice=all]').click();
   const accept = dialog.locator('[data-consent=accept]');
   assert(await accept.isDisabled());
@@ -35,7 +38,27 @@ async function acceptPilot(page) {
 }
 
 // 참여 전 내려받는 Web Experiment는 프로젝트에 맞는 정적 스크립트만 로컬에서 대체한다.
-async function mockExperiment(context) {
+async function mockExperiment(context, totals = []) {
+  // 외부 쓰기를 막고, 식별 정보 없이 일별 개수만 증가시키는지 검사한다.
+  await context.route('https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit', route => {
+    const req = route.request();
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    assert.equal(req.method(), 'POST');
+    for (const key of ['authorization', 'cookie', 'referer']) assert.equal(req.headers()[key], undefined);
+    const payload = req.postDataJSON();
+    assert.deepEqual(Object.keys(payload), ['writes']);
+    for (const write of payload.writes) {
+      const { name } = write.update;
+      assert.match(name, /^projects\/golfer-maker-mvp\/databases\/\(default\)\/documents\/pilotTotals\/baro\/days\/\d+\/counters\/[a-zA-Z0-9_]+$/);
+      const n = write.updateTransforms[0].increment.integerValue;
+      assert(Number.isInteger(+n) && +n >= 1 && +n <= 500);
+      assert.deepEqual(write, { update: { name }, updateMask: { fieldPaths: [] },
+        updateTransforms: [{ fieldPath: 'count', increment: { integerValue: n } }] });
+      totals.push(name.split('/').pop());
+    }
+    return route.fulfill({ headers, json: {} });
+  });
   const config = require('node:fs').readFileSync(require.resolve('../../vendor/account/config.js'), 'utf8');
   const key = config.match(/projectKey: '([a-f0-9]{32})', region: 'US'/)[1];
   await context.route(`https://cdn.amplitude.com/script/${key}.experiment.js`, route => {
@@ -53,7 +76,7 @@ async function mockExperiment(context) {
 }
 
 // 합성 참여자의 분석은 로컬에서만 수신한다. 실제 Replay, G&S, 실험 서버에는 접근하지 않는다.
-async function mockPilot(context, events = [], resent = []) {
+async function mockPilot(context, events = [], resent = [], totals = []) {
   const seen = new Map();
   const headers = { 'Access-Control-Allow-Origin': 'https://crazydann.github.io', 'Access-Control-Allow-Headers': '*' };
   await context.route('https://api2.amplitude.com/2/httpapi', route => {
@@ -83,7 +106,7 @@ async function mockPilot(context, events = [], resent = []) {
   await context.route('https://flag.lab.amplitude.com/sdk/v2/flags**', flag([]));
   await context.route('https://api.lab.amplitude.com/sdk/v2/vardata**', flag({}));
   const script = body => route => route.fulfill({ contentType: 'text/javascript', body });
-  await mockExperiment(context);
+  await mockExperiment(context, totals);
   await context.route('https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz',
     script('window.engagement = { boot() {}, forwardEvent() {}, shutdown() {} };'));
   isolated.add(context);

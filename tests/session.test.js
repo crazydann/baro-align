@@ -563,7 +563,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(/if \(!cv\.classList\.contains\('live'\)\) figWatch\(cv\);/.test(fn('function figScan(')) && /if \(within\(0\)\) return figPaint\(cv\);/.test(fn('function figWatch(')) && /kind: 'thumb', dark: figDark\(cv\), bad \}, 1\);/.test(fn('function figPaint(')), '작은 그림: figScan → figWatch → figPaint, 끝 자세(t = 1)로');
   ok(/figQ\.splice\(i, 1\); figPaint\(cv\);/.test(fn('function figDrain(')) && /if \(!seen && one\)/.test(fn('function figDrain(')), '기다리는 작은 그림: 화면 안에 들어온 것은 그 프레임에 모두, 화면 밖의 것은 한 프레임에 한 장');
   // 좌우 운동의 두 번째 쪽: 운동 화면은 P.side, 익히기 화면은 그 화면에 적어 둔 쪽(data-side)
-  ok(/const side = play && P \? P\.side : L && L\.dataset\.side \? 1 : 0;/.test(fn('function animate(')) && /\$\{lrnView\(h\.id, P\.lv, P\.side\)\}/.test(fn('function playLearn(')) && /\$\{side \? ' data-side="1"' : ''\}/.test(fn('function lrnView(')), '두 번째 쪽의 그림: 운동 중 단계별 보기도 그쪽으로 뒤집힘');
+  ok(/const side = trial \? trial\.side : play && P \? P\.side : L && L\.dataset\.side \? 1 : 0;/.test(fn('function animate(')) && /\$\{lrnView\(h\.id, P\.lv, P\.side\)\}/.test(fn('function playLearn(')) && /\$\{side \? ' data-side="1"' : ''\}/.test(fn('function lrnView(')), '양쪽 운동의 두 번째 쪽은 체험과 단계별 보기에서도 뒤집힘');
   // 그림 쪽이 준 글(흔한 실수)은 화면에 넣기 전에 esc를 거친다
   ok(/text: esc\(x\.text\), fix: esc\(x\.fix\)/.test(fn('function guideOf(')), '흔한 실수의 글은 esc를 거쳐 화면에');
   // 시트: 열려 있는 동안 밑의 앱은 꺼 두고 초점을 시트로, 닫으면 연 버튼으로
@@ -644,7 +644,7 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
   ok(!SC.holdAt(0, T0) && !SC.holdAt(reach - 1, T0) && SC.holdAt(reach, T0) && SC.holdAt(45000, T0) && Math.abs(reach - 2000) < 1, `버티기의 운동 중: 세트가 시작되고 ${(reach / 1000).toFixed(1)}초(시작 자세에서 숨 고르기 + 가는 시간) 뒤부터 끝 자세에 머묾`);
   const app = require('fs').readFileSync(D + '/app.js', 'utf8'), code = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const an = code.slice(code.indexOf('function animate('), code.indexOf('function figSvg('));
-  ok(/tp = SC\.figTp\(ex\.id, ex\.lv\)/.test(an) && /const stay = work && SC\.figStays\(ex\.id, ex\.lv\), held = stay && SC\.holdAt\(ms, tp\);/.test(an) && /quiet \|\| held \? \[1, 2\] : cycle\(ms, tp\)/.test(an) && !/SC\.TP0/.test(code), '화면: 그림의 박자는 SC.figTp, 버티기의 운동 중에는 끝 자세에 머묾(SC.figStays · SC.holdAt). 준비·세트 사이·익히기 화면은 지금처럼 되풀이');
+  ok(/tp = SC\.figTp\(ex\.id, ex\.lv\)/.test(an) && /const stay = \(work \|\| trial\) && SC\.figStays\(ex\.id, ex\.lv\), held = stay && SC\.holdAt\(ms, tp\);/.test(an) && /quiet \|\| held \? \[1, 2\] : cycle\(ms, tp\)/.test(an) && !/SC\.TP0/.test(code), '화면: 그림의 박자는 SC.figTp, 버티기는 정규 운동과 체험 중에 끝 자세에 머묾(SC.figStays · SC.holdAt). 준비·세트 사이·익히기 화면은 지금처럼 되풀이');
   ok(/stay && cs === 2 \? ex\.cues\[2\] \|\| ex\.cues\[1\]/.test(an) && /② \$\{SC\.figStays\(ex\.id, ex\.lv\) \? '유지' : '동작'\}/.test(code), "버티는 동안의 표시: '② 유지' 칸이 켜지고, 설명 한 줄은 버틸 때 지킬 것(셋째 줄)");
   // 줄어든 움직임: 그림은 멈춘 한 장이지만 템포 칸은 남은 시간 옆 템포 칩과 같은 시계를 따른다
   // 이지는 템포 칩이 없다: 멈춘 그림(끝 자세) 밑의 칸과 설명 줄도 '② 동작'에 그대로 둔다 (그림은 끝 자세인데 '① 시작 자세'가 켜지지 않게)
@@ -1470,7 +1470,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   ok(/if \(P\.left > 0\) \{ if \(P\.phase === 'work'\) cueSec\(\); else if \(cueOk\(\)\) Voice\.count\(SC\.cueTick\(P\.phase, P\.left\)\); \}/.test(fn('function tick(')) && /hintNext\(\);\s*cueSec\(\);/.test(fn('function creditSec(')) && /SC\.cueWords\(c\.o, el - 1000, el\)/.test(fn('function cueSec(')), "화면: 버티기의 남은 시간과 준비 · 휴식의 '삼, 이, 일'은 남은 시간이 1초 줄 때 (화면의 숫자 · 끝 3초 소리와 같은 눈금)");
   ok(/if \(gk === 'reps'\) cueRep\(P\.cr\);/.test(code) && !/say\(String\(/.test(code) && /function cueRep\(n\) \{ if \(P\.cue\) \{ P\.cue\.rep = n; cueRepSay\(\); \} \}/.test(code) && /SC\.repWord\(n\)/.test(fn('function cueRepSay(')) && /SC\.repCue\(\{ next: nx, at: P\.at, lead: SC\.sayMs\(word \+ ',', SC\.CUE\.RATE\), last: n >= repGoal\(\) \}\)/.test(fn('function cueRepSay(')) && /cueRepSay\(\);\s*\}\s*$/.test(fn('function cueFrame(').trimEnd()), '화면: 카메라가 이끄는 반복 세트에서 부르는 수는 인정된 횟수(P.cr), 인정된 순간에');
   ok(!/(?:say|count)\((['`])(?:(?!\1).)*\d(?:(?!\1).)*\1/.test(code.replace(/\$\{[^}]*\}/g, '')), '화면이 직접 적은 말에는 숫자가 없다 (한글로 적는다)');
-  ok(/if \(P\.paused\) \{ introMark\(\); Voice\.stop\(\);/.test(fn('function togglePause(')) && /Voice\.stop\(\);/.test(fn('function playLearn(')) && /if \(document\.hidden\) \{[^}]*Voice\.stop\(\);/.test(code) && /addEventListener\('pagehide', \(\) => Voice\.stop\(\)\)/.test(code) && (code.match(/togglePause\(\)/g) || []).length === 3, '화면: 일시정지 · 단계별 보기 · 화면이 가려질 때 말을 멈춘다');
+  ok(/if \(P\.paused\) \{ introMark\(\); Voice\.stop\(\);/.test(fn('function togglePause(')) && /Voice\.stop\(\);/.test(fn('function playLearn(')) && /if \(document\.hidden\) \{[^}]*Voice\.stop\(\);/.test(code) && /addEventListener\('pagehide', \(\) => \{ Voice\.stop\(\); pauseTrial\(true\); \}\)/.test(code) && (code.match(/togglePause\(\)/g) || []).length === 3, '화면: 일시정지 · 단계별 보기 · 화면이 가려질 때 말을 멈춘다');
   ok(/<span id="pCount"><\/span><button class="vbtn" id="voiceBtn"><\/button><\/div>/.test(code) && !/P\.camMode \? '[^']*voiceBtn/.test(code) && /case 'voiceBtn': \{\s*if \(S\.voice\) introMark\(\);\s*S\.voice = !S\.voice; save\(\); settingChanged\('voice', S\.voice\); updVoice\(\); renderCam\(\);\s*if \(S\.voice\) introRedo\('음성 안내를 켰어요'\); else Voice\.stop\(\);/.test(code), '화면: 음성 안내 켬 · 끔 버튼은 카메라 없이도 운동 화면 맨 윗줄에 있다 (스위치는 하나: S.voice)');
   // --- 검토 반영 ---
   // 안내를 말하는 중인가(guiding): 운동 소개가 끝난 뒤에 '삼, 이, 일'을 시작하려고 본다. 세는 말은 안내가 아니다
@@ -1590,7 +1590,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     el('#play');
     const known = d => ({ date: d, t: 1, min: 5, lv: 'normal', cam: false, vr: 0, dur: 300, holes: Object.keys(EX).map(id => ({ id, sets: 1, sec: 30, d: 0, form: null, reps: null })), load: {} }); // 아는 동작(두 번 해 봄): 소개가 짧다
     const S = { voice: o.voiceOn !== false, vox: o.vox || '', sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
-    const noop = new Set(['realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
+    const noop = new Set(['clearTrial', 'realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
     const env = { usage: { record(name) { calls.push(name); } }, SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
       window: { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; this.rate = 1; } }, document: { hidden: false, body: { style: {} }, activeElement: null }, navigator: {}, innerHeight: 390,
       performance: { now: () => now }, Date: { now: () => now }, setTimeout: (f, ms) => add(f, ms), clearTimeout: del, setInterval: (f, ms) => add(f, ms, ms), clearInterval: del,
@@ -2728,8 +2728,9 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
   // 접혀 있을 때는 요약을 읽고, 펼쳤을 때는 실제 스위치에 연결된 도움말을 읽는다.
   {
     const src = code.slice(code.indexOf('const checkBtn = '), code.indexOf('\n', code.indexOf('const startBtn = ')));
-    const buttons = new Function('S', src + '\nreturn { checkBtn, camSwitch, startBtn };');
-    const { camSwitch: cs, checkBtn, startBtn } = buttons({ cam: false }), on = buttons({ cam: true });
+    const buttons = new Function('S', 'minLabel', src + '\nreturn { checkBtn, camSwitch, startBtn };');
+    const label = m => m + '분', plan = { min: 10, steps: [{}, {}, {}] };
+    const { camSwitch: cs, checkBtn, startBtn } = buttons({ cam: false }, label), on = buttons({ cam: true }, label);
     const described = id => {
       const html = cs(id);
       return html.includes('<small id="' + id + 'D">켜면 코인도 받아요 · 시작한 뒤엔 못 켜요</small>') &&
@@ -2737,9 +2738,9 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     };
     ok(described('camQuick') && described('camSheet') && !/\.camset small\{[^}]*display:none/.test(css) && /\.sr\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\);white-space:nowrap\}/.test(css),
       '홈 옵션과 루틴 시트 양쪽에서 카메라 스위치에 도움말을 연결하고 펼치면 화면에도 표시한다');
-    ok(!checkBtn('camQuick') && !cs('camSheet').includes('data-cam-check') && startBtn().includes('>운동 시작<') &&
+    ok(!checkBtn('camQuick') && !cs('camSheet').includes('data-cam-check') && startBtn(plan).includes('>10분 운동 시작 · 3개 동작<') &&
       on.checkBtn('camQuick').includes('data-cam-check="camQuick"') && !on.camSwitch('camQuick').includes('data-cam-check') &&
-      on.camSwitch('camSheet').includes('data-cam-check="camSheet"') && on.startBtn().includes('>카메라로 시작<'),
+      on.camSwitch('camSheet').includes('data-cam-check="camSheet"') && on.startBtn(plan).includes('>10분 카메라로 시작 · 3개 동작<'),
       '카메라를 켰을 때만 홈 요약 옆과 루틴 시트 스위치 옆에 점검 버튼을 하나씩 표시하고 시작 버튼에도 카메라를 알린다');
   }
   ok(/@media \(max-width:350px\)\{\.lvn>span\{flex-direction:column/.test(css), '폭 350px 아래: 변화 칩을 숫자 아래 줄로 (수평계가 줄어들지 않게)');
