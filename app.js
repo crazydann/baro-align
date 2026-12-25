@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.38', sw: 66 };
+const VER = { name: 'v8.39', sw: 67 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -1177,6 +1177,10 @@ function caddieNote(r) {
   if (!id || !r.steps.some(h => h.id === id)) return '';
   return `<div class="caddie-note"><span>캐디 추천 · ${xName(id, r.level)}</span><button data-uncaddie aria-label="캐디 추천 취소">담기 취소</button></div>`;
 }
+function syncGuestAnalysis() {
+  const button = $('#guestAnalysis');
+  if (button) button.hidden = !usage.canOfferGuestParticipation?.();
+}
 function homeView() {
   const r = rec(), pl = planOf(r), wk = regionLoad(ago(6), today());
   const now = new Date();
@@ -1184,6 +1188,7 @@ function homeView() {
   <div class="home-shell"><div class="home-plan"><div class="hello"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DAYS[now.getDay()]}요일</small><h1>${now.getHours() < 11 ? '좋은 아침이에요' : now.getHours() < 18 ? '오늘도 바르게' : '오늘 하루 정리해요'}</h1></div>
   ${interruptedCard(S.draft)}
   ${levelRow()}
+  <button type="button" id="guestAnalysis" class="amp-private" aria-haspopup="dialog" hidden><span>선택</span>가입 없이 행동 분석·화면 녹화 참여 안내</button>
   <section class="today">
     <h2>오늘의 운동</h2>
     <button id="trialQuick" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M8 6v8l6-4z"/></svg>맨몸 30초 체험</button>
@@ -1953,6 +1958,7 @@ function route() {
   let html;
   try { html = ROUTES[r](); } catch (e) { try { console.error(e); } catch (x) {} html = rescueView(); }
   v.innerHTML = html;
+  if (r === 'home') syncGuestAnalysis();
   if (v.dataset.r !== r) { // 탭을 바꿀 때만 부드럽게 올라오며 나타남 (같은 화면을 다시 그릴 땐 그대로)
     reportSeen = recoverySeen = false;
     v.dataset.r = r; v.classList.add('enter'); clearTimeout(v._t); v._t = setTimeout(() => v.classList.remove('enter'), 700);
@@ -3264,6 +3270,11 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
   const d = t.dataset;
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
+  if (t.id === 'guestAnalysis') {
+    syncGuestAnalysis();
+    if (!t.hidden) window.ConsentCenter.open(usage);
+    return;
+  }
   if (t.id === 'trialQuick' || t.id === 'trialStart') { beginTrial(t); return; }
   if (t.id === 'trialPause' && movementTrial && !movementTrial.done) {
     pauseTrial(!movementTrial.paused);
@@ -3789,6 +3800,8 @@ const Account = BaroAccount.create({
   }
 });
 const usage = Account.usage;
+window.addEventListener('consentchange', syncGuestAnalysis);
+window.addEventListener('storage', syncGuestAnalysis);
 // 바로 투어(골프 게임)와 상태 공유
 Golf.attach({
   state: () => S, save: () => save(), sound: () => S.sound, usage, caddieChanged, settingChanged,

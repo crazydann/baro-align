@@ -59,9 +59,10 @@ async function verifyDirectGuest(browser) {
   async function endVisit(number) {
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     for (let n = 0; n < 100 && (!guestCounters.has('guest_new_browser') ||
-      Object.values(totals).some(group => group.get('event_page_exited') !== number)); n++) await delay(30);
+      guestCounters.get('event_page_exited') !== number); n++) await delay(30);
     assert.equal(guestCounters.get('event_page_exited'), number);
-    assert.deepEqual(guestCounters, new Map([...counters, ['guest_new_browser', 1]]));
+    assert.equal(guestCounters.get('guest_new_browser'), 1);
+    assert.equal(counters.size, 0, '비회원 이용은 회원 합계에 중복 기록하지 않음');
     await expectCounts({ service_opened: 0, trial_started: 0 });
     assert.deepEqual(events, []);
     assert.deepEqual(analytics, []);
@@ -87,7 +88,7 @@ async function verifyDirectGuest(browser) {
   await endVisit(2);
   assert.equal(guestCounters.get('event_first_open'), 1);
   assert.equal(guestCounters.get('event_page_open'), 2);
-  const before = new Map(guestCounters), beforeAll = new Map(counters);
+  const before = new Map(guestCounters);
   await page.reload();
   await tap('#settingsLink');
   const opt = page.locator('[data-product-totals]');
@@ -101,11 +102,69 @@ async function verifyDirectGuest(browser) {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await delay(450);
   assert.deepEqual(guestCounters, before);
-  assert.deepEqual(counters, beforeAll);
+  assert.equal(counters.size, 0);
   assert.deepEqual(analytics, []);
   await expectCounts({ service_opened: 0, trial_started: 0 });
   await ctx.close();
-  console.log('ok   비회원과 전체 집계의 첫 실행·노출·반복 클릭 일치, 재방문 중복과 설정 해제 후 전송 없음');
+  console.log('ok   비회원의 첫 실행·노출·반복 클릭 집계, 회원 합계 중복 없음, 재방문 중복과 설정 해제 후 전송 없음');
+}
+
+async function verifyGuestOffer(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const requests = [];
+  ctx.on('request', req => {
+    const url = new URL(req.url());
+    // The static Web Experiment script is fetched on initial load in denied mode.
+    if (url.hostname.endsWith('.amplitude.com') &&
+        !(url.hostname === 'cdn.amplitude.com' && url.pathname.endsWith('.experiment.js'))) requests.push(url.hostname);
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(base);
+  const offer = page.locator('#guestAnalysis'), dialog = page.locator('#consent-center[open]');
+  const absent = () => assert(!requests.length && !events.length, '참여 전 상세 분석 요청 없음');
+  await offer.waitFor();
+  assert(await offer.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth &&
+      el.scrollWidth <= el.clientWidth && document.querySelector('[data-start]').getBoundingClientRect().bottom <=
+      document.getElementById('tabs').getBoundingClientRect().top;
+  }));
+  await checkFirstNotice(page);
+  assert.equal(await dialog.locator('input:checked').count(), 0);
+  assert(await dialog.locator('[data-consent=accept]').isDisabled());
+  await tap('[data-consent=continue]');
+  await dialog.waitFor({ state: 'hidden' });
+  await tap('#trialQuick');
+  await tap('#trialReturn');
+  absent();
+  await tap('#guestAnalysis');
+  await tap('[data-consent=decline]');
+  await tap('[data-consent=continue]');
+  await dialog.waitFor({ state: 'hidden' });
+  assert(!await offer.isVisible());
+  await page.reload();
+  await page.locator('#trialQuick').waitFor();
+  assert(!await offer.isVisible());
+  absent();
+  await expectCounts({ service_opened: 0 });
+  await ctx.close();
+
+  const guest = await fixture(browser);
+  await guest.page.goto(base);
+  await checkFirstNotice(guest.page);
+  await acceptPilot(guest.page);
+  await guest.expectCounts({ service_opened: 1, pilot_notice_decided: 1 });
+  assert(!await guest.page.locator('#guestAnalysis').isVisible());
+  assert(guest.events.every(row => !row.user_id && row.event_properties.visitor_type === 'guest'));
+  await guest.tap('#trialQuick');
+  await guest.tap('#trialReturn');
+  await guest.page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await guest.expectCounts({ trial_started: 1, trial_cancelled: 1, page_exited: 1 });
+  for (let n = 0; n < 100 && !guest.totals.guestCounters.has('event_trial_started'); n++) await delay(30);
+  assert.equal(guest.totals.guestCounters.get('event_trial_started'), 1);
+  assert.equal(guest.totals.counters.size, 0);
+  await guest.ctx.close();
+  console.log('ok   비회원 홈에서 선택 안내 열기, 변경 없이 복귀·거절·참여 확인, 참여 전 상세 요청 없음');
 }
 
 async function verifyGuestReturns(browser) {
@@ -127,13 +186,14 @@ async function verifyGuestReturns(browser) {
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     if (returning) expected.set('guest_returning_browser', returning);
     if ([1, 7, 28].includes(day)) expected.set('guest_retained_d' + day, 1);
-    const pending = () => [guestCounters, counters].some(group => group.get('event_page_exited') !== visits) ||
+    const pending = () => guestCounters.get('event_page_exited') !== visits ||
       (day === 8 && !totals.rejected) || [...expected].some(([key, count]) => guestCounters.get(key) !== count);
     for (let n = 0; n < 100 && pending(); n++) await delay(30);
     assert.equal(guestCounters.get('event_page_open'), visits);
-    assert.equal(counters.get('event_page_exited'), visits);
+    assert.equal(guestCounters.get('event_page_exited'), visits);
+    assert.equal(counters.size, 0);
     assert.equal(guestCounters.get('event_first_open'), 1);
-    assert.deepEqual(guestCounters, new Map([...counters, ...expected]));
+    assert.deepEqual(new Map([...guestCounters].filter(([key]) => key.startsWith('guest_'))), expected);
   }
   assert.equal(totals.rejected, 1);
   assert.deepEqual(events, []);
@@ -157,7 +217,7 @@ async function verify(browser) {
   const all = center.locator('[data-choice=all]');
   const accept = center.locator('[data-consent=accept]'), decline = center.locator('[data-consent=decline]');
   const action = key => center.locator('[data-consent="' + key + '"]').tap();
-  await checkFirstNotice(page);
+  await checkFirstNotice(page, true);
   assert.equal(await center.locator('input:checked').count(), 0);
   assert(await accept.isDisabled() && await decline.isEnabled());
   assert.equal(await center.locator('[data-consent=close]').count(), 0);
@@ -858,6 +918,7 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verifyDirectGuest(browser);
+    await verifyGuestOffer(browser);
     await verifyGuestReturns(browser);
     await verify(browser);
     await verifyLists(browser);

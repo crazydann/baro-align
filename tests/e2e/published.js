@@ -202,6 +202,7 @@ async function reviewGuestConsent(page) {
   await page.reload();
   await page.locator('#trialQuick').waitFor();
   assert.equal(await dialog.count(), 0);
+  assert(!await page.locator('#guestAnalysis').isVisible());
   console.log('ok  비회원은 바로 진입 · 상세 참여 거절 후에도 체험 사용 · 새로고침 후 추가 안내 없음');
 }
 

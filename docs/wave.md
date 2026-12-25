@@ -1,5 +1,11 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v8.39 첫 화면에서 운동까지
+
+> 바로얼라인 934187에서 출시 전후 마감된 한국 날짜 각 7일의 `guest_daily_metric` 중 `traffic_class=production`, `service=baro-align`을 기준으로 집계해 줘. 날짜마다 `metric_key`별로 `SUM(metric_count)`를 구하고 `visit_home` 100회당 `reach_started_after_home`과 `reach_completed_after_home`을 비교해 줘. `event_first_open`, `view_id_trialQuick`, `action_id_trialQuick`, `event_trial_started`는 별도 횟수로 보여 줘. 분모가 없거나 수신을 확인하지 못한 날은 제외하고 이유를 알려 줘. 상세 참여한 비회원의 `pilot_notice_decided` 중 `decision=accepted`와 운동 시작 이후 리플레이는 별도 표본으로 살펴봐. 기본 집계에 참여자의 상세 이벤트를 더하거나 안내 거절률을 추정하지 마.
+
+홈에서 상세 분석을 선택할 수 있게 된 뒤 체험·정규 운동 접근이 불편해지지 않았는지 확인한다. 안내 자체는 공개 버튼 집계에서 제외하므로 전체 노출 대비 참여율을 계산할 수 없다.
+
 ## v8.38 첫 실행 후 정확히 1일·7일·28일에 다시 이용한 비율
 
 > 바로얼라인 프로젝트 934187에서 `service=baro-align`, `traffic_class=production`인 `guest_daily_metric`을 한국 날짜 `day_kst`와 `metric_key`별로 나눠 `SUM(metric_count)`를 구해 줘. 첫 실행일 D의 `guest_new_browser`를 분모로 두고, D+1의 `guest_retained_d1`, D+7의 `guest_retained_d7`, D+28의 `guest_retained_d28`을 각각 분자로 계산해 줘. 분자와 분모, 비율, 첫 실행일을 함께 표로 보여 줘. 기간 전체 비율은 양쪽 날짜가 모두 마감되고 수신도 확인된 날만 모아 분자 합계를 분모 합계로 나눠 줘. 분모가 0인 날, 집계가 비거나 기간이 아직 지나지 않은 날은 이유를 구분해 줘. `guest_returning_browser`는 재방문 추이로 따로 보고 당일 누계나 상세 행동과 합산하지 마.

@@ -1316,6 +1316,10 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 }
 
 /* 운동 시간과 전체 순서를 확인하고 한 동작만 체험할 수 있다. */
+#guestAnalysis{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:44px;color:var(--ink);font-size:14px;font-weight:600}
+#guestAnalysis span{flex:none;border:1px solid var(--sil);border-radius:6px;padding:1px 6px;color:var(--soft);font-size:12px}
+#guestAnalysis::after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+@media (max-width:359px){#guestAnalysis{font-size:13px;gap:5px}}
 .home-plan .today{display:grid;grid-template-columns:1fr auto;align-items:center}
 .home-plan .today>:not(h2,#trialQuick){grid-column:1/-1}
 #trialQuick{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;font-weight:750;font-size:15px}

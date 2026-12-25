@@ -232,6 +232,7 @@
       }
     },
     "app.js": {
+      "id:guestAnalysis": { "count": 1, "exclude": "상세 분석 참여 설정을 여는 조작은 집계에서 제외하고, 참여가 확정된 경우에만 기존 안내 이벤트 전송" },
       "id:trialQuick": { "count": 1, "event": "trial_started" },
       "id:trialStart": { "count": 1, "event": "trial_started", "before": ["id:preview0"] },
       "id:trialPause": { "count": 1, "event": "trial_pause_changed", "before": ["id:trialQuick"] },

@@ -4,11 +4,19 @@ const assert = require('node:assert/strict');
 const isolated = new WeakSet();
 
 // 처음에는 홈이 바로 보이고, 상세 참여 설정은 선택해서 연다.
-async function checkFirstNotice(page) {
+async function checkFirstNotice(page, previouslyDeclined = false) {
   const dialog = page.locator('#consent-center[open]');
   await page.locator('#view .home-shell').waitFor();
   assert.equal(await dialog.count(), 0);
-  await page.evaluate(() => window.ConsentCenter.open());
+  const offer = page.locator('#guestAnalysis');
+  if (previouslyDeclined) {
+    assert(!await offer.isVisible());
+    await page.evaluate(() => window.ConsentCenter.open());
+  } else {
+    assert(await offer.isVisible());
+    assert.match(await offer.innerText(), /선택[\s\S]*가입 없이 행동 분석·화면 녹화 참여 안내/);
+    await offer.click();
+  }
   await dialog.waitFor();
   assert.equal(await page.locator('dialog[open]').count(), 1);
   const intro = await dialog.locator('#cc-intro').innerText();
@@ -19,7 +27,7 @@ async function checkFirstNotice(page) {
   assert.match(transfer, /privacy@amplitude\.com/);
   assert.equal(await page.locator('#baroInvite, #baroInviteSetup, #baroInviteDecline').count(), 0);
   const background = await page.locator('body > :visible:not(#consent-center)').allInnerTexts();
-  assert.doesNotMatch(background.join('\n'), /시범 서비스|시범 참여|참여 안내|가상 광고|이용 통계 공유|사용자 행동을 추적/);
+  assert.doesNotMatch(background.join('\n').replace('가입 없이 행동 분석·화면 녹화 참여 안내', ''), /시범 서비스|시범 참여|참여 안내|가상 광고|이용 통계 공유|사용자 행동을 추적/);
 }
 
 async function acceptPilot(page) {
@@ -67,7 +75,7 @@ async function mockExperiment(context, totals) {
         counts.set(metric, (counts.get(metric) || 0) + Number(n));
       }
     }
-    assert.equal(paths.size, 1, '전체·비회원·재방문은 각각 별도로 전송해야 해요.');
+    assert.equal(paths.size, 1, '회원·비회원·재방문은 각각 별도로 전송해야 해요.');
     if (paths.has('retention') && totals?.rejectRetention) {
       totals.rejected += payload.writes.length;
       return route.fulfill({ headers, status: 403, json: { error: { status: 'PERMISSION_DENIED' } } });
