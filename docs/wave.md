@@ -1,5 +1,11 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v8.40 운동 중단과 결과 화면 종료
+
+> 바로얼라인 934187에서 v8.40 이후의 상세 참여 세션과 일반 비회원 기본 집계를 분리해 줘. 상세 참여 표본의 workout_started와 workout_resumed를 workout_session_id로 묶고 완료, 중단, 부분 저장, 저장 실패를 구분한다. 실제 운동을 마치면 workout에서 workout_result로 전환한다. screen_exited, session_backgrounded, page_exited의 exit_reason은 completed, user_aborted, backgrounded 중 실제 원인이 확인될 때만 붙인다. 결과 화면에서의 이탈과 화면 전환은 완료 이후 행동이다. 도움말 창을 열어도 중단으로 세지 않는다. backgrounded는 복귀가 가능하다. 운동을 끝까지 진행해도 저장에 실패할 수 있으므로 정상 저장 기준은 workout_completed다. 결과 화면은 상세 분석에서만 분리하며 기본 집계 화면 키는 workout을 유지한다. 회차값이 없는 행은 따로 집계하고 개인별 값은 출력하지 마. 24시간, 7일, 28일별로 표본과 누락을 명시해 줘.
+>
+> 비회원은 traffic_class=production으로 제한하고 service, day_kst, metric_key별로 오늘은 guest_live_metric에서 MAX(metric_count), 마감일은 guest_daily_metric에서 SUM(metric_count)를 계산해 줘. 두 수치를 더하거나 행 수를 방문자 수로 쓰지 마. event_page_open 대비 event_client_error_observed와 event_trial_completed 변화를 보여 줘. 리플레이와 사용자 수 차트에서는 두 집계 이벤트 및 자동 점검을 제외해 줘.
+
 ## v8.39 첫 화면에서 운동까지
 
 > 바로얼라인 934187에서 출시 전후 마감된 한국 날짜 각 7일의 `guest_daily_metric` 중 `traffic_class=production`, `service=baro-align`을 기준으로 집계해 줘. 날짜마다 `metric_key`별로 `SUM(metric_count)`를 구하고 `visit_home` 100회당 `reach_started_after_home`과 `reach_completed_after_home`을 비교해 줘. `event_first_open`, `view_id_trialQuick`, `action_id_trialQuick`, `event_trial_started`는 별도 횟수로 보여 줘. 분모가 없거나 수신을 확인하지 못한 날은 제외하고 이유를 알려 줘. 상세 참여한 비회원의 `pilot_notice_decided` 중 `decision=accepted`와 운동 시작 이후 리플레이는 별도 표본으로 살펴봐. 기본 집계에 참여자의 상세 이벤트를 더하거나 안내 거절률을 추정하지 마.

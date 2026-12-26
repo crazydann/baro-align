@@ -202,6 +202,93 @@ async function verifyGuestReturns(browser) {
   console.log('ok   비회원 한국 날짜 기준 D1·D7·D28, 같은 날 중복 제외와 이전 규칙에서 기존 집계 유지');
 }
 
+// Check the HTTP rows of one workout through overlays, suspension, a full
+// reload, and the result panel. No real camera or external traffic is needed.
+async function verifyWorkoutExits(browser) {
+  const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
+  const rows = (name, screen) => events.filter(e => e.event_type === name)
+    .map(e => e.event_properties).filter(p => !screen || p.screen_id === screen);
+  async function waitFor(name, screen, count) {
+    for (let i = 0; i < 100 && rows(name, screen).length < count; i++) await delay(30);
+    const all = rows(name, screen);
+    assert.equal(all.length, count, name + ' ' + screen);
+    return all.at(-1);
+  }
+  async function hideAndResume(screen, id, reason) {
+    const visible = yes => page.evaluate(show => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: !show });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, yes);
+    const prior = rows('page_exited', screen).length;
+    await visible(false);
+    const hidden = await waitFor('session_backgrounded', screen, 1);
+    const exit = await waitFor('page_exited', screen, prior + 1);
+    assert.equal(exit.page_state, 'hidden');
+    for (const event of [hidden, exit]) {
+      assert.equal(event.workout_session_id, id);
+      assert.equal(event.exit_reason, reason);
+    }
+    await visible(true);
+    await waitFor('session_resumed', screen, 1);
+  }
+  try {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await page.goto(base);
+    await acceptPilot(page);
+    await tap('#view [data-min="5"]');
+    await tap('#view [data-start]');
+    const first = (await waitFor('workout_started', 'workout', 1)).workout_session_id;
+    assert.match(first, /^[a-f0-9]{64}$/);
+    await waitFor('screen_viewed', 'workout', 1);
+    await tap('#figBtn');
+    const overlay = await waitFor('screen_exited', 'workout', 1);
+    assert.equal(overlay.exit_reason, undefined, '운동 안내 열기는 중단이 아님');
+    await tap('#sheetBody .close');
+    await waitFor('screen_viewed', 'workout', 2);
+    await hideAndResume('workout', first, 'backgrounded');
+    await tap('#quit');
+    await expectCounts({ workout_exit_selected: 0 });
+    await tap('#quit');
+    const abort = await waitFor('screen_exited', 'workout', 2);
+    assert.equal(abort.exit_reason, 'user_aborted');
+    assert.equal(abort.workout_session_id, first);
+    await expectCounts({ workout_exit_selected: 1, workout_completed: 0 });
+    await tap('#view [data-start]');
+    const second = (await waitFor('workout_started', 'workout', 2)).workout_session_id;
+    assert.match(second, /^[a-f0-9]{64}$/);
+    assert.notEqual(first, second);
+    await waitFor('screen_viewed', 'workout', 3);
+    await tap('#skip');
+    await expectCounts({ workout_navigation_applied: 1 });
+    await page.reload();
+    await tap('[data-continue-workout]');
+    assert.equal((await waitFor('workout_resumed', 'workout', 1)).workout_session_id, second);
+    await waitFor('screen_viewed', 'workout', 4);
+    for (let i = 0; i < 30 && !await page.locator('#pRate').isVisible(); i++) await tap('#next');
+    await tap('#pRate [data-rate="0"]');
+    assert.equal((await waitFor('workout_completed', 'workout', 1)).workout_session_id, second);
+    const finished = await waitFor('screen_exited', 'workout', 3);
+    assert.equal(finished.exit_reason, 'completed');
+    assert.equal(finished.workout_session_id, second);
+    assert.equal((await waitFor('workout_result_viewed', 'workout_result', 1)).workout_session_id, second);
+    await waitFor('screen_viewed', 'workout_result', 1);
+    await hideAndResume('workout_result', second, 'completed');
+    await tap('#play #home');
+    const result = await waitFor('screen_exited', 'workout_result', 1);
+    assert.equal(result.exit_reason, 'completed');
+    assert.equal(result.workout_session_id, second);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    const home = await waitFor('page_exited', 'home', 1);
+    assert.equal(home.workout_session_id, undefined);
+    assert.equal(home.exit_reason, undefined);
+    await expectCounts({ workout_completed: 1, workout_exit_selected: 1, workout_result_viewed: 1 });
+    assert.doesNotMatch(JSON.stringify(events), /workoutKey|workout_key/);
+    assert(!totals.guestCounters.has('screen_workout_result'));
+    console.log('ok   운동 안내·백그라운드·직접 중단·재실행 후 이어하기·결과 이탈 구분');
+  } finally { await ctx.close(); }
+}
+
 async function verify(browser) {
   const { ctx, page, tap, events, expectCounts, expectAction } = await fixture(browser);
 
@@ -920,6 +1007,7 @@ async function verifyFirstHome(browser, scenario) {
     await verifyDirectGuest(browser);
     await verifyGuestOffer(browser);
     await verifyGuestReturns(browser);
+    await verifyWorkoutExits(browser);
     await verify(browser);
     await verifyLists(browser);
     await verifyCheck(browser);

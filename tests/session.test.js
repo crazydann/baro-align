@@ -618,7 +618,11 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
       outcome(false, entry);
       outcome(true, entry);
     }
-    ok(logged.flat().join() === 'workout_save_failed,workout_partial_saved,workout_save_failed,workout_partial_saved,workout_save_failed,complete',
+    ok(JSON.stringify(logged) === JSON.stringify([
+      ['workout_save_failed', { finished: false }], ['workout_partial_saved'],
+      ['workout_save_failed', { finished: false }], ['workout_partial_saved'],
+      ['workout_save_failed', { finished: true }], ['complete']
+    ]),
       '실패·부분 저장·전체 저장 구분. 기기 저장에 성공한 전체 기록만 완료 처리');
     ok(P.left === 23 && P.total === 27 && updates === 1, '휴식이 끝난 뒤에는 10초 연장이 운동 시간을 바꾸지 않는다');
   }

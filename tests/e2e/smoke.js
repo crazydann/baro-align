@@ -255,6 +255,12 @@ async function flowA(browser, base, dir) {
 
     step('한 동작 체험');
     const beforeTrial = JSON.stringify(await stored(page));
+    ok(await page.locator('#trialQuick').evaluate(b => {
+      b.disabled = true;
+      b.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      b.disabled = false;
+      return document.querySelector('#sheet').hidden;
+    }), '비활성화된 체험 버튼의 지연 클릭은 실행하지 않음');
     await page.locator('#trialQuick').click();
     await run(1000);
     await page.locator('#trialPause').click();
@@ -278,6 +284,11 @@ async function flowA(browser, base, dir) {
     await page.locator('#trialStart').click();
     await page.keyboard.press('Escape');
     ok(await page.locator('#trialStart').isVisible() && beforeTrial === JSON.stringify(await stored(page)), '체험 도중 나가면 운동 설명으로 복귀');
+    await page.evaluate(() => {
+      document.querySelector('#sheetBody .lrn').remove();
+      document.querySelector('#trialStart').click();
+    });
+    ok(await page.locator('#trialStart').isVisible(), '설명을 다시 그리는 도중에는 체험을 시작하지 않음');
     await page.locator('#sheetBody .back').click();
     const gear = await page.locator('#view .gear-note').textContent();
     ok(gear && gear === await page.locator('#sheetBody .gear-note').textContent() && !/밴드/.test(gear) && !await page.locator('#sheetBody [data-ex="pallof"]').count(), '홈과 루틴의 준비물이 같고 밴드 운동이 없음');
@@ -285,6 +296,24 @@ async function flowA(browser, base, dir) {
     await page.locator('#sheetBody [data-close]').first().click();
     await page.locator('#sheet').waitFor({ state: 'hidden' });
     ok(await page.locator('#view [data-start]').isVisible(), '루틴 시트를 닫으면 홈으로 돌아옴');
+
+    step('화면 전환 중 클릭');
+    await page.evaluate(() => {
+      // 같은 프레임에 탭 이동과 시간 선택이 겹쳤다. hashchange 콜백은 아직 오지 않았다.
+      location.hash = '#exercises';
+      document.querySelector('#view [data-min="5"]').click();
+    });
+    await page.locator('#view[data-r="exercises"]').waitFor();
+    await page.locator('#tabs [data-r="home"]').click();
+    await page.locator('#view [data-routine]').click();
+    await page.evaluate(() => {
+      document.querySelector('#sheetBody [data-start]').click();
+      document.querySelector('#sheetBody [data-close]').click();
+    });
+    const cancelled = await page.evaluate(() => navigator.locks.request('baro-play',
+      { signal: AbortSignal.timeout(3000) }, () => document.querySelector('#play').hidden));
+    ok(cancelled, '시트를 바로 닫으면 운동을 시작하지 않고 잠금을 해제함');
+    await clean(bad, '탭 전환과 운동 시작 취소', page);
 
     step('운동');
     await selectDevice(page);

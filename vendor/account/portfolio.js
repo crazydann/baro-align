@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.39',
+    version: '8.40',
     views,
     service: 'baro-align', path: '/baro-align/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -15,6 +15,17 @@
     flags: new Set(['pilot-autocapture-stop']),
     marketingEvent: 'pilot_first_login_home_viewed',
     eventOptions: {
+      client_error_observed: { error_group: ['storage_access', 'missing_value', 'type', 'reference', 'network', 'abort', 'syntax', 'other'], error_source: ['script', 'rejection'] },
+      workout_started: { workout_session_id: 'attempt_digest' },
+      workout_resumed: { workout_session_id: 'attempt_digest' },
+      workout_completed: { workout_session_id: 'attempt_digest' },
+      workout_result_viewed: { workout_session_id: 'attempt_digest' },
+      workout_exit_selected: { workout_session_id: 'attempt_digest' },
+      workout_partial_saved: { workout_session_id: 'attempt_digest' },
+      workout_save_failed: { workout_session_id: 'attempt_digest' },
+      screen_viewed: { workout_session_id: 'attempt_digest' },
+      session_resumed: { workout_session_id: 'attempt_digest' },
+      screen_exited: { workout_session_id: 'attempt_digest', exit_reason: ['completed', 'user_aborted', 'backgrounded'] },
       scroll_depth_reached: { depth_pct: [25, 50, 75, 100] },
       performance_measured: { metric_id: ['first_screen'], duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
       replay_snapshot_sent: { duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
@@ -38,8 +49,8 @@
         autocapture_state: ['loading', 'ready', 'off'],
       },
       content_viewed: { section_id: views?.sections || [] },
-      session_backgrounded: { replay_state: replayStates },
-      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded', 'hidden'] },
+      session_backgrounded: { replay_state: replayStates, workout_session_id: 'attempt_digest', exit_reason: ['completed', 'user_aborted', 'backgrounded'] },
+      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded', 'hidden'], workout_session_id: 'attempt_digest', exit_reason: ['completed', 'user_aborted', 'backgrounded'] },
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
     },
     events: new Set(`service_opened replay_started session_started
@@ -79,6 +90,13 @@
       tour:next tour:finish tour:tapin tour:wait tour:resume tour:sfx tour:stage tour:swatch tour:swing tour:test tour:up tour:wear tour:workout`.split(/\s+/)),
     screens: new Set(['home','exercises','stats','settings','account','email_login','email_signup','email_recovery',
       'sheet','tour','workout','round','closet','trial','trial_result']),
+    // Keep the original aggregate keys. Only the detailed stream separates the
+    // result panel from the player, and a sheet always takes precedence.
+    detailedScreens: new Set(['workout_result']),
+    detailedScreen(doc) {
+      const id = product.screen(doc)
+      return id === 'workout' && doc.querySelector('#play > .res') ? 'workout_result' : id
+    },
     safePage: location => !location.hash || ['#home','#settings','#exercises','#stats'].includes(location.hash),
     screen(doc) {
       if (doc.querySelector('#sheet:not([hidden])')) {

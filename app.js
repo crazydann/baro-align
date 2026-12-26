@@ -8,7 +8,7 @@ const OLD_KEY = 'swingcore.v1'; // 옛 키는 읽기만 (한 번 옮기고 나�
 let LOST_KEY = 'baro.lost'; // 읽을 수 없던 저장본의 원본 (덮어쓰기 전에 따로 남겨 둔다)
 // 설정 맨 아래 맺음말에 판 이름과 서비스 워커 묶음 번호(sw.js의 baro-vNN)를 함께 적는다.
 // 둘 다 배포할 때 손으로 올린다. sw가 sw.js의 NN과 다르면 tests/platform.test.js가 실패한다(--fix는 지문만 맞추고 이 줄은 건드리지 않는다)
-const VER = { name: 'v8.39', sw: 67 };
+const VER = { name: 'v8.40', sw: 68 };
 const RATE = [
   { d: -1, name: '쉬움', label: '다음엔 조금 길게' },
   { d: 0, name: '적당', label: '그대로' },
@@ -601,7 +601,7 @@ function mixWithMusic() { try { if (navigator.audioSession) navigator.audioSessi
 mixWithMusic();
 let ac = null;
 // 운동이 끝나면 오디오를 놓아서 다른 앱 음악이 원래 볼륨으로 돌아가게
-function releaseAudio() { try { if (ac) { ac.close(); ac = null; } } catch (e) {} Voice.stop(); }
+function releaseAudio() { const old = ac; ac = null; try { old?.close()?.catch(() => {}); } catch (e) {} Voice.stop(); }
 // 전화·시리·화면 잠금·앱 전환 뒤에는 오디오가 멈춰 있다(iOS는 'interrupted', 그 밖에는 'suspended'). 소리를 내기 전, 운동 화면을 누를 때, 앱으로 돌아올 때 다시 켠다
 function wakeAudio() { try { if (ac && ac.state !== 'running' && ac.state !== 'closed') { const p = ac.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} }
 // 비프음을 꺼도 코치 음성은 독립적으로 재생한다. 누른 자리에서 오디오를 열어 둔다.
@@ -1460,7 +1460,9 @@ function trialBackButton(home) {
 function beginTrial(button) {
   if (P || movementTrial || document.hidden) return;
   const home = button.id === 'trialQuick', sheet = $('#sheetBody');
-  const guide = sheet.querySelector('.lrn'), id = home ? 'hinge' : guide.dataset.ex;
+  const guide = sheet.querySelector('.lrn');
+  if (!home && (!sheet.contains(button) || !guide)) return;
+  const id = home ? 'hinge' : guide.dataset.ex;
   const lv = home ? 'easy' : guide.dataset.lv, ex = SC.exAt(id, lv);
   const seconds = home ? 30 : +button.dataset.seconds;
   const top = sheet.scrollTop, page = button.dataset.page, back = !!sheet.querySelector('.back');
@@ -1724,7 +1726,7 @@ function musclePanel() {
 }
 // 패널 안에서만 갱신한다. 날짜나 부위를 바꿔도 다른 카드의 펼침 상태와 스크롤 위치는 그대로다.
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-recap-week],[data-log-date],[data-trend],[data-period],[data-muscle],[data-body-region]');
+  const el = e.target.closest?.('[data-recap-week],[data-log-date],[data-trend],[data-period],[data-muscle],[data-body-region]');
   if (!el) return;
   const d = el.dataset;
   if (d.recapWeek) {
@@ -2124,8 +2126,9 @@ function startSession(r, draft) {
   if (P.camMode && (!draft || draft.camOn)) camStart();
   wake(true);
   retick();
-  if (draft) void usage.record('workout_resumed');
-  else void usage.record('workout_started');
+  // 임시 기록과 이어진 운동인지만 기기에서 대조한다. 시작 시각은 전송하지 않는다.
+  if (draft) void usage.record('workout_resumed', { workoutKey: P.t0 });
+  else void usage.record('workout_started', { workoutKey: P.t0 });
 }
 // 1초 눈금을 지금부터 다시 센다 (운동을 시작할 때, 그리고 카메라가 시작 자세를 알아본 순간: 그때부터 '삼, 이, 일'이 꼭 1초씩 간다)
 function retick() { clearInterval(timer); timer = setInterval(tick, 1000); tickAt = performance.now(); }
@@ -2529,7 +2532,8 @@ async function recoverDraft(action) {
 }
 function recoveryResolved() { void usage.record('workout_recovery_resolved'); }
 function saveOutcome(saved, entry) {
-  if (!saved) void usage.record('workout_save_failed');
+  // 마지막 동작까지 마친 뒤 저장에 실패한 경우도 직접 중단과 구별한다.
+  if (!saved) void usage.record('workout_save_failed', { finished: !entry.partial && !entry.cut });
   else if (entry.partial || entry.cut) void usage.record('workout_partial_saved');
   else Account.completed();
   return saved;
@@ -3266,8 +3270,10 @@ function saveSchedule() {
   const outcome = save() ? 'succeeded' : 'failed';
   void usage.record('schedule_change_finished', { outcome });
 }
+// 다시 그리면서 사라지거나 다른 창에 가려진 버튼의 뒤늦은 클릭은 실행하지 않는다.
+const activeControl = t => t?.isConnected && !t.matches(':disabled') && !t.closest('[hidden],[inert],[aria-disabled="true"]');
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,a'); if (!t) return;
+  const t = e.target.closest?.('button,a'); if (!activeControl(t)) return;
   const d = t.dataset;
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
   if (t.id === 'guestAnalysis') {
@@ -3295,7 +3301,9 @@ document.addEventListener('click', async e => {
     const before = S.min;
     S.min = +d.min; save(); routineChanged(before, S.min);
     keepFocus(t, route);
-    announce($('#view [data-start]').textContent);
+    // 해시가 바뀌고 hashchange가 오기 전에는 이미 다른 탭을 그렸을 수 있다.
+    const start = $('#view [data-start]');
+    if (start) announce(start.textContent);
     return;
   }
   if (d.lv) { // 난이도 바꾸기: 홈은 다시 그리고, 시트 안에서는 보던 시트(운동 안내 또는 루틴, 보던 위치 그대로)를 다시 그림
@@ -3364,6 +3372,8 @@ document.addEventListener('click', async e => {
   if (d.continueWorkout || d.endWorkout) { await recoverDraft(d); return; }
   if ('start' in d || 'planstart' in d) {
     if (!await takeWorkout()) return;
+    // 잠금을 기다리는 사이 루틴 창을 닫았다면 다른 창이 운동을 시작할 수 있게 돌려준다.
+    if (document.hidden || !activeControl(t)) { dropPlay(); return; }
     if (S.draft) { // 새 루틴이 아직 선택하지 않은 임시 기록을 덮지 않도록 한다
       dropPlay();
       if (SC.canResume(S.draft)) {

@@ -1,5 +1,9 @@
 {
   "defined": {
+    "error_group": ["storage_access", "missing_value", "type", "reference", "network", "abort", "syntax", "other"],
+    "error_source": ["script", "rejection"],
+    "exit_reason": ["completed", "user_aborted", "backgrounded"],
+    "workout_session_id": "attempt_digest",
     "service": "baro-align",
     "schema_version": 1,
     "display_mode": [
@@ -48,7 +52,6 @@
     "end_reason",
     "engaged_ms",
     "entry_point",
-    "error_group",
     "exit_kind",
     "exit_point",
     "experiment_id",
@@ -109,7 +112,7 @@
     "workout_ref"
   ],
   "protocol": {
-    "app_version": "8.39",
+    "app_version": "8.40",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",
