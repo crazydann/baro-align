@@ -1,5 +1,9 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v8.41 비회원 홈에서 바로 운동 시작
+
+> 바로얼라인 934187에서 홈 참여 안내를 제거한 배포 전후 마감된 7일씩을 비교해 줘. 운영 guest_daily_metric의 service=baro-align, traffic_class=production만 사용하고 날짜와 metric_key별 metric_count 합계를 구해 줘. visit_home 대비 event_trial_started와 event_workout_started 횟수, 운동 완료·중단 및 오류를 함께 보여 줘. 하루 누계와 일마감을 합치지 말고, 횟수 비율을 개인 전환율로 설명하지 마. 상세 분석은 가입 후 선택하거나 계정 설정을 직접 연 표본으로 분리해 줘.
+
 ## v8.40 운동 중단과 결과 화면 종료
 
 > 바로얼라인 934187에서 v8.40 이후의 상세 참여 세션과 일반 비회원 기본 집계를 분리해 줘. 상세 참여 표본의 workout_started와 workout_resumed를 workout_session_id로 묶고 완료, 중단, 부분 저장, 저장 실패를 구분한다. 실제 운동을 마치면 workout에서 workout_result로 전환한다. screen_exited, session_backgrounded, page_exited의 exit_reason은 completed, user_aborted, backgrounded 중 실제 원인이 확인될 때만 붙인다. 결과 화면에서의 이탈과 화면 전환은 완료 이후 행동이다. 도움말 창을 열어도 중단으로 세지 않는다. backgrounded는 복귀가 가능하다. 운동을 끝까지 진행해도 저장에 실패할 수 있으므로 정상 저장 기준은 workout_completed다. 결과 화면은 상세 분석에서만 분리하며 기본 집계 화면 키는 workout을 유지한다. 회차값이 없는 행은 따로 집계하고 개인별 값은 출력하지 마. 24시간, 7일, 28일별로 표본과 누락을 명시해 줘.

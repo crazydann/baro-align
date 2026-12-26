@@ -738,6 +738,8 @@ const ProductUsage = (() => {
     // Defer to an existing system dialog or workout. The SDK still has its
     // own, stricter URL and screen checks below.
     function scheduleNotice() {
+      // Some apps offer participation only from sign-up or explicit settings.
+      if (product.autoPrompt === false) return
       if (!cloud || !configured || !env.ConsentCenter || !env.document ||
           env.document.hidden || noticeTimer || permission(account()) === pilot || !choice()?.pending || account() === guest) return
       noticeTimer = env.setTimeout(() => {

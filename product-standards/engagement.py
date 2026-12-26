@@ -191,8 +191,17 @@ def exercise(browser, receiver):
         window.webExperiment?.isStub === true && !webExperiment.isRunning &&
         typeof webExperiment.setConsentStatus === "function" """, SERVICE)
     assert receiver.scripts == ["web"] and not receiver.errors
+    if not GOLF:
+        page.wait_for_timeout(300)
+        ui.check_baro_home(receiver)
+        ui.check_baro_dismissal(receiver)
+        assert receiver.scripts == ["web"] and not receiver.resources
+        assert page.evaluate("webExperiment.isStub && !webExperiment.isRunning && !engagementTest.boots")
+        ui.review()
     ui.check_unselected()
     ui.decline()
+    if not GOLF:
+        ui.check_baro_home(receiver)
     ui.back()
     ui.prepare()
     ui.marketing.tap()
@@ -339,6 +348,9 @@ def exercise(browser, receiver):
     else:
         # Reloading disposes all callbacks. The head tag returns to its denied stub.
         page.wait_for_load_state()
+        if not GOLF:
+            assert not ui.dialog.is_visible()
+            ui.review()
         ui.check_unselected()
         assert page.evaluate("webExperiment.isStub === true && !webExperiment.isRunning")
     assert sorted(receiver.scripts) == ["gs"] + ["web"] * receiver.page_loads and not receiver.errors

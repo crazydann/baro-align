@@ -173,8 +173,8 @@
         "exclude": "앱 입력에서 제외. 안내 확인란 변경은 pilot_notice_choice_changed로 기록. 모든 이용자에게 참여 후에만 전송"
       },
       "handler:click": {
-        "count": 6,
-        "exclude": "참여·거절은 앱 조작에서 제외. 안내에서 누른 대상은 pilot_notice_clicked, 결정은 pilot_notice_decided로 확인. 철회와 다시 보기·닫기 제외"
+        "count": 4,
+        "exclude": "참여·거절은 앱 조작에서 제외. 안내에서 누른 대상은 pilot_notice_clicked, 결정은 pilot_notice_decided로 확인. 철회와 닫기 제외"
       },
       "unkeyed:a": {
         "count": 2,
@@ -183,10 +183,6 @@
       "unkeyed:summary": {
         "count": 1,
         "exclude": "앱 조작에서 제외. 참여 전 상세 안내를 누르면 pilot_notice_clicked에 details만 기록하며 실제로 읽었는지 추정하지 않음"
-      },
-      "handler:cancel": {
-        "count": 1,
-        "exclude": "참여 결정 전 닫기 방지 동작은 전송하지 않음"
       },
       "handler:keydown": {
         "count": 1,
@@ -232,7 +228,6 @@
       }
     },
     "app.js": {
-      "id:guestAnalysis": { "count": 1, "exclude": "상세 분석 참여 설정을 여는 조작은 집계에서 제외하고, 참여가 확정된 경우에만 기존 안내 이벤트 전송" },
       "id:trialQuick": { "count": 1, "event": "trial_started" },
       "id:trialStart": { "count": 1, "event": "trial_started", "before": ["id:preview0"] },
       "id:trialPause": { "count": 1, "event": "trial_pause_changed", "before": ["id:trialQuick"] },

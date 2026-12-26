@@ -179,7 +179,8 @@ async function reviewGuestConsent(page) {
   assert.match(await dialog.innerText(), /30일/);
   assert(await accept.isDisabled() && await decline.isEnabled());
   await page.keyboard.press('Escape');
-  assert(await dialog.isVisible());
+  await dialog.waitFor({ state: 'hidden' });
+  await checkFirstNotice(page);
   await all.tap();
   assert(await terms.isChecked() && await accept.isDisabled());
   assert(!await dialog.locator('[data-consent=age]').isChecked());
@@ -191,11 +192,6 @@ async function reviewGuestConsent(page) {
   await terms.tap();
   assert(await accept.isDisabled());
   await decline.tap();
-  const back = dialog.locator('[data-consent=back]');
-  await back.waitFor();
-  await page.keyboard.press('Escape');
-  assert(await back.isVisible());
-  await dialog.locator('[data-consent=continue]').tap();
   await dialog.waitFor({ state: 'hidden' });
   await page.locator('#trialQuick').tap();
   await page.locator('#trialReturn').tap();

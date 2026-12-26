@@ -1,5 +1,9 @@
 # 바로얼라인 분석 계약
 
+## v8.41 홈 즉시 이용과 회원가입
+
+첫 화면에서 체험과 운동을 바로 시작한다. v8.39의 홈 안내 버튼은 제거했다. 화면 이동, 재접속, 로그인 복원, 동기화, 거절 뒤에는 상세 분석 안내를 자동으로 띄우지 않는다. 새 회원 등록에 성공한 때 한 번만 제안한다. 계정 설정에서 직접 참여·철회할 수 있다. 동의 전의 기본 집계와 참여 후의 상세 계측은 그대로 유지한다. 거절과 닫기를 동의로 처리하지 않는다.
+
 ## v8.40 운동 중단과 결과 화면 종료
 
 상세 참여 표본의 workout_started와 workout_resumed를 workout_session_id로 묶고 완료, 중단, 부분 저장, 저장 실패를 구분한다. 실제 운동을 마치면 workout에서 workout_result로 전환한다. screen_exited, session_backgrounded, page_exited의 exit_reason은 completed, user_aborted, backgrounded 중 실제 원인이 확인될 때만 붙인다. 결과 화면에서의 이탈과 화면 전환은 완료 이후 행동이다. 도움말 창을 열어도 중단으로 세지 않는다. backgrounded는 복귀가 가능하다. 운동을 끝까지 진행해도 저장에 실패할 수 있으므로 정상 저장 기준은 workout_completed다. 결과 화면은 상세 분석에서만 분리하며 기본 집계 화면 키는 workout을 유지한다.

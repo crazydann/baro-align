@@ -109,7 +109,7 @@ async function verifyDirectGuest(browser) {
   console.log('ok   비회원의 첫 실행·노출·반복 클릭 집계, 회원 합계 중복 없음, 재방문 중복과 설정 해제 후 전송 없음');
 }
 
-async function verifyGuestOffer(browser) {
+async function verifyGuestSettings(browser) {
   const { ctx, page, tap, events, expectCounts } = await fixture(browser);
   const requests = [];
   ctx.on('request', req => {
@@ -122,8 +122,10 @@ async function verifyGuestOffer(browser) {
   await page.goto(base);
   const offer = page.locator('#guestAnalysis'), dialog = page.locator('#consent-center[open]');
   const absent = () => assert(!requests.length && !events.length, '참여 전 상세 분석 요청 없음');
-  await offer.waitFor();
-  assert(await offer.evaluate(el => {
+  const trial = page.locator('#trialQuick');
+  await trial.waitFor();
+  assert.equal(await offer.count(), 0);
+  assert(await trial.evaluate(el => {
     const rect = el.getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth &&
       el.scrollWidth <= el.clientWidth && document.querySelector('[data-start]').getBoundingClientRect().bottom <=
@@ -137,9 +139,8 @@ async function verifyGuestOffer(browser) {
   await tap('#trialQuick');
   await tap('#trialReturn');
   absent();
-  await tap('#guestAnalysis');
+  await checkFirstNotice(page);
   await tap('[data-consent=decline]');
-  await tap('[data-consent=continue]');
   await dialog.waitFor({ state: 'hidden' });
   assert(!await offer.isVisible());
   await page.reload();
@@ -164,7 +165,7 @@ async function verifyGuestOffer(browser) {
   assert.equal(guest.totals.guestCounters.get('event_trial_started'), 1);
   assert.equal(guest.totals.counters.size, 0);
   await guest.ctx.close();
-  console.log('ok   비회원 홈에서 선택 안내 열기, 변경 없이 복귀·거절·참여 확인, 참여 전 상세 요청 없음');
+  console.log('ok   비회원 홈 즉시 진입, 직접 설정 열기, 변경 없이 복귀·거절·참여 확인, 참여 전 상세 요청 없음');
 }
 
 async function verifyGuestReturns(browser) {
@@ -304,12 +305,13 @@ async function verify(browser) {
   const all = center.locator('[data-choice=all]');
   const accept = center.locator('[data-consent=accept]'), decline = center.locator('[data-consent=decline]');
   const action = key => center.locator('[data-consent="' + key + '"]').tap();
-  await checkFirstNotice(page, true);
+  await checkFirstNotice(page);
   assert.equal(await center.locator('input:checked').count(), 0);
   assert(await accept.isDisabled() && await decline.isEnabled());
   assert.equal(await center.locator('[data-consent=close]').count(), 0);
   await page.keyboard.press('Escape');
-  assert(await center.isVisible());
+  await center.waitFor({ state: 'hidden' });
+  await checkFirstNotice(page);
   await all.tap();
   assert(!await center.locator('[data-consent=age]').isChecked());
   assert(!await center.locator('[data-consent=overseas]').isChecked());
@@ -325,10 +327,8 @@ async function verify(browser) {
     assert(await all.isChecked() && await accept.isEnabled());
   }
   await action('decline');
-  await center.locator('[data-consent=back]').waitFor();
-  await page.keyboard.press('Escape');
-  assert(await center.isVisible());
-  await action('back');
+  await center.waitFor({ state: 'hidden' });
+  await checkFirstNotice(page);
   assert.equal(await center.locator('input:checked').count(), 0);
   await action('continue');
   await center.waitFor({ state: 'hidden' });
@@ -374,12 +374,12 @@ async function verify(browser) {
   await page.waitForFunction(() => !navigator.onLine);
   await tap('#baroUsage');
   await action('decline');
-  await center.locator('[data-consent=back]').waitFor();
+  await center.waitFor({ state: 'hidden' });
   assert.equal(await receipt(), null);
   const before = events.length;
   await ctx.setOffline(false);
   await page.waitForFunction(() => navigator.onLine);
-  await action('back');
+  await tap('#baroUsage');
   assert.equal(await center.locator('input:checked').count(), 0);
   assert.equal(events.length, before);
   await acceptPilot(page);
@@ -838,6 +838,23 @@ async function verifyFirstHome(browser, scenario) {
   }
 
   const dialog = page.locator('#consent-center[open]');
+  async function reloadMember() {
+    await page.reload();
+    if (new URL(page.url()).hash !== '#settings') await tap('#settingsLink');
+    await page.locator('#accountOpen', { hasText: '바로 회원' }).waitFor();
+    await tap('#accountOpen');
+    await page.locator('#baroCompare').waitFor();
+    assert.equal(await dialog.count(), 0, '로그인 복원 시 상세 분석 안내를 자동으로 열지 않는다');
+    assert.equal(await page.evaluate(() => !!window.guideEvents), false);
+  }
+  async function startWithoutConsent() {
+    await backHome();
+    await tap('#view [data-start]');
+    await page.locator('#play #next').waitFor();
+    assert.equal(await dialog.count(), 0);
+    await expectCounts({ service_opened: 0, workout_started: 0, [firstHome]: 0 });
+    assert(!events.some(e => e.event_properties.visitor_type === 'member'));
+  }
   await page.goto(base);
   if (scenario === 'returning') {
     await page.locator('#trialQuick').waitFor();
@@ -853,24 +870,23 @@ async function verifyFirstHome(browser, scenario) {
         version: '20261216-pilot-v1', time: Date.now(), revision: 4, dirty: false, age: true, overseas: true
       }));
     });
-    await page.reload();
+    await reloadMember();
+    await tap('#baroUsage');
     await dialog.waitFor();
     assert.equal(await dialog.locator('input:checked').count(), 0);
-    assert.equal(await page.evaluate(() => !!window.guideEvents), false);
     await tap('[data-consent=decline]');
-    await dialog.locator('[data-consent=back]').waitFor();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => JSON.parse(sessionStorage.receipt).revision === 5);
     assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.receipt)),
       { golf: 0, baro: 0, link: false, revision: 5 });
-    await page.reload();
-    await dialog.locator('[data-choice=all]').waitFor();
-    assert.equal(await dialog.locator('input:checked').count(), 0);
+    await reloadMember();
+    await startWithoutConsent();
     assert.equal(events.length, 0, '참여 전 안내와 거절은 전송하지 않는다');
-    await expectCounts({ [firstHome]: 0 });
-    console.log('ok   기존 회원도 시범 참여 거절 시 전송 없이 다음 방문에 다시 안내');
+    console.log('ok   기존 로그인 복원 시 자동 안내 없음, 직접 설정에서 거절 후 재방문과 운동 가능');
     await ctx.close();
     return;
   }
-  await acceptPilot(page);
+  if (scenario !== 'declined') await acceptPilot(page);
   await tap('#settingsLink');
   await tap('#accountOpen');
   await login();
@@ -893,6 +909,10 @@ async function verifyFirstHome(browser, scenario) {
   }
   await tap('#baroJoin');
   await page.locator('#baroCompare').waitFor();
+  if (scenario === 'other-device') {
+    assert.equal(await dialog.count(), 0, '다른 기기에서 이미 가입한 경우 안내를 다시 열지 않는다');
+    await tap('#baroUsage');
+  }
   await dialog.waitFor();
   assert.equal(await dialog.locator('input:checked').count(), 0);
   if (scenario === 'declined' || scenario === 'no-marketing') {
@@ -902,16 +922,14 @@ async function verifyFirstHome(browser, scenario) {
       await tap('[data-consent=overseas]');
       await tap('[data-choice=marketing]');
       assert(await dialog.locator('[data-consent=accept]').isDisabled());
-    } else {
-      await tap('[data-consent=decline]');
-      await dialog.locator('[data-consent=back]').waitFor();
     }
-    await page.keyboard.press('Escape');
-    assert(await dialog.isVisible());
+    await tap('[data-consent=decline]');
+    await dialog.waitFor({ state: 'hidden' });
+    await startWithoutConsent();
+    await reloadMember();
     await expectCounts({ service_opened: 0, [firstHome]: 0 });
-    assert(!events.some(e => e.event_properties.visitor_type === 'member'));
     console.log('ok   신규 회원 ' + (scenario === 'declined' ? '참여 거절' : '가상 광고·팝업 반응 테스트 미동의') +
-      ' 시 참여와 회원 이벤트 차단');
+      ' 후 즉시 운동 가능, 재접속 시 로그인 유지와 자동 안내·회원 이벤트 없음');
     await ctx.close();
     return;
   }
@@ -1005,7 +1023,7 @@ async function verifyFirstHome(browser, scenario) {
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
   try {
     await verifyDirectGuest(browser);
-    await verifyGuestOffer(browser);
+    await verifyGuestSettings(browser);
     await verifyGuestReturns(browser);
     await verifyWorkoutExits(browser);
     await verify(browser);

@@ -5,7 +5,6 @@ window.ConsentCenter = (() => {
   const names = { golf: '골퍼 메이커', baro: '바로얼라인' }
   const anchor = (part, title) => `<a href="vendor/amplitude/privacy.html#${part}" target="_blank" rel="noopener noreferrer">${title}</a>`
   const links = () => `<span class="cc-links">${anchor('terms','이용약관')} · ${anchor('privacy','개인정보 처리방침')}</span>`
-  const pending = usage => !!usage?.choice?.()?.pending
   const button = (id, label) => `<button type="button" data-consent="${id}">${label}</button>`
   const check = (key, label, hint = '', link = '') => `<div class="cc-row">
     <label><input type="checkbox" data-choice="${key}"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></label>${link}
@@ -20,13 +19,6 @@ window.ConsentCenter = (() => {
     </label>`
   }
 
-  function decline(usage) {
-    open(usage)
-    const action = modal?.querySelector('[data-consent="decline"]')
-    action?.click()
-    return !!action
-  }
-
   function open(usage = bound) {
     if (modal?.open) return
     const initial = usage?.choice?.()
@@ -37,13 +29,8 @@ window.ConsentCenter = (() => {
     el.className = 'amp-private cc-' + initial.here
     el.setAttribute('aria-labelledby', 'cc-title')
     el.setAttribute('aria-describedby', 'cc-intro')
-    el.oncancel = event => {
-      if (el.hasAttribute('data-first-visit') || pending(usage)) event.preventDefault()
-    }
     el.onkeydown = event => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      if (el.hasAttribute('data-first-visit') || pending(usage)) event.preventDefault()
+      if (event.key === 'Escape') event.stopPropagation()
     }
     const get = id => el.querySelector('[data-consent="' + id + '"]')
     function focusTitle() {
@@ -64,37 +51,12 @@ window.ConsentCenter = (() => {
       </section>`
     }
 
-    // Stay inside the same modal throughout refusal and re-entry. A retry
-    // reads a fresh snapshot, including any changes made in other tabs.
-    function pause(withdrawn, saved) {
-      el.dataset.firstVisit = ''
-      el.setAttribute('closedby', 'none')
-      const title = !saved ? '시범 참여를 중단했어요' : withdrawn ? '시범 참여를 철회했어요' : '시범 서비스에 참여하지 않았어요'
-      el.innerHTML = `<div class="cc-wrap">
-        <strong class="cc-service">${name}</strong>
-        <h2 id="cc-title" tabindex="-1" autofocus>${title}</h2>
-        <p id="cc-intro">${initial.guest ? '상세 분석에 참여하지 않아도 계속 이용할 수 있어요.' : '이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.'}</p>
-        ${withdrawn && saved ? '<p>이 기기에서 이 앱의 새 분석 정보 전송을 중단했어요.</p>' : ''}
-        ${saved ? '' : '<p class="cc-error" role="alert">결정을 저장하지 못했어요. 저장 공간과 계정을 확인하고 다시 시도해 주세요.</p>'}
-        ${deletionRequest()}
-        ${links()}
-      </div>
-      <div class="cc-actions">${button('back','참여 안내 다시 보기')}${initial.guest ? button('continue','비회원으로 계속하기') : ''}</div>`
-      if (initial.guest) get('continue').onclick = () => el.close()
-      get('back').onclick = () => {
-        const latest = usage.choice()
-        if (latest) render(latest)
-        if (latest?.pending) usage.notice?.start(el)
-      }
-      focusTitle()
-    }
-
     function render(view) {
       const { here, guest, pending: fresh } = view
       const peer = here === 'golf' ? 'baro' : 'golf'
       const ready = fresh && Promise.race([view.prepare?.(), new Promise(resolve => setTimeout(resolve, 3500))])
       el.toggleAttribute('data-first-visit', fresh)
-      el.setAttribute('closedby', fresh ? 'none' : 'closerequest')
+      el.setAttribute('closedby', 'closerequest')
       const expiry = guest && view.expiresAt ? new Date(view.expiresAt).toLocaleString('ko-KR', {
         month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit',
       }) + '까지' : '최대 30일'
@@ -104,8 +66,8 @@ window.ConsentCenter = (() => {
           <strong class="cc-service">${name}</strong>
           ${fresh ? '' : '<button type="button" data-consent="close" aria-label="참여 설정 닫기">×</button>'}
         </div>
-        <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
-        <p id="cc-intro">${fresh ? '사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스입니다. 화면 이용과 가상 광고·팝업에 대한 실제 반응을 분석해요. 상세 분석에 참여하려면 아래 항목을 확인해 주세요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 분석용 사용자 ID로 그대로 보내요.</b>'}</p>
+        <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '상세 분석 참여 (선택)' : '시범 서비스 참여 설정'}</h2>
+        <p id="cc-intro">${fresh ? '사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스입니다. 화면 이용과 가상 광고·팝업에 대한 실제 반응을 분석해요. 참여하지 않아도 운동과 바로 투어를 이용할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 분석용 사용자 ID로 그대로 보내요.</b>'}</p>
         ${!fresh ? ''          : '<p class="cc-state" data-consent="deferred">이 안내에서 누른 곳의 종류와 선택한 항목, 참여 여부는 참여할 때만 함께 보내요. 참여하지 않으면 보내지 않아요.</p>'}
         ${receipt}
         ${fresh ? '' : deletionRequest()}
@@ -113,7 +75,7 @@ window.ConsentCenter = (() => {
         ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
         ${usage.experimentNeedsReload?.() ? '<p class="cc-state" data-consent="reload">웹 실험을 다시 적용하려면 새로고침해 주세요.</p>' : ''}
         <fieldset>
-          <legend>시범 참여 필수</legend>
+          <legend>상세 분석에 참여할 때 필요한 동의</legend>
           ${fresh ? `<label class="cc-all"><input type="checkbox" data-choice="all">
             <span>이 앱의 약관과 분석 항목 전체 동의<small>나이와 미국 이전은 따로 확인해 주세요.</small></span></label>` : ''}
           <div class="cc-row">
@@ -153,7 +115,7 @@ window.ConsentCenter = (() => {
       <div class="cc-actions">
         <p class="cc-error" role="alert" hidden></p>
         <div class="cc-pair">${button('decline',fresh ? '참여하지 않기' : '참여 철회')}${fresh ? button('accept','동의하고 참여하기') : ''}</div>
-        ${fresh && guest ? button('continue','설정 변경 없이 돌아가기') : ''}
+        ${fresh ? button('continue','설정 변경 없이 돌아가기') : ''}
         <p data-note>${guest ? '이 브라우저에서 ' + expiry + ' · ' : ''}설정에서 철회 가능</p>
       </div>`
 
@@ -168,8 +130,8 @@ window.ConsentCenter = (() => {
         // keeps it until participation starts or drops it with a refusal.
         if (fresh) usage.notice?.decide('declined')
         const saved = view.save({ golf:view.golf, baro:view.baro, [here]:0, link:false }, false)
-        if (!saved && !pending(usage)) return error()
-        pause(!fresh, saved)
+        if (!saved) return error()
+        el.close()
       }
       if (!fresh) {
         for (const box of el.querySelectorAll('input')) box.checked = box.disabled = true
@@ -231,5 +193,5 @@ window.ConsentCenter = (() => {
     // Review steps stay in memory until the user accepts.
     if (initial.pending) usage.notice?.start(el)
   }
-  return { open, pending, decline, links, bind, totalsSetting }
+  return { open, links, bind, totalsSetting }
 })()

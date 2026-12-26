@@ -544,6 +544,8 @@ class ConsentForm:
 
     def open(self):
         self.launcher.tap()
+        if not GOLF:
+            self.dialog.wait_for()  # The settings button itself must open the form.
         self.check_dialog()
 
     def review(self):
@@ -581,7 +583,40 @@ class ConsentForm:
             assert "같은 번호로 이 화면부터 이어서 기록" in anonymous.inner_text()
         else:
             assert "참여할 때만 함께 보내요" in deferred.inner_text()
-        self.check_blocked()
+        if GOLF:
+            self.check_blocked()
+        else:
+            assert self.dialog.evaluate("el => el.matches(':modal')")
+            assert not self.step("close").is_visible() and self.step("continue").is_enabled()
+
+    def check_baro_home(self, receiver):
+        """No analysis invitation or direct SDK activity on an untouched home."""
+        self.page.locator("#trialQuick").wait_for()
+        assert not self.dialog.count() and not self.page.locator("#guestAnalysis").count()
+        assert not re.search(r"회원가입|회원 가입|참여 안내|행동 분석|화면 녹화", self.page.locator("#view").inner_text())
+        assert not receiver.calls and not receiver.notice_calls and not receiver.frames
+
+    def check_baro_dismissal(self, receiver):
+        # Simulate an explicit settings review without navigating off the test screen.
+        def choices():
+            return self.page.evaluate("""() => Object.entries(localStorage).filter(([key]) =>
+                key === 'portfolio.guest.v5' || key.startsWith('portfolio.choice.v3.') ||
+                key.endsWith('.analytics.v3.declined')).sort()""")
+
+        before = choices()
+        self.review()
+        self.check_unselected()
+        self.all.tap()
+        self.page.keyboard.press("Escape")
+        self.page.locator("#consent-center").wait_for(state="detached")
+        assert choices() == before, "Escape saved an analytics choice"
+        self.check_baro_home(receiver)
+        self.review()
+        self.check_unselected()
+        self.finish("continue")
+        self.page.locator("#consent-center").wait_for(state="detached")
+        assert choices() == before, "Returning to the app saved an analytics choice"
+        self.check_baro_home(receiver)
 
     def check_blocked(self):
         assert not self.step("close").is_visible()
@@ -590,6 +625,9 @@ class ConsentForm:
 
     def decline(self):
         self.step("decline").tap()
+        if not GOLF:
+            self.page.locator("#consent-center").wait_for(state="detached")
+            return
         self.step("back").wait_for()
         assert not self.step("accept").is_visible() and not self.dialog.locator('[role="alert"]:visible').count()
         self.check_deletion_request()
@@ -613,7 +651,12 @@ class ConsentForm:
         assert self.dialog.is_visible()
 
     def back(self):
-        self.step("back").tap()
+        if GOLF:
+            self.step("back").tap()
+        elif self.launcher.is_visible():
+            self.open()
+        else:
+            self.review()
         self.check_unselected()
 
     def check_settings(self):
@@ -664,7 +707,7 @@ def exercise(browser):
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
     # Restore a member who had allowed all previously available purposes.
-    # Returning members must also see the pilot terms without any auto-grant.
+    # Earlier permissions must not automatically grant new purposes.
     page.evaluate("""([uid, peer, project]) => {
         window.__member = uid
         localStorage.setItem('portfolio.joined.v3.' + peer + '.' + uid, project)
@@ -679,6 +722,12 @@ def exercise(browser):
         __client.activate()
     }""", [MEMBER, PEER, PEER_PROJECT])
     ui = ConsentForm(page)
+    if not GOLF:
+        # The synthetic member was restored, not newly signed up.
+        page.wait_for_timeout(300)
+        ui.check_baro_home(receiver)
+        ui.check_baro_dismissal(receiver)
+        ui.review()
     ui.check_unselected()
     assert page.evaluate("__client.choice().pending && __client.choice().paired && !__client.choice().guest")
     assert "이메일" in ui.dialog.inner_text() and "사용자 ID" in ui.dialog.inner_text()
@@ -989,7 +1038,8 @@ def daily_guest_totals(browser):
     assert not page.locator("#consent-center[open]").count()
     assert not page.evaluate("localStorage.getItem('portfolio.guest.v5')")
     offer = ".guest-participation" if GOLF else "#guestAnalysis"
-    page.locator(offer).wait_for()
+    if GOLF:
+        page.locator(offer).wait_for()
     all_counts, guest = receiver.totals["counters"], receiver.totals["guestCounters"]
 
     def finish(visit):
@@ -1001,6 +1051,8 @@ def daily_guest_totals(browser):
         assert guest["event_page_open"] == visit and guest["event_first_open"] == 1
 
     page.wait_for_timeout(400)
+    if not GOLF:
+        ConsentForm(page).check_baro_home(receiver)
     page.tap(trial)
     page.locator("#near-hit" if GOLF else "#trialPause").wait_for()
     page.wait_for_timeout(400)
@@ -1012,6 +1064,8 @@ def daily_guest_totals(browser):
 
     page.reload()
     page.locator(trial).first.wait_for()
+    if not GOLF:
+        ConsentForm(page).check_baro_home(receiver)
     finish(2)
     before = guest.copy()
     page.reload()
@@ -1067,9 +1121,13 @@ def guest_entry(browser, query="", standalone=False):
     page.goto(base + query)
     page.evaluate("document.fonts.ready")
     ui = ConsentForm(page)
-    if continued:
-        page.locator(".guest-participation" if GOLF else "#guestAnalysis").first.tap()
+    if continued and GOLF:
+        page.locator(".guest-participation").first.tap()
         ui.dialog.wait_for()
+    elif not GOLF:
+        if continued:
+            ui.check_baro_home(receiver)
+        ui.review()
     ui.check_unselected()
     assert not receiver.calls and page.url == base + query
     assert not receiver.notices and not receiver.notice_calls
