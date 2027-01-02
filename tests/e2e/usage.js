@@ -30,6 +30,10 @@ async function fixture(browser, memberOnly = false) {
     return route.abort();
   });
   await mockPilot(ctx, events, [], totals);
+  const config = fs.readFileSync(path.join(root, 'vendor/account/config.js'), 'utf8');
+  await ctx.route(base + 'vendor/account/config.js', route => route.fulfill({
+    contentType: 'text/javascript', body: config + '\nwindow.BaroConfig.amplitude.trafficClass = "qa";'
+  }));
   const page = await ctx.newPage();
   page.setDefaultTimeout(9000);
   page.setDefaultNavigationTimeout(30000);
@@ -38,6 +42,7 @@ async function fixture(browser, memberOnly = false) {
   async function expectCounts(expected) {
     for (let n = 0; n < 100 && Object.keys(expected).some(name => count(name) < expected[name]); n++) await delay(30);
     assert.deepEqual(errors, []);
+    assert(events.every(e => e.event_properties.traffic_class === 'qa'), 'local QA tag');
     for (const [name, n] of Object.entries(expected)) assert.equal(count(name), n, name);
   }
   async function expectAction(name, id, expected) {
@@ -205,6 +210,86 @@ async function verifyGuestReturns(browser) {
 
 // Check the HTTP rows of one workout through overlays, suspension, a full
 // reload, and the result panel. No real camera or external traffic is needed.
+async function verifyTrialWorkout(browser) {
+  for (const scenario of ['complete', 'abort', 'quota', 'retry']) {
+    const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
+    const rows = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
+    const minutes = scenario === 'abort' ? 30 : 10;
+    const fails = scenario === 'quota' || scenario === 'retry';
+    const saved = scenario === 'complete' || scenario === 'retry';
+    try {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto(base);
+      await acceptPilot(page);
+      await tap('#view [data-min="5"]');
+      await tap('#trialQuick');
+      await page.evaluate(() => {
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + 31000;
+      });
+      await page.locator('#trialStart10').waitFor();
+      await page.evaluate(() => { delete performance.now; });
+      await expectCounts({ trial_completed: 1, workout_started: 0 });
+      await tap('#trialStart' + minutes);
+      await expectCounts({ workout_started: 1 });
+      const start = rows('workout_started')[0];
+      const id = start.workout_session_id;
+      assert.match(id, /^[a-f0-9]{64}$/);
+      assert.equal(start.entry_point, 'trial_result');
+      assert.equal(start.planned_minutes, minutes);
+      assert.equal(await page.evaluate(k => JSON.parse(localStorage.getItem(k)).min, key), 5);
+      if (fails) {
+        // Fail only a write that contains a completed workout, after the
+        // draft was created. A transient failure permits the reward retry.
+        await page.evaluate(({ key, marker, once }) => {
+          const write = Storage.prototype.setItem;
+          let failed = false;
+          Storage.prototype.setItem = function (k, v) {
+            if (k === key && (!once || !failed) && JSON.parse(v).history?.length) {
+              failed = true;
+              throw new DOMException(marker, 'QuotaExceededError');
+            }
+            return write.apply(this, arguments);
+          };
+        }, { key, marker, once: scenario === 'retry' });
+      }
+      if (scenario === 'abort') {
+        await tap('#quit');
+        await tap('#quit');
+      } else {
+        // Finish a movement with real feedback before advancing to the result.
+        for (let i = 0; i < 35 && !await page.locator('#pRate').isVisible(); i++) await tap('#next');
+        await tap('#pRate [data-rate="0"]');
+        for (let i = 0; i < 15 && await page.locator('#skip').isVisible(); i++) await tap('#skip');
+        await page.locator('#play #home').waitFor();
+      }
+      await expectCounts({ workout_exit_selected: Number(scenario === 'abort'),
+        workout_completed: Number(saved), workout_save_failed: Number(fails) });
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+      const action = 'action_id_trialStart' + minutes;
+      for (let n = 0; n < 100 && (!totals.guestCounters.has(action) ||
+        !totals.guestCounters.has('event_workout_started') || !rows('screen_exited').some(p => p.screen_id === 'workout')); n++) await delay(30);
+      const exit = rows('screen_exited').filter(p => p.screen_id === 'workout');
+      assert.equal(exit.length, 1);
+      assert.equal(exit[0].exit_reason, scenario === 'abort' ? 'user_aborted' : 'completed');
+      assert.equal(totals.guestCounters.get(action), 1);
+      assert.equal(totals.guestCounters.get('event_workout_started'), 1);
+      assert.equal(totals.guestCounters.get('event_workout_completed') || 0, Number(saved));
+      assert.equal(totals.guestCounters.get('event_workout_save_failed') || 0, Number(fails));
+      assert.equal(rows('workout_completed').length, Number(saved));
+      assert.equal(rows('workout_save_failed').length, Number(fails));
+      if (fails) assert.equal(rows('workout_save_failed')[0].error_category, 'quota_exceeded');
+      for (const row of [...exit, ...rows('workout_exit_selected'), ...rows('workout_save_failed'), ...rows('workout_completed')]) {
+        assert.equal(row.workout_session_id, id);
+      }
+      assert(!JSON.stringify(events).includes(marker));
+      assert(!JSON.stringify(events).includes('workoutKey'));
+      assert(events.every(e => e.event_properties.traffic_class === 'qa'));
+      console.log('ok   qa · trial_result', minutes, scenario, 'saved', Number(saved), 'errors', Number(fails));
+    } finally { await ctx.close(); }
+  }
+}
+
 async function verifyWorkoutExits(browser) {
   const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
   const rows = (name, screen) => events.filter(e => e.event_type === name)
@@ -239,7 +324,10 @@ async function verifyWorkoutExits(browser) {
     await acceptPilot(page);
     await tap('#view [data-min="5"]');
     await tap('#view [data-start]');
-    const first = (await waitFor('workout_started', 'workout', 1)).workout_session_id;
+    const start = await waitFor('workout_started', 'workout', 1);
+    assert.equal(start.planned_minutes, 5);
+    assert.equal(start.entry_point, undefined);
+    const first = start.workout_session_id;
     assert.match(first, /^[a-f0-9]{64}$/);
     await waitFor('screen_viewed', 'workout', 1);
     await tap('#figBtn');
@@ -495,7 +583,7 @@ async function verify(browser) {
     assert.equal(event.event_properties.identity_scope, 'guest_app');
     assert.equal(event.event_properties.entry_type, 'unmarked');
     for (const prop of Object.keys(event.event_properties)) {
-      assert(allowed.has(prop) || standard.get(event.event_type)?.has(prop) ||
+      assert(prop === 'traffic_class' || allowed.has(prop) || standard.get(event.event_type)?.has(prop) ||
         (event.event_properties.screen_id === 'pilot_notice' && notice.get(event.event_type)?.has(prop)), event.event_type + ' ' + prop);
     }
   }
@@ -646,7 +734,7 @@ async function verifyCheck(browser) {
     for (const e of events.filter(e => e.event_type.startsWith('camera_check_'))) {
       assert.equal(e.app_version, require('../../analytics/properties.json').protocol.app_version);
       assert.deepEqual(Object.keys(e.event_properties).sort(),
-        ['display_mode', 'entry_type', 'identity_scope', 'schema_version', 'screen_id', 'service', 'visitor_type']);
+        ['display_mode', 'entry_type', 'identity_scope', 'schema_version', 'screen_id', 'service', 'traffic_class', 'visitor_type']);
     }
     console.log('ok   카메라 점검 준비 실패 · 직접 중단 · 정상 종료 · 인식 정보 없음');
   } finally { await ctx.close(); }
@@ -1072,6 +1160,7 @@ async function verifyDeadClick(browser) {
     await verifyDirectGuest(browser);
     await verifyGuestSettings(browser);
     await verifyGuestReturns(browser);
+    await verifyTrialWorkout(browser);
     await verifyWorkoutExits(browser);
     await verify(browser);
     await verifyLists(browser);

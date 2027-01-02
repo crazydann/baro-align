@@ -256,7 +256,7 @@ const ProductUsage = (() => {
     const screen = product.detailedScreen || product.screen
     const screens = product.detailedScreens ? new Set([...product.screens, ...product.detailedScreens]) : product.screens
     const detailProduct = product.detailedScreens ? { ...product, screen, screens } : product
-    const { projectKey, region } = config || {}
+    const { projectKey, region, trafficClass } = config || {}
     const configured = typeof projectKey === 'string' && /^[a-zA-Z0-9_-]+$/.test(projectKey) &&
       !projectKey.startsWith('AIza') && Object.hasOwn(endpoints, region) &&
       env?.location?.origin === 'https://crazydann.github.io' &&
@@ -1286,7 +1286,12 @@ const ProductUsage = (() => {
       let reserved = 0
       try {
         // Serialize once. A transient transport retry keeps every insert_id.
-        const body = JSON.stringify({ api_key: projectKey, events: rows })
+        // Only the isolated QA configuration supplies this constant. Never
+        // take a traffic label from an event, URL, or local storage.
+        const outgoing = trafficClass === 'qa' ? rows.map(row => ({
+          ...row, event_properties: { ...row.event_properties, traffic_class: 'qa' },
+        })) : rows
+        const body = JSON.stringify({ api_key: projectKey, events: outgoing })
         const type = rows.length === 1 && rows[0].event_type
         const leaving = type === 'session_backgrounded' || type === 'page_exited' || type === 'pilot_notice_exited'
         // Unfinished keepalive bodies share 64 KiB with Replay (up to 60 KiB).
