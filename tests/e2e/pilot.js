@@ -61,7 +61,7 @@ async function mockExperiment(context, totals) {
       const [, collection, metric] = match;
       const retention = metric.startsWith('guest_');
       if (retention) assert.equal(collection, 'guestCounters');
-      paths.add(retention ? 'retention' : collection);
+      paths.add(retention ? 'retention' : /^(action|view)_id_trialStart(10|30)$/.test(metric) ? 'trial:' + collection : collection);
       const n = write.updateTransforms[0].increment.integerValue;
       assert(Number.isInteger(+n) && +n >= 1 && +n <= 500);
       assert.deepEqual(write, { update: { name }, updateMask: { fieldPaths: [] },

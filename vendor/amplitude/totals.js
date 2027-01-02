@@ -25,8 +25,11 @@ const ProductTotals = (() => {
     let dayRevision = 0
     // Each observation belongs to one bucket, even if the role changes before
     // flush or retry. Opting in to detailed analytics does not change guest status.
-    const members = stream('counters')
-    const guests = stream('guestCounters')
+    const members = stream('counters', 28)
+    const guests = stream('guestCounters', 28)
+    // A rejected new action must not roll back existing counters on older rules.
+    const memberTrial = stream('counters', 1)
+    const guestTrial = stream('guestCounters', 1)
     // Separate commit so pre-retention rules cannot reject ordinary events.
     const retention = stream('guestCounters', 2)
     const allowed = () => {
@@ -45,6 +48,8 @@ const ProductTotals = (() => {
     const clear = () => {
       members.discard()
       guests.discard()
+      memberTrial.discard()
+      guestTrial.discard()
       retention.discard()
       forgetDays()
       last = 0
@@ -54,7 +59,7 @@ const ProductTotals = (() => {
       active = false
       views?.stop()
     }
-    function stream(collection, limitKiB = 29) {
+    function stream(collection, limitKiB) {
       const pending = new Map()
       let timer, retry = 0, generation = 0, inFlight = 0
       function discard() {
@@ -80,7 +85,7 @@ const ProductTotals = (() => {
         if (!pending.size || win.navigator.onLine === false) return
 
         // The browser limits *all* outstanding keepalive bodies to 64 KiB.
-        // 29 + 29 + 2 KiB, including earlier requests still in flight.
+        // 28 + 28 + 1 + 1 + 2 KiB, including earlier requests still in flight.
         // Approved ASCII keys and paths make string length equal to byte length.
         const batch = []
         const writes = []
@@ -132,6 +137,8 @@ const ProductTotals = (() => {
     function flush() {
       void members.flush()
       void guests.flush()
+      void memberTrial.flush()
+      void guestTrial.flush()
       void retention.flush()
     }
     // Only a newly written first-open marker proves the acquisition day.
@@ -165,7 +172,9 @@ const ProductTotals = (() => {
       update()
     }
     function bump(key) {
-      (guest ? guests : members).bump(key)
+      if (/^(action|view)_id_trialStart(10|30)$/.test(key)) {
+        (guest ? guestTrial : memberTrial).bump(key)
+      } else (guest ? guests : members).bump(key)
     }
     function count(prefix, id, once) {
       const key = normalize(id)
@@ -182,6 +191,8 @@ const ProductTotals = (() => {
       if (day !== dayOf(now)) {
         members.discard()
         guests.discard()
+        memberTrial.discard()
+        guestTrial.discard()
         retention.discard()
         day = dayOf(now)
         last = 0

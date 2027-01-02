@@ -277,7 +277,10 @@ async function flowA(browser, base, dir) {
     await trialPause.click();
     ok(await trialPause.textContent() === '일시정지', '재생 직후 중복 입력도 무시');
     await ctx.clock.fastForward(30000);
-    await page.locator('#sheetBody [data-start]').waitFor();
+    await page.locator('#trialStart10').waitFor();
+    ok(await page.locator('.trial-choices button').evaluateAll(buttons =>
+      buttons.map(b => b.textContent).join('|') === '10분 본 운동 바로 시작|30분 운동 시작|홈으로' &&
+      buttons[0].getBoundingClientRect().bottom <= innerHeight), '체험 결과는 10분 본 운동, 30분 운동, 홈 순서');
     ok(await page.locator('#play').isHidden() && beforeTrial === JSON.stringify(await stored(page)), '체험 완료 시 정규 루틴을 제안하고 기록·일정·보상은 그대로 둠');
     await page.locator('#trialReturn').click();
 

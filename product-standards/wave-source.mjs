@@ -150,7 +150,8 @@ export function waveSource() {
         'event_content_viewed', 'event_page_exited', ...(golf
           ? ['screen_creator', 'view_do_trialShot', 'action_do_trialShot', 'event_shot_played',
             'jobtap_tap_start', 'jobview_tap_start', 'jobarea_play']
-          : ['screen_home', 'view_id_trialQuick', 'action_id_trialQuick', 'event_trial_completed'])],
+          : ['screen_home', 'view_id_trialQuick', 'action_id_trialQuick', 'event_trial_completed',
+            'action_id_trialStart10', 'action_id_trialStart30'])],
       ratios: golf
         ? { shot_per_viewing_interval: ['reach_shot_played', 'reach_screen_viewed'],
           shot_after_practice: ['reach_first_shot_after_practice', 'reach_practice_started'] }

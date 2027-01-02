@@ -45,7 +45,7 @@ const payloads = {
     training_claimed: 'trainingContext(rows[result.index].job)',
   },
   'app.js': {
-    workout_started: '{ workoutKey: P.t0 }', workout_resumed: '{ workoutKey: P.t0 }',
+    workout_started: '{ workoutKey: P.t0, entry_point, planned_minutes: r.min }', workout_resumed: '{ workoutKey: P.t0 }',
     workout_exit_selected: '{ workoutKey: P.t0 }',
     workout_save_failed: '{ workoutKey, finished, error_category }',
     workout_partial_saved: '{ workoutKey }', workout_completed: '{ workoutKey }',
@@ -173,7 +173,7 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {
     ...views, weekly_check_finished: ['outcome'], schedule_change_finished: ['outcome'], reminder_change_finished: ['outcome'],
-    workout_started: ['workout_session_id'],
+    workout_started: ['workout_session_id', 'entry_point', 'planned_minutes'],
     workout_resumed: ['workout_session_id'],
     workout_completed: ['workout_session_id'],
     workout_result_viewed: ['workout_session_id'],
@@ -192,6 +192,7 @@ export function validate({events, properties, components, actual, baseline, chan
     exit_reason: ['completed', 'user_aborted', 'backgrounded'],
     training_id: 'attempt_digest',
     workout_session_id: 'attempt_digest',
+    entry_point: ['trial_result'], planned_minutes: [5, 10, 30, 60],
     error_category: ['quota_exceeded', 'storage_blocked', 'newer_version', 'storage_error'],
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],

@@ -17,7 +17,7 @@
     marketingEvent: 'pilot_first_login_home_viewed',
     eventOptions: {
       client_error_observed: { error_group: ['storage_access', 'missing_value', 'type', 'reference', 'network', 'abort', 'syntax', 'other'], error_source: ['script', 'rejection'] },
-      workout_started: { workout_session_id: 'attempt_digest' },
+      workout_started: { workout_session_id: 'attempt_digest', entry_point: ['trial_result'], planned_minutes: [5, 10, 30, 60] },
       workout_resumed: { workout_session_id: 'attempt_digest' },
       workout_completed: { workout_session_id: 'attempt_digest' },
       workout_result_viewed: { workout_session_id: 'attempt_digest' },
@@ -82,7 +82,7 @@
       id:rateHold id:resetProg id:restMore id:saveCheck id:savedOnly id:settingsLink id:skip id:swCam
       id:swNotify id:swSound id:swVoice id:tipFull id:tipOk id:tourReset id:upNo id:upYes id:voiceBtn id:voxSel
       id:voxTry id:warnOk id:wipe id:wipeAll route:exercises route:home route:stats route:tour section:det
-      id:trialQuick id:trialStart id:trialPause id:trialReturn
+      id:trialQuick id:trialStart id:trialPause id:trialReturn id:trialStart10 id:trialStart30
       id:accountOpen id:exerciseQuery id:planTime id:birthYear section:routine_options section:routine_reason section:library
       section:alignment_help section:feedback section:workout_details
       section:mng section:month section:more section:options section:prefs section:sound tour:aimL tour:aimR

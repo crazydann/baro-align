@@ -1505,6 +1505,17 @@ function beginTrial(button) {
   announce(`${ex.name} · ${seconds}초 체험을 시작해요. ${ex.cues[0]}`);
   void usage.record('trial_started');
 }
+// Keep the time selected on Home and the weekly plan intact.
+function quickTrialPlan() {
+  const short = rec(10), full = rec(30);
+  return `<div class="trial-plan trial-choices">
+    <div class="go2"><button id="trialStart10" class="btn big" data-start aria-describedby="trialGear10">10분 본 운동 바로 시작</button></div>
+    <div id="trialGear10">${gearNote(short)}</div>
+    <button id="trialStart30" class="btn ghost" data-start aria-describedby="trialGear30">30분 운동 시작</button>
+    <div id="trialGear30">${gearNote(full)}</div>
+    ${trialBackButton(true)}
+  </div>`;
+}
 function tickTrial(t) {
   if (t !== movementTrial || t.paused || t.done || document.hidden) return;
   const now = performance.now();
@@ -1514,15 +1525,17 @@ function tickTrial(t) {
     t.done = true;
     clearInterval(t.timer);
     const r = rec();
-    const next = interruptedCard(S.draft) || `<div class="trial-plan">
+    const interrupted = interruptedCard(S.draft);
+    const quick = t.home && !interrupted;
+    const next = interrupted || (quick ? quickTrialPlan() : `<div class="trial-plan">
         <button data-routine>오늘 루틴 전체 순서 <span>약 ${SC.durText(planOf(r).total)} ›</span></button>
         ${gearNote(r)}
-      </div><div class="go2 stick">${startBtn()}</div>`;
+      </div><div class="go2 stick">${startBtn()}</div>`);
     $('#sheetBody').innerHTML = `<section class="motion-trial" role="dialog" aria-modal="true" aria-labelledby="trialName">
-      ${trialBackButton(t.home)}
+      ${quick ? '' : trialBackButton(t.home)}
       <p class="trial-kicker">한 동작 체험 완료</p>
       <h2 id="trialName" tabindex="-1">${S.draft ? '하던 운동을 이어갈까요?' : '오늘의 루틴을 시작할까요?'}</h2>
-      <p class="trial-info">체험은 운동 기록에 포함되지 않아요.</p>
+      <p class="trial-info">체험은 운동 기록에 포함되지 않아요.${quick && S.cam ? ' 카메라 코치가 켜져 있어요.' : ''}</p>
       ${next}</section>`;
     $('#sheetBody').scrollTop = 0;
     $('#trialName').focus({ preventScroll: true });
@@ -2096,6 +2109,7 @@ function dropPlay() { if (lockFree) { lockFree(); lockFree = null; } }
 let audioOff = 0; // 운동이 끝난 뒤 오디오를 놓는 타이머 (바로 다음 운동을 시작하면 취소)
 function startSession(r, draft) {
   if (P) return; // 이미 운동 중 (운동 화면 밑의 '시작'이 키보드로 다시 눌려도 새로 시작하지 않는다)
+  const entry_point = movementTrial?.done ? 'trial_result' : undefined;
   clearTrial();
   const trial = draft && !S.demo && draft.res.some(x => !x.skip && x.d < 2) && !document.hidden && !$('#consent-center[open]') ? resumeTrial?.prepare() : null;
   realStart();
@@ -2138,7 +2152,7 @@ function startSession(r, draft) {
   retick();
   // 임시 기록과 이어진 운동인지만 기기에서 대조한다. 시작 시각은 전송하지 않는다.
   if (draft) void usage.record('workout_resumed', { workoutKey: P.t0 });
-  else void usage.record('workout_started', { workoutKey: P.t0 });
+  else void usage.record('workout_started', { workoutKey: P.t0, entry_point, planned_minutes: r.min });
 }
 // 1초 눈금을 지금부터 다시 센다 (운동을 시작할 때, 그리고 카메라가 시작 자세를 알아본 순간: 그때부터 '삼, 이, 일'이 꼭 1초씩 간다)
 function retick() { clearInterval(timer); timer = setInterval(tick, 1000); tickAt = performance.now(); }
@@ -3405,7 +3419,8 @@ document.addEventListener('click', async e => {
       return;
     }
     if ('planstart' in d) S.min = S.plan.min;
-    const r = rec(); // 미리 본 루틴 그대로. 미리 보기·이어하기에는 캐디 예약을 쓰지 않는다.
+    const minutes = t.id === 'trialStart10' ? 10 : t.id === 'trialStart30' ? 30 : undefined;
+    const r = rec(minutes); // 미리 본 루틴 그대로. 미리 보기·이어하기에는 캐디 예약을 쓰지 않는다.
     if (S.golf && S.golf.caddie && r.steps.some(h => h.id === S.golf.caddie)) { delete S.golf.caddie; save(); }
     startSession(r); return;
   }

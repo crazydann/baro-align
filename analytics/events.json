@@ -61,7 +61,7 @@
     {"name": "trial_completed", "status": "defined", "group": "바로얼라인", "trigger": "체험 시간이 끝나고 오늘 루틴 시작 또는 이어하기 안내 표시", "proposedProperties": [], "guard": "체험당 한 번. 운동 수행 여부를 뜻하지 않으며 workout_completed와 합산 금지"},
     {"name": "trial_cancelled", "status": "defined", "group": "바로얼라인", "trigger": "체험 완료 전 체험 화면에서 나감", "proposedProperties": [], "guard": "완료 뒤 닫기, 일시정지와 앱 전환 제외. 페이지 강제 종료는 추정하지 않음"},
     {"name": "trial_pause_changed", "status": "defined", "group": "바로얼라인", "trigger": "체험 중 일시정지 또는 계속하기 선택이 반영됨", "proposedProperties": [], "guard": "앱 전환에 따른 자동 정지와 정규 운동 일시정지 제외"},
-    {"name": "workout_started", "status": "defined", "group": "바로얼라인", "trigger": "운동 시작 확정", "properties": ["workout_session_id"], "proposedProperties": ["entry_point", "workout_ref"], "guard": "카메라·신체 정보 제외"},
+    {"name": "workout_started", "status": "defined", "group": "바로얼라인", "trigger": "운동 시작 확정", "properties": ["workout_session_id", "entry_point", "planned_minutes"], "proposedProperties": ["workout_ref"], "guard": "카메라·신체 정보 제외"},
     {"name": "workout_completed", "status": "defined", "group": "바로얼라인", "trigger": "전체 운동 기록을 기기에 처음 저장한 순간. 결과 화면의 보상이나 체감 입력 시 재시도 성공도 한 번만 포함", "properties": ["workout_session_id"], "proposedProperties": ["entry_point", "workout_ref"], "guard": "운동 수행 품질을 뜻하지 않음. 세부 운동기록·자세·자동 복구 제외"},
     {"name": "workout_exit_selected", "status": "defined", "group": "바로얼라인", "trigger": "운동 도중 직접 종료 선택", "properties": ["workout_session_id"], "proposedProperties": ["exit_point", "workout_ref"], "guard": "브라우저 종료는 별도 퍼널 추정"},
     {"name": "backup_finished", "status": "defined", "group": "바로얼라인", "trigger": "백업 공유·다운로드 요청 또는 복원 저장에 성공함", "proposedProperties": ["operation", "outcome"], "guard": "파일·운동 기록·계정 정보 제외"},

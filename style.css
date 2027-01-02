@@ -1336,7 +1336,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .sheet .trial-stage{padding:10px 10px 8px}
 .trial-stage canvas.pose.live{width:min(100%,calc(34vh*var(--ar,1.54)))}
 .trial-stage svg.pose.live{max-height:34vh}
-.trial-clock,.trial-plan button{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.trial-clock,.trial-plan:not(.trial-choices) button{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .trial-clock b{font-size:30px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;margin-right:3px}
 .trial-clock span{white-space:nowrap;font-size:14px}
 #trialProgress{display:block;width:100%;height:8px;margin:10px 0 0;appearance:none;border:0;border-radius:8px;overflow:hidden;background:var(--sil)}
@@ -1344,8 +1344,14 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 #trialProgress::-webkit-progress-value{background:var(--blue);border-radius:8px}
 #trialProgress::-moz-progress-bar{background:var(--blue);border-radius:8px}
 .trial-plan{border-radius:18px;background:var(--surface);padding:8px 16px 16px;margin-top:20px}
-.trial-plan button{width:100%;min-height:44px;padding:4px 0;font-weight:750;text-align:left}
+.trial-plan:not(.trial-choices) button{width:100%;min-height:44px;padding:4px 0;font-weight:750;text-align:left}
 .trial-plan button span{font-size:14px;color:var(--blue)}
+.sheet .trial-choices{margin-top:16px;padding:0;text-align:center;background:none}
+.trial-choices .go2{margin:0}
+.trial-choices .btn{width:100%}
+.trial-choices .ghost{margin-top:16px;min-height:48px}
+.sheet .trial-choices .close{float:none;width:100%;margin-top:12px;font-weight:700}
+.trial-choices .gear-note{overflow-wrap:anywhere}
 @media (max-width:369px){
   .sheet .go2 .btn.big[data-start],.rec .go2 .btn.big[data-start]{padding-inline:5px;font-size:15px}
   .trial-clock strong{font-size:15px}

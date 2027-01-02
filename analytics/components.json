@@ -228,6 +228,8 @@
       }
     },
     "app.js": {
+      "id:trialStart10": { "count": 1, "event": "workout_started", "stage": "analytics/stages/trial-result.js" },
+      "id:trialStart30": { "count": 1, "event": "workout_started", "stage": "analytics/stages/trial-result.js" },
       "id:trialQuick": { "count": 1, "event": "trial_started" },
       "id:trialStart": { "count": 1, "event": "trial_started", "before": ["id:preview0"] },
       "id:trialPause": { "count": 1, "event": "trial_pause_changed", "before": ["id:trialQuick"] },
