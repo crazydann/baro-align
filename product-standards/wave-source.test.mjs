@@ -139,8 +139,12 @@ test('Wave uses guest-only daily sums separately from human counts and browser f
   assert.equal(report.event, 'guest_daily_metric')
   assert.equal(report.measure, 'SUM(metric_count)')
   assert.deepEqual(report.production_filter, { traffic_class: 'production', service: source.service })
-  assert.deepEqual(report.fields.slice().sort(), ['day_kst', 'metric_count', 'metric_group', 'metric_key',
-    'metric_name', 'service', 'traffic_class'])
+  assert.deepEqual(report.fields.slice().sort(), ['day_kst', 'keys_sent',
+    'metric_count', 'metric_group', 'metric_key', 'metric_name', 'service', 'traffic_class'])
+  assert.equal(report.heartbeat.metric_key, 'guest_heartbeat')
+  assert.equal(report.heartbeat.metric_count, 1)
+  assert.equal(report.heartbeat.exclude_from_behavior, true)
+  assert.deepEqual(source.server_live.heartbeat, report.heartbeat)
   assert.deepEqual(report.dimensions, ['service', 'day_kst', 'metric_key'])
   assert.ok(!source.events.some(row => row.name === report.event))
   for (const group of ['jobtap', 'jobview', 'jobarea']) {
@@ -176,12 +180,6 @@ test('Wave takes a daily maximum for live guest counts and never mixes them into
   assert.equal(live.event, 'guest_live_metric')
   assert.equal(live.measure, 'MAX(metric_count)')
   assert.equal(live.service, source.service)
-  assert.deepEqual(live.heartbeat, daily.heartbeat)
-  if (source.service === 'baro-align') {
-    assert.equal(live.heartbeat.metric_key, 'guest_heartbeat')
-    assert.deepEqual(live.heartbeat.fields, ['keys_sent'])
-    assert.equal(live.heartbeat.metric_count, 1)
-  } else assert.equal(live.heartbeat, undefined)
   assert.deepEqual(live.production_filter, daily.production_filter)
   assert.deepEqual(live.dimensions, daily.dimensions)
   assert.deepEqual(live.fields, [...daily.fields, 'as_of_kst'])

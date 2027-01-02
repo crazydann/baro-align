@@ -24,6 +24,7 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
     screen: () => 'home', screens: new Set(['home']),
     events: new Set(['ui_clicked', 'control_viewed', 'content_viewed', 'screen_viewed', 'session_started',
       'service_opened', 'session_backgrounded', 'page_exited', 'trial_completed', 'workout_started', 'workout_completed']),
+    separateCounterIds: new Set(),
     actions: new Set(['id:trialQuick']),
     views: {
       sections: ['today'],
@@ -407,3 +408,39 @@ for (const member of [false, true]) test('club controls and areas use only their
   assert.equal(sum.event_control_viewed, undefined)
   for (const request of r.requests) assert.equal(request.init.body.includes('secret'), false)
 })
+
+for (const member of [false, true]) {
+  test('unpublished action rules cannot reject first open, impressions, clicks or exit, member=' + member, async () => {
+    const accepted = [], rejected = []
+    const next = new Set(['action_id_trialQuick', 'view_id_trialQuick', 'jobtap_tap_retry_save', 'jobview_tap_retry_save'])
+    const r = await browser({ member, report(scope, keys) {
+      assert.equal(scope, member ? 'counters' : 'guestCounters')
+      if (keys.some(k => next.has(k))) {
+        rejected.push(...keys)
+        return 403
+      }
+      accepted.push(...keys)
+      return 200
+    } })
+    r.product.separateCounterIds.add('id:trialQuick')
+    r.product.separateCounterIds.add('tap_retry_save')
+    r.product.eventOptions = {}
+    for (const name of ['club_job_action', 'club_job_control_viewed']) {
+      r.product.events.add(name)
+      r.product.eventOptions[name] = { job_control: ['tap_retry_save'] }
+      r.note(name, { job_control: 'tap_retry_save' })
+    }
+    r.show()
+    r.note('ui_clicked', { action_id: 'id:trialQuick' })
+    r.hide()
+    await settle()
+    r.flush()
+    await settle()
+    assert.deepEqual(rejected.sort(), [...next].sort())
+    for (const key of ['event_first_open', 'event_control_viewed', 'event_ui_clicked', 'event_page_exited',
+      'event_club_job_action', 'event_club_job_control_viewed']) {
+      assert.equal(accepted.filter(k => k === key).length, 1, key)
+    }
+    assert.equal(accepted.includes('guest_new_browser'), !member)
+  })
+}

@@ -387,7 +387,7 @@ async function restorePage(b, backend) {
       OnlineSync: { configured: () => true, memberKey: () => 'rooms', useAccount() {}, migrateSeats() {} },
       CloudSeason: { recover: () => false }, FriendlyView: { useAccount() {} }, SocialView: { start() {} },
       GolferDirectory: { paintOffer() {}, activate() {} }, staleSeason: () => false,
-      guestSeason: 'season', saveKey: 'season', creating: false, state: {}, sessionStorage: env.sessionStorage,
+      guestSeason: 'season', temporarySeason: false, saveKey: 'season', creating: false, state: {}, sessionStorage: env.sessionStorage,
     })
     usage.bindConsentCloud(() => backend)
     await view.prepare(() => view.listen())

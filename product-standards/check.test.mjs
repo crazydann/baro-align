@@ -182,3 +182,16 @@ test('design or logic changes need a filled review, docs alone do not', () => {
   f.changes = ['docs/guide.md']
   assert.deepEqual(validate(f), [])
 })
+
+test('each app keeps its own reviewed cloud save failure fields', () => {
+  const plain = "usage.record('cloud_save_failed')"
+  const reason = "usage.record('cloud_save_failed', { failure_reason: saveFailureReason(error) })"
+  for (const [file, allowed, rejected] of [
+    ['vendor/account/account.js', plain, reason],
+    ['assets/member-view.js', reason, plain],
+  ]) {
+    assert.deepEqual(inventory({ [file]: allowed }).problems, [])
+    assert.ok(inventory({ [file]: rejected }).problems.length)
+    assert.ok(inventory({ [file]: "usage.record('cloud_save_failed', { error })" }).problems.length)
+  }
+})

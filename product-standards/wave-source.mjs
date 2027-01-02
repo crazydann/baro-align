@@ -91,9 +91,11 @@ export function waveSource() {
   }
   const guestReport = {
     service: registry.service,
-    fields: ['service', 'day_kst', 'metric_key', 'metric_group', 'metric_name', 'metric_count', 'traffic_class'],
-    ...(golf ? {} : { heartbeat: { metric_key: 'guest_heartbeat', metric_count: 1, fields: ['keys_sent'],
-      interpretation: '전송 상태 전용 행이다. keys_sent는 상태 행을 뺀 전송 키 수다. 행동·방문·재방문 계산에서 guest_heartbeat를 제외한다.' } }),
+    fields: ['service', 'day_kst', 'metric_key', 'metric_group', 'metric_name', 'metric_count', 'traffic_class', 'keys_sent'],
+    heartbeat: {
+      metric_key: 'guest_heartbeat', metric_count: 1, exclude_from_behavior: true,
+      interpretation: '상태 행에만 keys_sent가 있다. 같은 서비스·한국 날짜·이벤트·traffic_class에서 상태 행의 MAX(keys_sent)가 0이면 해당 시점까지 전송한 지표가 없다. 미수신은 확인 불가다. 조작·방문자·재방문 분석에서 상태 행을 제외한다.',
+    },
     production_filter: { traffic_class: 'production', service: registry.service },
     dimensions: ['service', 'day_kst', 'metric_key'],
   }

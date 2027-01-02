@@ -8,6 +8,8 @@
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
     version: '8.42',
+    // New choices must never roll back existing counters on older rules.
+    separateCounterIds: new Set(['id:trialStart10', 'id:trialStart30']),
     autoPrompt: false,
     views,
     service: 'baro-align', path: '/baro-align/',

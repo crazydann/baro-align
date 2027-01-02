@@ -333,8 +333,11 @@ def exercise_clicks(browser, guest):
             assert set(p) - COMMON - {"action_id"} == {"click_target", "click_method", "autocapture_state"}
             assert "action_id" not in p or p["action_id"]
             actual.append((p["screen_id"], p["click_target"], p["click_method"], p["autocapture_state"], p.get("action_id")))
+        if GOLF:
+            expected.insert(0, ("pilot_notice", "button", "touch", "off", "ui:consentAccept"))
         assert actual == expected, (actual, expected)
-        assert sorted(p["action_id"] for p in props("control_activated")) == sorted(a for *_, a in expected if a)
+        activations = props("control_activated", include_notice=True)
+        assert sorted(p["action_id"] for p in activations) == sorted(a for *_, a in expected if a)
         if not guest:
             assert not props("[Amplitude] Element Clicked")
         assert not receiver.errors, receiver.errors
@@ -426,7 +429,11 @@ def exercise_capture(page, receiver, key, binding):
         page.wait_for_timeout(50)
     page.evaluate(frames)
     taps = receiver.properties("control_activated")
-    assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
+    expected_action = binding.get("action_id", key)
+    assert [(p["action_id"], p["screen_id"]) for p in taps] == [(expected_action, binding["screen"])], (key, taps)
+    if "action_id" in binding:
+        clicks = receiver.properties("ui_clicked")
+        assert [(p.get("action_id"), p["screen_id"]) for p in clicks] == [(expected_action, binding["screen"])], clicks
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
     if key in ("do:golfListMe", "do:golfNotNow"):
         assert not receiver.properties("golfer_profile_hidden")
@@ -745,20 +752,31 @@ def exercise_club_jobs(page, receiver, bindings):
     tap("do:skin")
     tap("id:accept")
     assert not props("club_job_load_failed") and not props("club_job_save_failed")
-    # A local rollback must never generate a successful upgrade.
+    # A local rollback must leave the selection intact without changing the wallet.
+    tap("do:preview", item=2)
+    wallet = page.evaluate("() => [state.money, state.clubJobs.gear[1].lv]")
     tap("do:purchase")
     page.evaluate("""() => {
       const set = Storage.prototype.setItem
       Storage.prototype.setItem = function(key, value) {
         if (key === saveKey) {
           Storage.prototype.setItem = set
-          throw Error('private-club-error')
+          throw new DOMException('private-club-error', 'QuotaExceededError')
         }
         return set.call(this, key, value)
       }
     }""")
     tap("id:accept")
     until(page, lambda: props("club_job_save_failed"), "Missing rollback")
+    assert not any(p["equipment_change"] == "gear_upgraded" for p in props("club_equipment_changed"))
+    assert frame.locator('[data-do=preview][data-i="2"][aria-pressed=true]').is_visible()
+    assert page.evaluate("() => [state.money, state.clubJobs.gear[1].lv]") == wallet
+    until(page, lambda: any(p["job_control"] == "tap_retry_save" for p in props("club_job_control_viewed")),
+          "Missing shop retry impression")
+    tap("do:retry_save")
+    assert page.evaluate("() => [state.money, state.clubJobs.gear[1].lv]") == [wallet[0] - 10, wallet[1] + 1]
+    assert not frame.locator("#shop-error").is_visible()
+    tap("do:back")
     tap("do:log")
     tap("do:exit")
     until(page, lambda: any(p["screen_id"] == "club_jobs" for p in props("screen_exited")), "Missing exit")
@@ -769,9 +787,12 @@ def exercise_club_jobs(page, receiver, bindings):
     assert [p["job_kind"] for p in props("club_job_feedback")] == ["drive", "drive", "putt", "putt", "hole"]
     assert [p["caddie_change"] for p in props("club_caddie_changed")] == ["earned", "used", "earned"]
     assert [p["equipment_change"] for p in props("club_equipment_changed")] == [
-        "club_upgraded", "gear_bought", "gear_unequipped", "skin_bought"]
+        "club_upgraded", "gear_bought", "gear_unequipped", "skin_bought", "gear_upgraded"]
     assert [p["action_id"] for p in props("control_activated")] == ["do:clubJobs"]
     assert len(props("club_job_save_failed")) == len(props("season_save_failed")) == 1
+    errors = [(p["screen_id"], p["error_category"]) for p in props("client_error_observed")]
+    print("QA (isolated) shop save", errors)
+    assert errors == [("club_jobs", "storage")]
     assert "private-club-error" not in json.dumps(receiver.events)
     # A shell without a working game must not report a rendered activity.
     page.route("**/assets/jobs/index.html", lambda route: route.fulfill(content_type="text/html", body=""))

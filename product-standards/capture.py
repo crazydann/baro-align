@@ -40,6 +40,9 @@ COMMON = {"service", "schema_version", "display_mode", "screen_id", "entry_type"
 LIBRARY = re.compile(r"amplitude-ts/\d{1,4}\.\d{1,4}\.\d{1,4}")
 BATCHED = {"control_viewed", "content_viewed", "club_job_control_viewed", "[Amplitude] Viewport Content Updated"}
 FLAG_HOSTS = {"api.lab.amplitude.com", "flag.lab.amplitude.com"}
+# Only a confirmed golf opt-in can carry these two fixed actions. Validate
+# them separately from the normal screen's controls and from anonymous rows.
+HELD_ACTIONS = {"control_activated", "ui_clicked"} if GOLF else set()
 NOTICE_SEEN = {"pilot_notice_viewed", "[Amplitude] Page Viewed"}
 # A home screen launch, as installed apps and iOS report it.
 STANDALONE = """
@@ -332,7 +335,7 @@ class Receiver:
                 (sorted(payload), [e["event_type"] for e in payload.get("events", [])])
             if len(payload["events"]) > 1:
                 # Batched exposures, or the notice steps a joining member or declined browser held.
-                held = all(e["event_type"] in NOTICE and e["event_properties"].get("screen_id") == "pilot_notice"
+                held = all(e["event_type"] in (NOTICE.keys() | HELD_ACTIONS) and e["event_properties"].get("screen_id") == "pilot_notice"
                            and e["event_properties"].get("identity_scope") != "anonymous" for e in payload["events"])
                 # Or a previous page's failed rows, resent when the next page's session starts.
                 resent = not anonymous and all(
@@ -479,15 +482,22 @@ class Receiver:
     def check_held(self, event):
         """A member's or declined browser's notice step, sent once it joined, under its session."""
         name, props = event["event_type"], event["event_properties"]
-        assert name in NOTICE, name
+        assert name in NOTICE or name in HELD_ACTIONS, name
         assert props["service"] == SERVICE and props["schema_version"] == 1
         assert props["visitor_type"] == ("guest" if self.guest else "member")
         rest = {k: v for k, v in props.items() if k not in COMMON}
-        assert set(rest) == NOTICE[name], (name, rest)
-        if name == "[Amplitude] Page Viewed":
-            assert rest["[Amplitude] Page URL"] == ORIGIN + SCOPE + "pilot_notice"
+        if name in HELD_ACTIONS:
+            expected = {"action_id": "ui:consentAccept", "autocapture_state": "off"}
+            if name == "ui_clicked":
+                assert rest["click_method"] in {"touch", "mouse", "keyboard", "pen", "other", "auxiliary"}
+                expected.update(click_method=rest["click_method"], click_target="button")
+            assert rest == expected, rest
         else:
-            assert all(value in NOTICE_VALUES[key] for key, value in rest.items()), rest
+            assert set(rest) == NOTICE[name], (name, rest)
+            if name == "[Amplitude] Page Viewed":
+                assert rest["[Amplitude] Page URL"] == ORIGIN + SCOPE + "pilot_notice"
+            else:
+                assert all(value in NOTICE_VALUES[key] for key, value in rest.items()), rest
         assert REPLAY_ID not in props, "No replay exists for a held notice"
         assert not any(e["device_id"] == event["device_id"] and e["event_type"] == "service_opened" and
                        e["event_id"] < event["event_id"] for e in self.events), "Notice step after the launch"
@@ -496,8 +506,11 @@ class Receiver:
     def notice_types(self):
         return {e["event_type"] for e in self.notices}
 
-    def properties(self, event_type):
-        return [e["event_properties"] for e in self.events if e["event_type"] == event_type]
+    def properties(self, event_type, *, include_notice=False):
+        # Ordinary game controls and a successful consent action have separate
+        # contexts. check_held validates every notice row before it is accepted.
+        return [e["event_properties"] for e in self.events if e["event_type"] == event_type and
+                (include_notice or event_type not in HELD_ACTIONS or e["event_properties"]["screen_id"] != "pilot_notice")]
 
 
 def until(page, condition, reason):
@@ -894,6 +907,115 @@ def competition_replay(page, receiver):
     print(SERVICE, "verified personal stats, rivals, discovery, ghost and arena masking with readable controls")
 
 
+def golf_route_actions(browser):
+    """An actual opt-in, pending branches, training, a putt and a store tap. Local sinks only."""
+    for branch in ("accept", "continue", "decline"):
+        with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                 has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+            receiver = Receiver(guest=True)
+            context.route("**/*", receiver.intercept)
+            context.route_web_socket("**/*", lambda socket: socket.close())
+            page = context.new_page()
+            page.set_default_timeout(15000)
+            page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+            page.add_init_script("""
+                window.now = Date.now()
+                Date.now = () => window.now
+                window.ProductReplay = {start:async()=>false, stop(){}}
+            """)
+            page.goto(ORIGIN + SCOPE)
+            page.tap(".guest-participation")
+            form = ConsentForm(page)
+            form.dialog.wait_for()
+            counts = receiver.totals["guestCounters"]
+            if branch != "accept":
+                form.step(branch).tap()
+                page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+                key = "action_ui_consent" + branch.capitalize()
+                until(page, lambda: counts[key], "Missing anonymous branch counter")
+                assert counts[key] == 1 and counts["event_ui_clicked"] == 1
+                assert not receiver.events and not receiver.frames and not receiver.errors, receiver.errors
+                print("QA (isolated)", branch, "detail=0", {k:v for k,v in counts.items() if "consent" in k})
+                continue
+            form.save()
+            dismiss_signup_guide(page)
+            page.tap("[data-do=begin]")
+            page.evaluate("""() => {
+                actions.training()
+                actions.trainStart(0, Training.day(now))
+                window.now += 61000
+                actions.close()
+                render()
+            }""")
+            page.tap(".club-main[data-do=training]")
+            page.tap("#popup .dialog-head [data-do=close]")
+            page.tap("#nav [data-do=putt]")
+            page.tap("#putt-hit")
+            page.evaluate("actions.close()")
+            page.tap("#nav [data-do=shop]")
+            page.tap("#popup .option[data-do=clubStore]")
+            page.locator("#club-jobs").wait_for()
+            ids = ["ui:consentAccept", "do:trainingReadyCard", "do:puttNav", "id:puttPractice", "do:proShopStore"]
+            until(page, lambda: any(p.get("action_id") == ids[-1] for p in receiver.properties("control_activated")),
+                  "Missing store activation")
+            page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+            until(page, lambda: counts["action_do_proShopStore"], "Missing store tap counter")
+            for name in ("ui_clicked", "control_activated"):
+                rows = [(p.get("action_id"), p["screen_id"]) for p in receiver.properties(name, include_notice=True)]
+                print("QA (isolated)", name, rows)
+                assert [k for k, _ in rows if k in ids] == ids, rows
+            print("QA (isolated)", {k:v for k,v in counts.items() if k.startswith("action_")})
+            assert all(counts["action_" + key.replace(":", "_")] == 1 for key in ids)
+            assert counts["event_ui_clicked"] == sum(v for k,v in counts.items() if k.startswith("action_"))
+            assert not receiver.errors, receiver.errors
+
+
+def check_temporary_notice(page):
+    notice = page.locator("#save-status")
+    assert "임시 플레이" in notice.text_content()
+    assert notice.evaluate("""element => {
+        const rect = element.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight && rect.width > 0 &&
+            element.scrollWidth <= element.clientWidth &&
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === element
+    }""")
+
+
+def golf_error_payloads(browser):
+    """Dispatch browser errors to the isolated HTTP receiver only."""
+    with browser.new_context(service_workers="block", viewport={"width": 360, "height": 740},
+                             has_touch=True, is_mobile=True) as context:
+        receiver = Receiver(guest=True, capture_guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.goto(ORIGIN + SCOPE)
+        form = ConsentForm(page)
+        form.check_unselected()
+        form.save()
+        dismiss_signup_guide(page)
+        page.evaluate("""() => {
+            const reason = new TypeError('Failed to fetch NEVER_SEND_ERROR_BODY')
+            window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {promise:Promise.resolve(), reason}))
+            for (const error of [new TypeError('null NEVER_SEND_ERROR_BODY'), new Error('NEVER_SEND_ERROR_BODY')])
+              window.dispatchEvent(new ErrorEvent('error', {error}))
+            const write = Storage.prototype.setItem
+            Storage.prototype.setItem = function(key, value) {
+              if (key === saveKey) throw new DOMException('NEVER_SEND_ERROR_BODY','QuotaExceededError')
+              return write.call(this, key, value)
+            }
+        }""")
+        page.tap("[data-do=begin]")
+        rows = lambda: receiver.properties("client_error_observed")
+        until(page, lambda: len(rows()) >= 4, "Missing client errors")
+        fields = [(p["error_source"], p["error_category"], p["screen_id"]) for p in rows()]
+        assert sorted(fields) == sorted([("rejection","network","creator"), ("script","render","creator"),
+                                         ("script","unknown","creator"), ("save","storage","creator")]), fields
+        assert "NEVER_SEND_ERROR_BODY" not in json.dumps(receiver.events)
+        check_temporary_notice(page)
+        print("QA (isolated) client_error_observed", fields)
+
+
 def golf_participation_recovery(browser):
     """Exercise the production entry point with real consent UI and only local routes."""
     saved = None
@@ -918,7 +1040,18 @@ def golf_participation_recovery(browser):
             page.route("**/*.amplitude.com/**", lambda route: route.abort())
         page.goto(ORIGIN + SCOPE)
         ui = ConsentForm(page)
-        if fault != "network":
+        if fault == "storage":
+            page.locator("#creator [data-do=begin]").wait_for()
+            assert not page.locator("#participation-recovery[open]").count()
+            check_temporary_notice(page)
+            page.tap("[data-do=begin]")
+            page.locator("#schedule [data-do=training]").wait_for()
+            check_temporary_notice(page)
+            assert page.evaluate("!!JSON.parse(savedSnapshot).game.player && !usage.deliveryReady() && !usage.replayEnabled()")
+            assert not receiver.calls and not receiver.errors, (fault, receiver.errors)
+            page.reload()
+            assert page.evaluate("!localStorage.getItem(saveKey)")
+        elif fault != "network":
             paused = page.locator("#participation-recovery[open]")
             paused.wait_for()
             page.evaluate("document.documentElement.style.fontSize = '140%'")
@@ -1481,6 +1614,8 @@ def check_notice_clicks(ui, receiver):
     until(page, lambda: len(notice_clicks(steps)) > len(expected) and
           any(e["event_type"] == "pilot_notice_decided" for e in steps), "Missing notice click or decision")
     assert notice_clicks(steps) == expected + ["accept"], notice_clicks(steps)
+    for name in HELD_ACTIONS:
+        assert [e["event_properties"]["action_id"] for e in steps if e["event_type"] == name] == ["ui:consentAccept"]
     assert [e["event_properties"]["missing_count"] for e in steps if e["event_type"] == "pilot_notice_blocked_tap"] == [8]
     ordered = sorted(steps, key=lambda e: e["event_id"])
     assert [e["event_type"] for e in ordered[-2:]] == ["pilot_notice_clicked", "pilot_notice_decided"]
@@ -1864,6 +1999,8 @@ if __name__ == "__main__":
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
             if GOLF:
+                golf_route_actions(chromium)
+                golf_error_payloads(chromium)
                 golf_participation_recovery(chromium)
                 golf_member_welcome(chromium)
             sdk_autocapture(chromium, True)

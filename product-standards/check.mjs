@@ -50,6 +50,7 @@ const payloads = {
     workout_save_failed: '{ workoutKey, finished, error_category }',
     workout_partial_saved: '{ workoutKey }', workout_completed: '{ workoutKey }',
     weekly_check_finished: '{ outcome }', schedule_change_finished: '{ outcome }', reminder_change_finished: '{ outcome }',
+    golfer_created: '{ creation_mode: creationMode }',
     opportunity_selected: 'control',
     setting_changed: '{ setting_id: setting, option_id: option }',
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
@@ -58,10 +59,13 @@ const payloads = {
     audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
   },
   'assets/member-view.js': {
+    cloud_save_failed: '{ failure_reason: saveFailureReason(error) }',
     auth_started: '{ intent }', auth_finished: '{ outcome }',
     password_reset_requested: '{ outcome }', nickname_checked: '{ outcome }',
   },
   'vendor/account/account.js': {
+    // Baro has no reason field on cloud_save_failed. Golf requires one.
+    cloud_save_failed: null,
     auth_started: '{ intent }', auth_finished: '{ outcome }',
     password_reset_requested: '{ outcome }',
   },
@@ -114,6 +118,10 @@ export function inventory(files) {
     let delivery = source
     const reviewed = new Set()
     for (const [event, expression] of Object.entries(payloads[file] || {})) {
+      if (expression === null) {
+        reviewed.add(event) // The literal-only scanner still rejects arguments.
+        continue
+      }
       const call = `usage.record('${event}', ${expression})`
       if (delivery.includes(call)) reviewed.add(event)
       delivery = delivery.replace(call, `usage.record('${event}')`)
@@ -153,6 +161,9 @@ export function validate({events, properties, components, actual, baseline, chan
   }
   const contracts = golf ? {
     ...views, opportunity_selected: placement,
+    client_error_observed: ['error_group', 'error_source', 'error_category'],
+    cloud_save_failed: ['failure_reason'],
+    golfer_created: ['creation_mode'],
     training_started: ['training_id'],
     training_ready_seen: ['training_id'],
     training_claimed: ['training_id'],
@@ -188,12 +199,15 @@ export function validate({events, properties, components, actual, baseline, chan
   }
   const allowed = {
     error_group: ['storage_access', 'missing_value', 'type', 'reference', 'network', 'abort', 'syntax', 'other'],
-    error_source: ['script', 'rejection'],
+    error_source: golf ? ['script', 'rejection', 'save'] : ['script', 'rejection'],
+    error_category: golf ? ['storage', 'network', 'render', 'unknown']
+      : ['quota_exceeded', 'storage_blocked', 'newer_version', 'storage_error'],
+    entry_point: ['trial_result'], planned_minutes: [5, 10, 30, 60],
+    failure_reason: ['network', 'permission', 'conflict', 'quota', 'size', 'storage', 'unknown'],
     exit_reason: ['completed', 'user_aborted', 'backgrounded'],
+    creation_mode: ['preset', 'custom'],
     training_id: 'attempt_digest',
     workout_session_id: 'attempt_digest',
-    entry_point: ['trial_result'], planned_minutes: [5, 10, 30, 60],
-    error_category: ['quota_exceeded', 'storage_blocked', 'newer_version', 'storage_error'],
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
     autocapture_state: ['loading', 'ready', 'off'],
@@ -249,7 +263,7 @@ export function validate({events, properties, components, actual, baseline, chan
       'tap_work', 'tap_golf', 'tap_fit', 'tap_store', 'tap_log', 'tap_start', 'tap_again', 'tap_back',
       'tap_exit', 'tap_accept', 'tap_cancel', 'tap_sound', 'tap_effects', 'tap_rates', 'tap_select',
       'tap_finish', 'tap_trial', 'tap_buy', 'tap_category', 'tap_item', 'tap_preview', 'tap_equip',
-      'tap_purchase', 'tap_skin', 'caddie_requested',
+      'tap_purchase', 'tap_skin', 'tap_retry_save', 'caddie_requested',
       'picker_add', 'picker_remove', 'picker_swap', 'picker_undo', 'picker_start',
       'wedge_swipe', 'wedge_tap', 'wedge_assist', 'wedge_polish',
       'cafe_add', 'cafe_remove', 'cafe_retry', 'cafe_serve',

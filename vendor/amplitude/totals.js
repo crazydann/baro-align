@@ -25,13 +25,16 @@ const ProductTotals = (() => {
     let dayRevision = 0
     // Each observation belongs to one bucket, even if the role changes before
     // flush or retry. Opting in to detailed analytics does not change guest status.
-    const members = stream('counters', 28)
-    const guests = stream('guestCounters', 28)
-    // A rejected new action must not roll back existing counters on older rules.
-    const memberTrial = stream('counters', 1)
-    const guestTrial = stream('guestCounters', 1)
+    // A single unrecognized key rejects the entire Firestore commit. Keep
+    // additions independent even when pagehide leaves no time for a retry.
+    const isolated = product.separateCounterIds
+    const members = stream('counters', isolated ? 25 : 29)
+    const guests = stream('guestCounters', isolated ? 25 : 29)
+    const memberDetails = stream('counters', 4)
+    const guestDetails = stream('guestCounters', 4)
     // Separate commit so pre-retention rules cannot reject ordinary events.
     const retention = stream('guestCounters', 2)
+    const streams = [members, guests, retention, memberDetails, guestDetails]
     const allowed = () => {
       try {
         return !stopStorage && win.navigator.globalPrivacyControl !== true &&
@@ -46,11 +49,7 @@ const ProductTotals = (() => {
       } catch { /* No storage access. */ }
     }
     const clear = () => {
-      members.discard()
-      guests.discard()
-      memberTrial.discard()
-      guestTrial.discard()
-      retention.discard()
+      for (const queue of streams) queue.discard()
       forgetDays()
       last = 0
       reached.clear()
@@ -85,7 +84,7 @@ const ProductTotals = (() => {
         if (!pending.size || win.navigator.onLine === false) return
 
         // The browser limits *all* outstanding keepalive bodies to 64 KiB.
-        // 28 + 28 + 1 + 1 + 2 KiB, including earlier requests still in flight.
+        // 2 × (25 + 4) + 2 KiB at most, including requests still in flight.
         // Approved ASCII keys and paths make string length equal to byte length.
         const batch = []
         const writes = []
@@ -135,11 +134,7 @@ const ProductTotals = (() => {
       return { bump, flush, discard }
     }
     function flush() {
-      void members.flush()
-      void guests.flush()
-      void memberTrial.flush()
-      void guestTrial.flush()
-      void retention.flush()
+      for (const queue of streams) void queue.flush()
     }
     // Only a newly written first-open marker proves the acquisition day.
     // A legacy or member-only first open gives no proof of a previous guest
@@ -172,13 +167,13 @@ const ProductTotals = (() => {
       update()
     }
     function bump(key) {
-      if (/^(action|view)_id_trialStart(10|30)$/.test(key)) {
-        (guest ? guestTrial : memberTrial).bump(key)
-      } else (guest ? guests : members).bump(key)
+      (guest ? guests : members).bump(key)
     }
     function count(prefix, id, once) {
       const key = normalize(id)
-      bump(prefix + '_' + key)
+      const detail = isolated?.has(id) && ['view', 'action', 'jobview', 'jobtap'].includes(prefix)
+      if (detail) (guest ? guestDetails : memberDetails).bump(prefix + '_' + key)
+      else bump(prefix + '_' + key)
       if (once && !reached.has(once + '_' + key)) {
         reached.add(once + '_' + key)
         bump(once + '_' + key)
@@ -189,11 +184,7 @@ const ProductTotals = (() => {
     }
     function windowAt(now) {
       if (day !== dayOf(now)) {
-        members.discard()
-        guests.discard()
-        memberTrial.discard()
-        guestTrial.discard()
-        retention.discard()
+        for (const queue of streams) queue.discard()
         day = dayOf(now)
         last = 0
       }
