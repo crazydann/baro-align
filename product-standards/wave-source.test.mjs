@@ -176,6 +176,12 @@ test('Wave takes a daily maximum for live guest counts and never mixes them into
   assert.equal(live.event, 'guest_live_metric')
   assert.equal(live.measure, 'MAX(metric_count)')
   assert.equal(live.service, source.service)
+  assert.deepEqual(live.heartbeat, daily.heartbeat)
+  if (source.service === 'baro-align') {
+    assert.equal(live.heartbeat.metric_key, 'guest_heartbeat')
+    assert.deepEqual(live.heartbeat.fields, ['keys_sent'])
+    assert.equal(live.heartbeat.metric_count, 1)
+  } else assert.equal(live.heartbeat, undefined)
   assert.deepEqual(live.production_filter, daily.production_filter)
   assert.deepEqual(live.dimensions, daily.dimensions)
   assert.deepEqual(live.fields, [...daily.fields, 'as_of_kst'])
