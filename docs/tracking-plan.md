@@ -1,5 +1,15 @@
 # 바로얼라인 분석 계약
 
+## v8.42 체험 전환과 저장 결과
+
+빠른 체험 완료 후 동작을 선택하면 `action_id_trialStart10` 또는 `action_id_trialStart30`을 세고, 실제 노출은 대응하는 `view_id_` 키로 센다. 홈 복귀와 기존 도감 경로는 유지한다. 빠른 체험의 선택이 기존 `action_data_start`에서 분리되므로 버전 전후 비교에는 `event_workout_started`를 쓴다. [전송 공백 조사와 상태 행](guest-842.md)에 따라 행동 합계에서 `guest_heartbeat`를 제외한다.
+
+상세 참여자의 새 `workout_started`에는 `planned_minutes`를 5, 10, 30, 60 중 하나로 보낸다. 체험 결과에서 시작한 경우에만 `entry_point=trial_result`를 붙인다. 이어하기는 `workout_resumed`를 유지한다. 일시정지·재생은 수동 상태 전환이 성공할 때만 `trial_pause_changed`로 센다. 자동 정지와 300ms 안의 중복 입력은 제외한다.
+
+회차별 첫 저장 성공만 `workout_completed`로 센다. 본 운동을 끝낸 뒤 보상 또는 체감 입력을 저장하면서 같은 결과를 처음 저장할 수 있다. 그 경우 같은 `workout_session_id`에서 실패와 완료가 모두 관측된다. 저장 실패의 `error_category`에는 quota_exceeded, storage_blocked, newer_version, storage_error 중 하나만 허용한다. 예외 원문을 전송하지 않는다. 직접 중단과 부분 저장은 각각 따로 센다. 상세 분석에만 회차 연결을 사용하고 비회원 기본 합계에는 회차·입력·오류 설명을 넣지 않는다.
+
+로컬 사용 흐름 검사에서는 격리한 테스트 설정으로만 `traffic_class=qa`를 지정한다. 운영 설정, URL, 행동 속성에는 이 설정을 노출하지 않는다. 상세 분석의 운영 조회에서는 QA를 제외하고, 서버 집계에서는 `traffic_class=production`만 사용한다.
+
 ## v8.41 홈 즉시 이용과 회원가입
 
 첫 화면에서 체험과 운동을 바로 시작한다. v8.39의 홈 안내 버튼은 제거했다. 화면 이동, 재접속, 로그인 복원, 동기화, 거절 뒤에는 상세 분석 안내를 자동으로 띄우지 않는다. 새 회원 등록에 성공한 때 한 번만 제안한다. 계정 설정에서 직접 참여·철회할 수 있다. 동의 전의 기본 집계와 참여 후의 상세 계측은 그대로 유지한다. 거절과 닫기를 동의로 처리하지 않는다.

@@ -110,7 +110,15 @@ async function check() {
     const last = () => calls.at(-1).body.events[0].event_properties;
     env.document = { querySelector: q => q === '#play:not([hidden])' ? {} : null, getElementById: () => null };
     assert(client.setConsent(true));
-    assert(await client.record('workout_started', detail));
+    assert(await client.record('workout_started', {
+      ...detail, entry_point: 'private input', planned_minutes: '10', traffic_class: 'qa',
+    }));
+    for (const field of ['entry_point', 'planned_minutes', 'traffic_class']) assert(!(field in last()));
+    for (const minutes of [5, 10, 30, 60]) {
+      assert(await client.record('workout_started', { ...detail, planned_minutes: minutes, entry_point: 'trial_result' }));
+      assert.equal(last().planned_minutes, minutes);
+      assert.equal(last().entry_point, 'trial_result');
+    }
     const id = last().workout_session_id;
     assert.match(id, /^[0-9a-f]{64}$/);
     assert.notEqual(id, spoof);
@@ -232,7 +240,7 @@ async function check() {
       assert.match(insert_id, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       ids.add(insert_id);
       assert.deepEqual(call.body, { api_key: project.projectKey, events: [{
-        app_version: '8.41', event_id: i + 1, user_id: verified, event_type: i ? complete : open, time, insert_id, device_id, session_id,
+        app_version: '8.42', event_id: i + 1, user_id: verified, event_type: i ? complete : open, time, insert_id, device_id, session_id,
         // No IP field or geolocation directive, including first open.
         platform: 'Web',
         event_properties: { service: 'baro-align', schema_version: 1, display_mode: i ? 'standalone' : 'browser',

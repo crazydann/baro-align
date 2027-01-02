@@ -1,5 +1,11 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v8.42 체험 전환 · e7e44481
+
+> 프로젝트 934187의 배포 전후 마감 7일씩을 보세요. 28일 뒤 같은 기준으로 다시 보세요. 서비스는 baro-align으로 한정하고 QA를 제외하세요. 먼저 guest_daily_metric에서 traffic_class=production의 guest_heartbeat 날짜와 keys_sent를 확인하세요. 상태 행 도입 전의 날짜는 [전송 이력](guest-842.md)과 대조하세요. 확인되지 않은 날짜는 미확인으로 표시하고 비어 있다고 확정된 날과 구분하세요. 행동 합계에서 상태 행을 빼고 날짜와 키별 SUM(metric_count)를 구하세요. 당일 guest_live_metric의 MAX와 마감일 합계를 더하지 마세요.
+>
+> reach_trial_completed 대비 reach_trial_to_workout을 횟수 기준으로 비교하고 10분과 30분의 action_id_trialStart10, action_id_trialStart30을 나눠 보세요. 상세 분석은 별도로 workout_started 중 entry_point=trial_result를 planned_minutes별로 나눈 뒤 workout_session_id로 저장 완료, 직접 이탈, 저장 실패 후 복구를 구분하세요. 저장 성공에 이른 회차는 한 번만 세세요. 체험당 수동 정지·재생과 Rage Click, Dead Click, 저장 오류를 함께 보세요. 표본 수와 관측 기간을 표시하고 개인 전환율이나 인과 효과를 추정하지 마세요.
+
 ## v8.41 비회원 홈에서 바로 운동 시작
 
 > 바로얼라인 934187에서 홈 참여 안내를 제거한 배포 전후 마감된 7일씩을 비교해 줘. 운영 guest_daily_metric의 service=baro-align, traffic_class=production만 사용하고 날짜와 metric_key별 metric_count 합계를 구해 줘. visit_home 대비 event_trial_started와 event_workout_started 횟수, 운동 완료·중단 및 오류를 함께 보여 줘. 하루 누계와 일마감을 합치지 말고, 횟수 비율을 개인 전환율로 설명하지 마. 상세 분석은 가입 후 선택하거나 계정 설정을 직접 연 표본으로 분리해 줘.

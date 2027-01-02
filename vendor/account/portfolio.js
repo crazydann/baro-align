@@ -7,7 +7,7 @@
     typeof BaroViews !== 'undefined' ? BaroViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '8.41',
+    version: '8.42',
     autoPrompt: false,
     views,
     service: 'baro-align', path: '/baro-align/',

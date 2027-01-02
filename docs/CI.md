@@ -10,13 +10,20 @@
 
 ## 1. 계산 시험 (test)
 
-v8.41에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
+v8.42에서는 Node로 `tests/*.test.js` 11종을 실행한다. 자세 판정, 세션과 주간 회고, 투어, 저장본, 그림, 음성, 회원 기록, 통계, 배포 검사와 함께 `delivery.test.js`와 `resume-trial.test.js`를 실행한다. 전자는 HTTP 전송 직전 허용 목록과 동의 철회, 실패 처리를 검사한다. 후자는 하루 첫 재개, 10분 기준, 12주 집계, 계정 전환과 비교 해제를 검사한다.
 
 **배포 버전 확인**
 
-1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v69`와 `69`이다. `VER.name`은 `v8.41`이다.
-2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.41`을 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
+1. `sw.js`의 캐시 이름 앞부분과 `app.js`의 `VER.sw`를 함께 올린다. 현재 값은 각각 `baro-v70`와 `70`이다. `VER.name`은 `v8.42`이다.
+2. `vendor/account/portfolio.js`의 `version`과 `analytics/properties.json`의 `protocol.app_version`에 접두사를 뺀 `8.42`를 쓴다. `tests/portfolio.test.js`와 `tests/e2e/usage.js`의 기대값도 확인한다.
 3. 앱 파일 변경을 마치고 `node tests/platform.test.js --fix`를 실행한 뒤 `node tests/platform.test.js`로 다시 검사한다. 자동 수정은 캐시 지문에만 적용된다.
+
+### v8.42 체험과 저장 검증
+
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`에서 서비스 워커와 외부 요청을 차단하고 로컬 설정에만 QA 표시를 추가한다. 실제 HTTP V2 본문의 `traffic_class=qa`, 시작 시간 선택, 회차 연결과 숫자 집계를 대조한다. 정상 완료, 직접 중단, 지속적인 저장 공간 부족, 일시 실패 후 재저장을 각각 새 프로필에서 검사한다. 홈 체험 버튼의 무반응 탭도 실제 SDK로 확인한다.
+- `SMOKE_CHROME=/usr/bin/chromium node tests/e2e/smoke.js`로 체험 버튼의 크기, 300ms 연속 탭, 제안 순서와 체험 전후 기록을 비교한다. `node tests/e2e/upgrade.js`와 로컬 서버를 지정한 `node tests/e2e/published.js --local http://127.0.0.1:8000/`로 설치·업데이트를 확인한다.
+- 공통 전송기와 규칙은 `golfer_maker`에서 검증한다. 두 저장소를 나란히 두고 `node tools/pilot-metrics.mjs --check`, `node --test`, `python3 -m unittest tools.pilot_totals_test tools.wave_export_test tools.wave_live_test tools.activate_wave_test`를 실행한다. demo-golfer-maker의 Auth와 Firestore 에뮬레이터에서 `node tools/firestore-rules.mjs`와 바로얼라인 `tests/e2e/accounts.js`를 확인한다. 모의 수신기를 사용할 때 전송 작업을 수동 실행하지 않는다.
+- 릴리스 시 공통 전송기와 규칙을 먼저 반영하고 바로얼라인을 공개한다. 배포 직후 실제 예약 실행의 승인 로그와 [운영 상태 행](guest-842.md)을 대조한다. 규칙 적용이 늦어져도 기존 집계와 신규 버튼 집계는 서로 다른 쓰기 요청을 사용한다.
 
 ## 2. 브라우저 확인 (smoke)
 
