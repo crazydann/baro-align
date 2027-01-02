@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Stage only shared files and propose a review
         shell: bash
         env:
@@ -35,12 +35,22 @@ jobs:
           git restore --source=FETCH_HEAD --staged --worktree -- product-standards
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Sync shared standards from golfer_maker $(git rev-parse --short FETCH_HEAD)"
-          if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+          remote=$(git ls-remote --refs origin "refs/heads/$branch")
+          if [[ -z "$remote" ]]; then
             git push origin "HEAD:refs/heads/$branch"
           fi
-          echo "Compare https://github.com/$GITHUB_REPOSITORY/compare/main...$branch" >> "$GITHUB_STEP_SUMMARY"
+          compare="https://github.com/$GITHUB_REPOSITORY/compare/main...$branch"
+          echo "[공통 기준 변경 내역]($compare)" >> "$GITHUB_STEP_SUMMARY"
           existing=$(gh pr list --state all --base main --head "$branch" --json number --jq 'length')
           if [[ "$existing" == 0 ]]; then
-            gh pr create --base main --head "$branch" --title "공통 분석 기준 갱신" \
-              --body "crazydann/golfer_maker의 공통 기준을 검토합니다. 기준 커밋 $(git rev-parse FETCH_HEAD). Analytics QA를 확인한 뒤 반영합니다."
+            if result=$(gh pr create --base main --head "$branch" --title "공통 분석 기준 갱신" \
+              --body "crazydann/golfer_maker의 공통 기준을 검토합니다. 기준 커밋 $(git rev-parse FETCH_HEAD). Analytics QA를 확인한 뒤 반영합니다." 2>&1); then
+              echo "$result" >> "$GITHUB_STEP_SUMMARY"
+            elif [[ "$result" == *"GitHub Actions is not permitted to create or approve pull requests"* ]]; then
+              echo "::warning::자동 PR 작성이 제한되어 있습니다. 실행 요약에서 직접 PR을 열어 주세요."
+              echo "브랜치만 준비됐습니다. [검토용 PR 열기]($compare?expand=1) 후 Analytics QA를 확인하세요." >> "$GITHUB_STEP_SUMMARY"
+            else
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
           fi
