@@ -23,7 +23,7 @@
       workout_result_viewed: { workout_session_id: 'attempt_digest' },
       workout_exit_selected: { workout_session_id: 'attempt_digest' },
       workout_partial_saved: { workout_session_id: 'attempt_digest' },
-      workout_save_failed: { workout_session_id: 'attempt_digest' },
+      workout_save_failed: { workout_session_id: 'attempt_digest', error_category: ['quota_exceeded', 'storage_blocked', 'newer_version', 'storage_error'] },
       screen_viewed: { workout_session_id: 'attempt_digest' },
       session_resumed: { workout_session_id: 'attempt_digest' },
       screen_exited: { workout_session_id: 'attempt_digest', exit_reason: ['completed', 'user_aborted', 'backgrounded'] },

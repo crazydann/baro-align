@@ -134,8 +134,11 @@ function mergeExt(raw) {
   recCache = null;
 }
 // 저장. 돌려주는 값: 저장됐으면 true. 바뀐 것이 없으면 쓰지 않는다(화면을 보기만 해도 다시 쓰는 일이 없게)
-function save(expectedRaw) {
-  if (dry || newer) return false;
+function save(expectedRaw, status) {
+  if (dry || newer) {
+    if (status) status.category = newer ? 'newer_version' : 'storage_error';
+    return false;
+  }
   try {
     const restoring = expectedRaw !== undefined;
     const cur = restoring ? expectedRaw : localStorage.getItem(KEY);
@@ -147,8 +150,21 @@ function save(expectedRaw) {
     if (raw !== cur) localStorage.setItem(KEY, raw);
     lastRaw = raw; markSynced();
     if (saveBad) { saveBad = false; renderTop(); }
-    return true;
-  } catch (e) { if (!saveBad) { saveBad = true; renderTop(); } return false; }
+  } catch (e) {
+    // Never pass an exception, key, value, or stack to analytics.
+    if (status) status.category = e?.name === 'QuotaExceededError' ? 'quota_exceeded'
+      : e?.name === 'SecurityError' || e?.name === 'NotAllowedError' ? 'storage_blocked' : 'storage_error';
+    if (!saveBad) { saveBad = true; renderTop(); }
+    return false;
+  }
+  // A reward or late rating can be the first successful write of the full
+  // entry. Only the same in-memory result can settle this outstanding save.
+  if (P?.result?.pendingCompletion && S.history.includes(P.result.e)) {
+    P.result.pendingCompletion = false;
+    P.result.saved = true;
+    saveOutcome(true, P.result.e);
+  }
+  return true;
 }
 // 예시 기록에서 내 기록으로: 설정·캐릭터·투어는 이어 간다 (운동 시작, '예시 기록 끄기', 첫 주간 체크가 모두 같은 목록)
 const keepPrefs = () => SC.prefsOf(S);
@@ -2518,18 +2534,26 @@ async function recoverDraft(action) {
     addEntry(S.history, e);
     notice = `지난 운동을 ${n}번째 동작까지 기록했어요`;
   }
-  const saved = save(); recCache = null; dropPlay();
   // 앱 재실행 시 자동 처리되는 예전 임시 저장본은 사용자 선택으로 간주하지 않는다.
-  if (action && freshEntry && saveOutcome(saved, e)) recoveryResolved();
+  const chosen = action && freshEntry;
+  const saved = chosen ? saveWorkout(e) : save();
+  recCache = null; dropPlay();
+  if (chosen && saved) recoveryResolved();
   if (action && !$('#sheet').hidden) closeSheet();
   else if (!P && !tourOpen()) route();
 }
 function recoveryResolved() { void usage.record('workout_recovery_resolved'); }
-function saveOutcome(saved, entry) {
-  // 마지막 동작까지 마친 뒤 저장에 실패한 경우도 직접 중단과 구별한다.
-  if (!saved) void usage.record('workout_save_failed', { finished: !entry.partial && !entry.cut });
-  else if (entry.partial || entry.cut) void usage.record('workout_partial_saved');
-  else Account.completed();
+function saveWorkout(entry) {
+  const status = {};
+  const saved = save(undefined, status);
+  return saveOutcome(saved, entry, status.category);
+}
+function saveOutcome(saved, entry, error_category = 'storage_error') {
+  // 직접 복구한 임시 기록은 t에 시작 시각을 보존한다. 원본은 전송하지 않는다.
+  const workoutKey = entry.started || entry.t, finished = !entry.partial && !entry.cut;
+  if (!saved) void usage.record('workout_save_failed', { workoutKey, finished, error_category });
+  else if (!finished) void usage.record('workout_partial_saved', { workoutKey });
+  else void usage.record('workout_completed', { workoutKey });
   return saved;
 }
 function progChanges(e, before) {
@@ -2553,11 +2577,11 @@ function finish() {
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   const changes = progChanges(e, before);
   delete S.draft;
-  addEntry(S.history, e); const saved = save(); dropPlay();
+  addEntry(S.history, e); const saved = saveWorkout(e); dropPlay();
   if (saved) askPersist();
-  saveOutcome(saved, e);
   const unanswered = e.holes.flatMap((h, i) => h.pending ? [i] : []);
-  P.phase = 'done'; P.result = { e, f: formOf(e), before, changes, unanswered, saved, learned: P.learned, fresh: Object.keys(P.fresh).length, ...golfReward() };
+  P.phase = 'done'; P.result = { e, f: formOf(e), before, changes, unanswered, saved, pendingCompletion: !saved, learned: P.learned, fresh: Object.keys(P.fresh).length };
+  Object.assign(P.result, golfReward());
   clearInterval(timer); beep(660); setTimeout(() => beep(990, 0.3), 160);
   say(`운동 끝. 수고했어요${P.result.f != null ? '. 자세 점수 ' + P.result.f + '점' : ''}`);
   renderResult();
@@ -2580,7 +2604,7 @@ function savePartial() {
   e.holes.forEach(h => { S.prog[h.id] = SC.nextProg(S.prog[h.id], h.d, h.skip); });
   delete S.draft;
   addEntry(S.history, e);
-  const saved = saveOutcome(save(), e);
+  const saved = saveWorkout(e);
   P.trial?.partial(saved);
 }
 // 직접 저장하기 전까지 기록은 기기에만 있으므로, 첫 운동을 저장한 뒤 브라우저에 '저장 공간을 함부로 비우지 말아 달라'고 한 번 청한다 (지원하는 브라우저만, 거절돼도 그대로 동작)
@@ -3142,7 +3166,10 @@ function rateAfter(t) {
   r.changes = progChanges(e, r.before);
   r.seen = recCache = null;
   r.saved = save();
-  if (r.saved) void usage.record('workout_feedback_updated');
+  if (r.saved) {
+    $('#play .savebad')?.remove();
+    void usage.record('workout_feedback_updated');
+  }
   for (const b of t.parentElement.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === t));
   status.textContent = r.saved ? `${xName(e.holes[i].id, e.lv)} · ${t.textContent} 저장했어요` : '저장 공간을 확인해 주세요. 체감을 저장하지 못했어요.';
   const adj = SC.adjustText(seenAdj().map(([id, a, b]) => [xName(id, e.lv), a, b]));
@@ -3462,7 +3489,7 @@ document.addEventListener('click', async e => {
       closeSheet(); break;
     }
     case 'quit':
-      if (P.quit) { void usage.record('workout_exit_selected'); savePartial(); exitPlay(); }
+      if (P.quit) { void usage.record('workout_exit_selected', { workoutKey: P.t0 }); savePartial(); exitPlay(); }
       else { P.quit = true; t.textContent = '정말 나갈까요?'; t.blur(); setTimeout(() => { if (P && P.quit) { P.quit = false; const q = $('#quit'); if (q) q.textContent = '나가기'; } }, 3000); } // 초점을 놓는다: 이어서 스페이스(일시정지)를 눌러도 나가기가 확정되지 않게
       break;
     case 'pause': togglePause(); break;

@@ -2051,14 +2051,19 @@ const ProductUsage = (() => {
       const fields = product.eventOptions?.[name]
       if (fields?.training_id) return attemptId(s, detail?.trainingKey)
       if (!fields?.workout_session_id) return
+      const player = view === 'workout' || view === 'workout_result'
+      const outcome = name === 'workout_save_failed' || name === 'workout_partial_saved' || name === 'workout_completed'
+      // 'Save up to here' resolves a recovered workout from Home. Hash its
+      // original key under the current grant without making Home a player.
+      if (outcome && !player) return attemptId(s, detail?.workoutKey)
       const owner = retryOwner(s)
-      if (name === 'workout_started' || name === 'workout_resumed') {
+      if (name === 'workout_started' || name === 'workout_resumed' ||
+          (!workout && player && (outcome || name === 'workout_exit_selected'))) {
         const id = attemptId(s, detail?.workoutKey)
         workout = id && { id, uid: s.uid, owner, epoch: retryEpoch }
       }
       if (!workout || workout.epoch !== retryEpoch || workout.uid !== s.uid || workout.owner !== owner) return
       const leaving = name === 'screen_exited' || name === 'page_exited' || name === 'session_backgrounded'
-      const player = view === 'workout' || view === 'workout_result'
       // A help sheet temporarily hides the player. Never interpret opening it
       // as quitting, or attach a stale attempt to an unrelated recovery card.
       if (!player && !(leaving && view === 'sheet' && env.document?.querySelector?.('#play:not([hidden])'))) return

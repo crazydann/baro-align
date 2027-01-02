@@ -612,18 +612,44 @@ const diff = (a, b) => a.split(',').filter(id => !b.split(',').includes(id)).len
       P.act === 60 && updates === 1, '휴식 10초 추가는 호흡 순서와 실제 진행 시간을 바꾸지 않는다');
     P.phase = 'work'; more();
     ok(JSON.stringify(logged) === '[["workout_rest_extended"]]', '실제 휴식 연장만 한 번 기록하며 운동 정보를 보내지 않음');
-    const outcome = appFn('function saveOutcome(', { usage, Account: { completed: () => logged.push(['complete']) } });
+    const outcome = appFn('function saveOutcome(', { usage });
     logged.length = 0;
-    for (const entry of [{ cut: true }, { partial: true }, {}]) {
+    for (const entry of [{ cut: true, t: 13 }, { partial: true, t: 14 }, { started: 15, t: 16 }]) {
       outcome(false, entry);
       outcome(true, entry);
     }
     ok(JSON.stringify(logged) === JSON.stringify([
-      ['workout_save_failed', { finished: false }], ['workout_partial_saved'],
-      ['workout_save_failed', { finished: false }], ['workout_partial_saved'],
-      ['workout_save_failed', { finished: true }], ['complete']
-    ]),
-      '실패·부분 저장·전체 저장 구분. 기기 저장에 성공한 전체 기록만 완료 처리');
+      ['workout_save_failed', { workoutKey: 13, finished: false, error_category: 'storage_error' }], ['workout_partial_saved', { workoutKey: 13 }],
+      ['workout_save_failed', { workoutKey: 14, finished: false, error_category: 'storage_error' }], ['workout_partial_saved', { workoutKey: 14 }],
+      ['workout_save_failed', { workoutKey: 15, finished: true, error_category: 'storage_error' }], ['workout_completed', { workoutKey: 15 }]
+    ]), '실패·부분 저장·전체 저장 구분. 직접 복구한 임시 기록과 마지막 동작 뒤 저장 오류에도 회차 키를 전달');
+    // Exercise the actual storage boundary, including a transient failure that
+    // is resolved by a subsequent save of the same in-memory result.
+    for (const [name, category] of [['QuotaExceededError', 'quota_exceeded'], ['SecurityError', 'storage_blocked'],
+      ['NotAllowedError', 'storage_blocked'], ['private@example.test', 'storage_error'], ['newer', 'newer_version']]) {
+      logged.length = 0;
+      const entry = { started: 123, t: 456 }, history = [entry];
+      const env = { KEY: 'baro.v1', S: { history }, P: {}, dry: false, newer: name === 'newer', saveBad: false,
+        lastRaw: null, today: () => today, SC: { rememberWeekGoal() {} }, markSynced() {}, renderTop() {}, saveOutcome: outcome,
+        localStorage: { getItem: () => env.lastRaw, setItem() { throw new DOMException('private message', name); } } };
+      env.save = appFn('function save(', env);
+      const write = appFn('function saveWorkout(', env);
+      const saved = write(entry);
+      env.P.result = { e: entry, saved, pendingCompletion: !saved };
+      ok(!saved && !env.save() && JSON.stringify(logged) === JSON.stringify([
+        ['workout_save_failed', { workoutKey: 123, finished: true, error_category: category }]
+      ]), '저장 실패는 최초 한 번만 분류하고 원문과 기록을 보내지 않음 · ' + category);
+      env.newer = false;
+      env.localStorage.setItem = () => {};
+      if (name === 'SecurityError') {
+        history.length = 0;
+        ok(env.save() && logged.length === 1, '다른 화면에서 기록이 교체되면 미저장 운동의 완료를 만들지 않음');
+      } else {
+        ok(env.save() && env.save() && env.P.result.saved && !env.P.result.pendingCompletion &&
+          logged.length === 2 && logged[1][0] === 'workout_completed' && logged[1][1].workoutKey === 123,
+          '같은 운동의 재저장 성공 후 완료는 정확히 한 번 · ' + category);
+      }
+    }
     ok(P.left === 23 && P.total === 27 && updates === 1, '휴식이 끝난 뒤에는 10초 연장이 운동 시간을 바꾸지 않는다');
   }
   ok(/artOn\(\) && !artBad\.has\(artKey\(id, lv\)\) && !!window\.PoseArt\.has\(/.test(fn('function artHas(')), '한 번 그리지 못한 운동은 다시 캐릭터 그림으로 청하지 않음 (artHas가 artBad를 봄)');

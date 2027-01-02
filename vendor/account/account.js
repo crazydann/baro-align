@@ -511,8 +511,7 @@ window.BaroAccount = (() => {
       });
       try { if (localStorage.getItem(HINT)) void load(true); else usage.activate(); } catch {}
     }
-    return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(true); authView = null; panel = null; comparison = null; email = ''; },
-      completed() { void usage.record('workout_completed'); } };
+    return { open, start, label, summary, usage, homeShown, updating: () => !!(busy || google || loading), clear() { stopGoogle(true); authView = null; panel = null; comparison = null; email = ''; } };
   }
   return { create };
 })();

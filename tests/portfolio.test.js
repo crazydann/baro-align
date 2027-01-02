@@ -103,6 +103,45 @@ async function check() {
   }
   console.log('ok   회원별 · 기기별 명시적 동의만 적용 · 다른 앱의 동의와 분리 · 소급 전송 없음');
 
+  {
+    const { client, env, calls, storage } = fixture();
+    const workoutKey = 1701234567890, spoof = 'a'.repeat(64);
+    const detail = { workoutKey, workout_session_id: spoof, message: 'private error text' };
+    const last = () => calls.at(-1).body.events[0].event_properties;
+    env.document = { querySelector: q => q === '#play:not([hidden])' ? {} : null, getElementById: () => null };
+    assert(client.setConsent(true));
+    assert(await client.record('workout_started', detail));
+    const id = last().workout_session_id;
+    assert.match(id, /^[0-9a-f]{64}$/);
+    assert.notEqual(id, spoof);
+    for (const error_category of ['quota_exceeded', 'storage_blocked', 'newer_version', 'storage_error']) {
+      assert(await client.record('workout_save_failed', { ...detail, finished: true, error_category }));
+      assert.equal(last().error_category, error_category);
+      assert.equal(last().workout_session_id, id);
+      assert(!('finished' in last()));
+    }
+    assert(await client.record('workout_save_failed', { ...detail, error_category: 'private input' }));
+    assert(!('error_category' in last()));
+    for (const name of ['workout_completed', 'page_exited']) {
+      assert(await client.record(name, { ...detail, error_category: 'quota_exceeded' }));
+      assert(!('error_category' in last()));
+      assert.equal(last().workout_session_id, id);
+    }
+    assert.equal(last().exit_reason, 'completed');
+    const restored = fixture(project, {}, storage);
+    restored.env.document = { querySelector: () => null, getElementById: () => null };
+    for (const name of ['workout_save_failed', 'workout_partial_saved']) {
+      assert(await restored.client.record(name, { ...detail, error_category: 'quota_exceeded' }));
+      const props = restored.calls.at(-1).body.events[0].event_properties;
+      assert.equal(props.workout_session_id, id);
+      assert.equal(props.screen_id, 'home');
+    }
+    assert(await restored.client.record('page_exited'));
+    assert(!('workout_session_id' in restored.calls.at(-1).body.events[0].event_properties));
+    assert.doesNotMatch(JSON.stringify([...calls, ...restored.calls]), /workoutKey|1701234567890|private error text|private input/);
+  }
+  console.log('ok   실패 분류와 운동 회차는 허용한 이벤트에만 전송 · 직접 복구 시 시작과 연결하고 홈 이탈은 분리');
+
   // Hold the SDK boot notification until the original screen or consent may be gone.
   for (const mode of ['member', 'stats-only', 'no-marketing', 'private-url', 'hidden', 'offline', 'switched',
     'revoked', 'marketing-revoked']) {
