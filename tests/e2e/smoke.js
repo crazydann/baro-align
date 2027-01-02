@@ -264,10 +264,18 @@ async function flowA(browser, base, dir) {
     await page.locator('#trialQuick').click();
     await run(1000);
     await page.locator('#trialPause').click();
+    const trialPause = page.locator('#trialPause');
+    const area = await trialPause.boundingBox();
+    ok(area.width >= 44 && area.height >= 44, '체험 정지와 재생 버튼은 44px 이상');
+    await ctx.clock.fastForward(299);
+    await trialPause.click();
+    ok(await trialPause.textContent() === '계속하기', '300ms 안에 다시 눌러도 일시정지를 유지');
     const left = await page.locator('#trialLeft').textContent();
     await ctx.clock.fastForward(31000);
     ok(left === '29' && await page.locator('#trialLeft').textContent() === left, '체험 일시정지 중에는 시간이 줄지 않음');
     await page.locator('#trialPause').click();
+    await trialPause.click();
+    ok(await trialPause.textContent() === '일시정지', '재생 직후 중복 입력도 무시');
     await ctx.clock.fastForward(30000);
     await page.locator('#sheetBody [data-start]').waitFor();
     ok(await page.locator('#play').isHidden() && beforeTrial === JSON.stringify(await stored(page)), '체험 완료 시 정규 루틴을 제안하고 기록·일정·보상은 그대로 둠');

@@ -1330,6 +1330,7 @@ button.xtra svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;s
 .sheet:has(.learn-actions){scroll-padding-bottom:calc(156px + env(safe-area-inset-bottom,0px))}
 .sheet .learn-actions .btn{min-width:0;padding-inline:6px}
 .sheet .learn-actions .btn.ghost{flex:0 0 64px}
+#trialPause{min-width:44px;min-height:56px;touch-action:manipulation}
 .trial-kicker{font-size:14px;font-weight:750;color:var(--blue);margin-bottom:6px}
 .trial-info{font-size:14px;line-height:1.45;color:var(--soft);margin-top:8px}
 .sheet .trial-stage{padding:10px 10px 8px}

@@ -1482,7 +1482,7 @@ function beginTrial(button) {
     <div class="go2 stick"><button class="btn big" id="trialPause">일시정지</button></div>
   </section>`);
   const trial = movementTrial = { home, id, restore, total: seconds * 1000, half: seconds * 500, elapsed: 0,
-    side: 0, paused: false, done: false, since: performance.now() };
+    side: 0, paused: false, done: false, since: performance.now(), lastPress: -Infinity };
   trial.timer = setInterval(() => tickTrial(trial), 100);
   tickTrial(trial);
   $('#trialPause').focus({ preventScroll: true });
@@ -3272,6 +3272,10 @@ document.addEventListener('click', async e => {
   if (P) wakeAudio(); // 전화·잠금 뒤 멈춘 안내음은 화면을 누를 때 다시 켜진다
   if (t.id === 'trialQuick' || t.id === 'trialStart') { beginTrial(t); return; }
   if (t.id === 'trialPause' && movementTrial && !movementTrial.done) {
+    const now = performance.now();
+    // Ignore only repeated presses. Page hiding must always pause immediately.
+    if (now - movementTrial.lastPress < 300) return;
+    movementTrial.lastPress = now;
     pauseTrial(!movementTrial.paused);
     void usage.record('trial_pause_changed');
     return;
