@@ -1018,6 +1018,53 @@ async function verifyFirstHome(browser, scenario) {
   await ctx.close();
 }
 
+async function verifyDeadClick(browser) {
+  const { ctx, page, tap, events, expectCounts } = await fixture(browser);
+  const type = '[Amplitude] Dead Click';
+  const button = page.locator('#trialQuick');
+  // Keep the real touchscreen click and SDK. Stop only the trip to the
+  // document-level handler, so the home screen does not respond to this tap.
+  const blockStartOnce = () => button.evaluate(el => {
+    el.addEventListener('click', e => e.stopPropagation(), { once: true });
+  });
+  await page.goto(base);
+  await acceptPilot(page);
+  await expectCounts({ '[Amplitude] Page Viewed': 1 });
+  await page.waitForLoadState('networkidle');
+  await button.evaluate((el, value) => el.setAttribute('aria-label', value), marker);
+  await blockStartOnce();
+  await tap('#trialQuick');
+  // The plugin cancels its 3 s timer on a DOM mutation or navigation.
+  await delay(3200);
+  await expectCounts({ [type]: 1, trial_started: 0 });
+  const dead = events.find(e => e.event_type === type);
+  const props = dead.event_properties;
+  assert.match(dead.library, /^amplitude-ts\//);
+  assert.equal(props.screen_id, 'home');
+  assert.equal(props['[Amplitude] Element ID'], 'trialQuick');
+  assert.equal(props['[Amplitude] Page URL'], base);
+  assert.equal(props['[Amplitude] Element Text'], undefined);
+  assert(!JSON.stringify(dead).includes(marker));
+
+  // The same unresponsive tap inside a protected area is excluded.
+  await button.evaluate(el => el.classList.add('amp-private'));
+  await blockStartOnce();
+  await tap('#trialQuick');
+  await delay(3500);
+  await expectCounts({ [type]: 1, trial_started: 0 });
+  // Let the normal tap open the trial. No second Dead Click may be sent.
+  await button.evaluate(el => {
+    el.classList.remove('amp-private');
+    el.removeAttribute('aria-label');
+  });
+  await tap('#trialQuick');
+  await page.locator('#trialPause').waitFor();
+  await delay(3500);
+  await expectCounts({ [type]: 1, trial_started: 1 });
+  await ctx.close();
+  console.log('ok   공식 SDK Dead Click · 체험 버튼 무응답만 1회, 보호 영역과 정상 시작은 제외');
+}
+
 (async () => {
   const executablePath = process.env.SMOKE_CHROME || process.env.CHROME_BIN;
   const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
@@ -1030,6 +1077,7 @@ async function verifyFirstHome(browser, scenario) {
     await verifyLists(browser);
     await verifyCheck(browser);
     await verifyActions(browser);
+    await verifyDeadClick(browser);
     for (const scenario of ['returning', 'declined', 'no-marketing', 'other-device', 'left-home', 'syncing', 'peer', 'new']) {
       await verifyFirstHome(browser, scenario);
     }

@@ -220,6 +220,14 @@ v8.28 전후를 비교할 때는 비회원 기기 ID 유지, 세션 앞부분의
 - 운영자가 기능 플래그 `pilot-autocapture-stop`을 `on`으로 배정하면 해당 세션의 자동 수집이 멈춘다. 기존 앱 이벤트와 리플레이는 유지한다.
 - 이벤트 이름과 허용 필드는 `analytics/events.json`의 `automatic.standard`에 있다. 등록하지 않은 필드는 전송 전에 버린다. 번들은 `tools/analytics-sdk`에서 만든 `vendor/amplitude/analytics.js`와 `flags.js`다.
 
+### v8.42 Dead Click 확인
+
+v8.41에서 이미 켜져 있던 설정을 유지한다. `vendor/amplitude/client.js`는 Browser SDK lite 2.55.1의 기본 자동 수집을 끄고 공식 `@amplitude/plugin-autocapture-browser` 1.34.1의 `frustrationPlugin`을 `deadClicks: true`로 한 번 등록한다. 상세 참여가 유효하고 자동 수집 중지 플래그가 꺼진 세션에서만 동작한다.
+
+플러그인은 탭 완료 후 3초 동안 한 건만 관찰한다. 그동안 페이지 이동이나 본문 DOM 변경을 감지하면 후보를 취소한다. 운동 타이머가 바뀌면 버튼이 반응하지 않아도 누락될 수 있다. `[Amplitude] Dead Click`이 0건이어도 무응답이 없었다고 단정할 수 없다. 같은 화면의 `ui_clicked`, `trial_pause_changed`, `[Amplitude] Rage Click`을 각각 비교한다.
+
+`SMOKE_CHROME=/usr/bin/chromium node tests/e2e/usage.js`는 격리된 모바일 화면에서 홈 체험 버튼의 동작만 한 번 차단한다. 공식 SDK가 만든 `[Amplitude] Dead Click`의 HTTP V2 본문을 로컬에서 확인하고, 보호 영역과 정상 시작에서는 추가로 발생하지 않는지 검사한다. 운영 수신은 프로젝트 934187에서 버전과 화면별로 별도 확인한다.
+
 ### v8.27 참여 전 익명 안내
 
 처음 방문한 비회원에게 참여 안내가 열리면 결정하기 전 단계를 익명으로 바로 보낸다. 페이지마다 새로 만든 임시 기기·세션 ID를 메모리에만 두고 `user_id`, 기기 정보, IP는 보내지 않는다. `visitor_type`과 `identity_scope`는 `anonymous`, `screen_id`는 `pilot_notice`다. v8.27에서는 동의하면 새 기기·세션 ID로 서비스를 시작해 참여 후 기록과 연결되지 않았다. v8.28부터는 [같은 ID로 이어 가고](#v828-3차-안내) 회원과 거절·철회한 브라우저의 단계도 참여한 경우 참여 후 신원으로 들어온다.
