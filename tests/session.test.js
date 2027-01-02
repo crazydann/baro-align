@@ -1621,7 +1621,7 @@ const EDDY = ELO[0].name; // 목록의 첫 한국어 목소리(기계음)
     const known = d => ({ date: d, t: 1, min: 5, lv: 'normal', cam: false, vr: 0, dur: 300, holes: Object.keys(EX).map(id => ({ id, sets: 1, sec: 30, d: 0, form: null, reps: null })), load: {} }); // 아는 동작(두 번 해 봄): 소개가 짧다
     const S = { voice: o.voiceOn !== false, vox: o.vox || '', sound: true, cam: o.cam !== false, history: [known('2026-11-20'), known('2026-11-21')], level: 'normal' };
     const noop = new Set(['clearTrial', 'realStart', 'holdPlay', 'buildPlay', 'animKick', 'wake', 'updPlay', 'updTimer', 'updBig', 'updNext', 'renderFb', 'renderCam', 'syncInert', 'animWake', 'figScan', 'buzz', 'beep', 'camNote', 'saveDraft', 'save', 'camStart', 'camStop', 'rate', 'introRedo']);
-    const env = { usage: { record(name) { calls.push(name); } }, SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
+    const env = { movementTrial: null, usage: { record(name) { calls.push(name); } }, SC, EX, T: SC.T, LEVELS: SC.LEVELS, VIEWS: SC.VIEWS, Coach: { REPS: ['bridge'] }, S, $: el, still: { matches: false }, shownAt: 0, lastDt: 0, myT0: 0,
       window: { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; this.rate = 1; } }, document: { hidden: false, body: { style: {} }, activeElement: null }, navigator: {}, innerHeight: 390,
       performance: { now: () => now }, Date: { now: () => now }, setTimeout: (f, ms) => add(f, ms), clearTimeout: del, setInterval: (f, ms) => add(f, ms, ms), clearInterval: del,
       minLabel: m => m + '분', planSec: x => x.sec * x.sets * (EX[x.id].sides ? 2 : 1), xName: (id, lv) => SC.exAt(id, lv).name };
