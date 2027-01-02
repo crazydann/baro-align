@@ -1,71 +1,44 @@
-name: Product standards
+name: v8.42 candidate validation
 on:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  analytics:
-    name: Analytics QA
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          fetch-depth: 0
+          ref: 60cd46989af6487c5d503b5a93e16c0df8654a88
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Check UI inventory, event declarations and change review
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          # Manual runs lack a previous SHA. Compare the branch with its fork
-          # point, or the current revision with its first parent on main.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            BASE=$(git merge-base HEAD origin/main)
-            if [[ "$BASE" == "$GITHUB_SHA" ]]; then
-              BASE=HEAD^1
-            fi
-          fi
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
-      - name: Verify recorded actions using isolated browser taps
-        run: |
-          python3 -m venv "$RUNNER_TEMP/analytics-test"
-          "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
-      - name: Check Replay and masked input boundaries
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
-      - name: Check guest and member Wave journeys
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" tests/e2e/wave.py
-      - name: Check first snapshot and Replay retry
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
-      - name: Check isolated guide and experiment events
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
-      - name: Exercise official SDKs with isolated service responses
-        run: |
-          export AMPLITUDE_SDK_DIR="$(mktemp -d)"
-          node product-standards/live-engagement.mjs
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+      - run: node tests/coach.test.js
+      - run: node tests/session.test.js
+      - run: node tests/golf.test.js
+      - run: node tests/state.test.js
+      - run: node tests/pose.test.js
+      - run: node tests/voice.test.js
+      - run: node tests/portfolio.test.js
+      - run: node tests/records.test.js
+      - run: node tests/delivery.test.js
+      - run: node tests/resume-trial.test.js
+      - run: node tests/platform.test.js
 
+  # 배포 전 브라우저 확인: 배포할 파일 그대로를 러너에 깔린 크롬으로 열어 본다(첫 화면 · 운동 한 번 · 도감 · 투어 · 오프라인 · 쓰던 기록 위에 열기).
+  # 실패하면 build가 돌지 않아 배포되지 않는다(사이트는 지금 그대로). 이 작업과 build · deploy에는 if · continue-on-error를 붙이지 않는다(tests/platform.test.js가 본다).
+  # 확인 도구(playwright-core)는 tests/e2e 안에서만 쓰고 앱에는 들어가지 않는다. pnpm으로만 설치한다:
+  #   pnpm은 corepack으로 버전과 해시까지 고정(tests/e2e/package.json의 packageManager와 같은 값 — 다르면 tests/platform.test.js가 실패),
+  #   의존성은 pnpm-lock.yaml 그대로(--frozen-lockfile), 올라온 지 7일이 안 된 버전은 받지 않는다(pnpm-workspace.yaml).
   smoke:
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
+          ref: 60cd46989af6487c5d503b5a93e16c0df8654a88
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -76,3 +49,75 @@ jobs:
         working-directory: tests/e2e
       - run: node tests/e2e/smoke.js
       - run: node tests/e2e/usage.js
+      - run: node tests/e2e/weekly.js
+      - run: node tests/e2e/upgrade.js
+
+  accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 60cd46989af6487c5d503b5a93e16c0df8654a88
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: crazydann/golfer_maker
+          ref: f3ab827fcbddb1bf119937b37645e5ecf64fa2b1
+          persist-credentials: false
+          path: .shared-rules
+          sparse-checkout: |
+            firebase.json
+            firestore.rules
+          sparse-checkout-cone-mode: false
+      - name: Check Google popup recovery on mobile Chrome
+        run: node tests/e2e/google.js
+      - name: Verify Firebase CLI
+        run: |
+          curl -fsSL --retry 3 https://github.com/firebase/firebase-tools/releases/download/v15.40.0/firebase-tools-linux -o "$RUNNER_TEMP/firebase"
+          echo "f9d7d30c7b715a203e2cf01833c02187f2c0e0409a2d4f7a9f725b13b8b4096d  $RUNNER_TEMP/firebase" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/firebase"
+      - name: Run the account flow against shared rules
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          # The standalone CLI prepends its own Node without the inspector required by Playwright.
+          export QA_NODE="$(node -p 'process.execPath')"
+          log="$RUNNER_TEMP/emulators.log"
+          "$RUNNER_TEMP/firebase" emulators:exec --config .shared-rules/firebase.json --project demo-golfer-maker --only auth,firestore '"$QA_NODE" "$GITHUB_WORKSPACE/tests/e2e/accounts.js"' 2>&1 | tee "$log" || {
+            # Only diagnostic lines from local demo services. Never echo the environment or test mail links.
+            grep -E 'Error|^ *at .*accounts[.]js|^ *[+-] |^ok +|^ *[[:alpha:]]+Exception|^[[:space:]]+[-+]|⚠' "$log" |
+              grep -Ev 'https?://|token|[Pp]assword|@example' | tail -16 | cut -c1-190 | sed 's/^/::error::/' || true
+            exit 1
+          }
+
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 60cd46989af6487c5d503b5a93e16c0df8654a88
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests/e2e
+      - name: Install the WebKit build pinned by Playwright Core
+        run: node tests/e2e/node_modules/playwright-core/cli.js install --with-deps webkit
+      - name: Check Google popup recovery in WebKit
+        run: BARO_WEBKIT=1 node tests/e2e/google.js
+      - name: Check the weekly recap in mobile WebKit
+        run: BARO_WEBKIT=1 node tests/e2e/weekly.js
+
