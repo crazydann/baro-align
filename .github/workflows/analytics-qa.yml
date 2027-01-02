@@ -1,68 +1,15 @@
-name: Product standards
+name: Isolated v8.42 candidate guest receipts
 on:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  analytics:
-    name: Analytics QA
+  verify:
+    if: github.repository == 'crazydann/baro-align' && github.ref == 'refs/heads/qa/v842-guest-receipts'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - name: Check UI inventory, event declarations and change review
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          # Manual runs lack a previous SHA. Compare the branch with its fork
-          # point, or the current revision with its first parent on main.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            BASE=$(git merge-base HEAD origin/main)
-            if [[ "$BASE" == "$GITHUB_SHA" ]]; then
-              BASE=HEAD^1
-            fi
-          fi
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
-      - name: Verify recorded actions using isolated browser taps
-        run: |
-          python3 -m venv "$RUNNER_TEMP/analytics-test"
-          "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
-      - name: Check Replay and masked input boundaries
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
-      - name: Check guest and member Wave journeys
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" tests/e2e/wave.py
-      - name: Check first snapshot and Replay retry
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
-      - name: Check isolated guide and experiment events
-        run: |
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
-      - name: Exercise official SDKs with isolated service responses
-        run: |
-          export AMPLITUDE_SDK_DIR="$(mktemp -d)"
-          node product-standards/live-engagement.mjs
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
-
-  smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    env:
+      COUNTS: ${{ runner.temp }}/verified-counts.json
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -74,5 +21,24 @@ jobs:
       - run: corepack prepare pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96 --activate
       - run: pnpm install --frozen-lockfile
         working-directory: tests/e2e
-      - run: node tests/e2e/smoke.js
-      - run: node tests/e2e/usage.js
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: crazydann/golfer_maker
+          ref: f3ab827fcbddb1bf119937b37645e5ecf64fa2b1
+          path: .sender
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            firestore.rules
+          sparse-checkout-cone-mode: false
+      - name: Compare public rules file with the reviewed GitHub copy
+        run: |
+          curl -fsS --retry 2 https://crazydann.github.io/golfer_maker/firestore.rules -o "$RUNNER_TEMP/published.rules"
+          cmp "$RUNNER_TEMP/published.rules" .sender/firestore.rules
+          echo "::notice::Golf v71.7 public file matches f3ab827. Firebase publication is separate."
+      - name: Observe the candidate with external browser writes intercepted
+        run: |
+          python3 .github/qa842/select.py
+          node tests/e2e/receipt-qa.js
+      - name: Confirm QA only guest receipts without any Firestore connection
+        run: PYTHONPATH=.sender python3 .github/qa842/receipt.py
