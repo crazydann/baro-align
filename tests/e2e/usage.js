@@ -214,6 +214,13 @@ async function verifyTrialWorkout(browser) {
   for (const scenario of ['complete', 'abort', 'quota', 'retry']) {
     const { ctx, page, tap, events, totals, expectCounts } = await fixture(browser);
     const rows = name => events.filter(e => e.event_type === name).map(e => e.event_properties);
+    async function workoutTransition(name) {
+      const matching = () => rows(name).filter(p => p.screen_id === 'workout');
+      for (let n = 0; n < 100 && !matching().length; n++) await delay(30);
+      const records = matching();
+      assert.equal(records.length, 1, scenario + ' ' + name);
+      return records[0];
+    }
     const minutes = scenario === 'abort' ? 30 : 10;
     const fails = scenario === 'quota' || scenario === 'retry';
     const saved = scenario === 'complete' || scenario === 'retry';
@@ -237,6 +244,7 @@ async function verifyTrialWorkout(browser) {
       assert.match(id, /^[a-f0-9]{64}$/);
       assert.equal(start.entry_point, 'trial_result');
       assert.equal(start.planned_minutes, minutes);
+      assert.equal((await workoutTransition('screen_viewed')).workout_session_id, id);
       assert.equal(await page.evaluate(k => JSON.parse(localStorage.getItem(k)).min, key), 5);
       if (fails) {
         // Fail only a write that contains a completed workout, after the
@@ -265,13 +273,17 @@ async function verifyTrialWorkout(browser) {
       }
       await expectCounts({ workout_exit_selected: Number(scenario === 'abort'),
         workout_completed: Number(saved), workout_save_failed: Number(fails) });
+      // The screen transition is observed on the next animation frame.
+      // An earlier pagehide would cancel it and test a different journey.
+      const exit = await workoutTransition('screen_exited');
+      assert.equal(exit.exit_reason, scenario === 'abort' ? 'user_aborted' : 'completed');
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
       const action = 'action_id_trialStart' + minutes;
       for (let n = 0; n < 100 && (!totals.guestCounters.has(action) ||
-        !totals.guestCounters.has('event_workout_started') || !rows('screen_exited').some(p => p.screen_id === 'workout')); n++) await delay(30);
-      const exit = rows('screen_exited').filter(p => p.screen_id === 'workout');
-      assert.equal(exit.length, 1);
-      assert.equal(exit[0].exit_reason, scenario === 'abort' ? 'user_aborted' : 'completed');
+        !totals.guestCounters.has('event_workout_started') ||
+        (saved && !totals.guestCounters.has('event_workout_completed')) ||
+        (fails && !totals.guestCounters.has('event_workout_save_failed'))); n++) await delay(30);
+      assert.equal(rows('screen_exited').filter(p => p.screen_id === 'workout').length, 1);
       assert.equal(totals.guestCounters.get(action), 1);
       assert.equal(totals.guestCounters.get('event_workout_started'), 1);
       assert.equal(totals.guestCounters.get('event_workout_completed') || 0, Number(saved));
@@ -279,7 +291,7 @@ async function verifyTrialWorkout(browser) {
       assert.equal(rows('workout_completed').length, Number(saved));
       assert.equal(rows('workout_save_failed').length, Number(fails));
       if (fails) assert.equal(rows('workout_save_failed')[0].error_category, 'quota_exceeded');
-      for (const row of [...exit, ...rows('workout_exit_selected'), ...rows('workout_save_failed'), ...rows('workout_completed')]) {
+      for (const row of [exit, ...rows('workout_exit_selected'), ...rows('workout_save_failed'), ...rows('workout_completed')]) {
         assert.equal(row.workout_session_id, id);
       }
       assert(!JSON.stringify(events).includes(marker));
